@@ -63,6 +63,7 @@ class RequisitionRaisedForPOUtils:
     def _get_requisitions(self,company_id):
         try:
             requisitions = list(Requisition.objects.filter(project__project_type__company__id=company_id,
+                                                           project__project_location__in=self.user_locations,
                                                            requisition_status='APPROVED').order_by('-created_at').values('id','requisition_no'))
             return requisitions
         except Exception:
@@ -70,7 +71,8 @@ class RequisitionRaisedForPOUtils:
 
     def _get_requisition_lines(self,company_id,requisition_id):
         try:
-            requisition_lines = RequisitionLineItem.objects.select_related('requisition_item').filter(requisition__id=requisition_id,requisition__project__project_type__company__id=company_id).order_by('-created_at')
+            requisition_lines = RequisitionLineItem.objects.select_related('requisition_item').filter(requisition__id=requisition_id,requisition__project__project_type__company__id=company_id,
+                                                                                                      requisition__project__project_location__in=self.user_locations).order_by('-created_at')
             return LineItemListSerializer(requisition_lines,many=True).data
         except Exception:
             raise
@@ -81,11 +83,16 @@ class RequisitionRaisedForPOUtils:
             return suppliers
         except Exception:
             raise
+
+    def fetch_user_location_ids(self):
+        return [loc.reference_id for loc in self.user_locations]
     
     def _get_employees(self,company_id):
         try:
             company = CompanyModelSnapShot.objects.get(id=company_id)
-            employees = EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id)
+            employees = EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id,
+                                                             employee_status='Active',
+                                                             working_location_id__in=self.fetch_user_location_ids())
             return EmployeeModelSnapshotListSerializer(employees,many=True).data
         except Exception:
             raise

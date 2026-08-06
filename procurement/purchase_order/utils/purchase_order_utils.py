@@ -338,7 +338,8 @@ class PurchaseOrderUtils:
 
     def _get_requisition_lines(self,requisition_id):
         try:
-            requisition = Requisition.objects.get(id=requisition_id)
+            requisition = Requisition.objects.get(id=requisition_id,
+                                                  project__project_location__in=self.user_locations)
             return LineItemListSerializer(requisition.line_items.all(),many=True).data
         except Exception:
             raise
@@ -347,6 +348,7 @@ class PurchaseOrderUtils:
         try:
             data = []
             raised_for_po = RequisitionRaisedForPO.objects.select_related('requisition_no').filter(requisition_no__project__project_type__company__id=company_id,
+                                                                                                   requisition_no__project__project_location__in=self.user_locations,
                                                                                                    status__in=['PENDING']).order_by('-created_at')
             for item in raised_for_po:
                 data.append({
@@ -359,7 +361,8 @@ class PurchaseOrderUtils:
 
     def _get_requisition_lines_from_raised_for_po(self,requisition_raised_for_po_pk):
         try:
-            requisitions = RequisitionRaisedForPO.objects.get(id=requisition_raised_for_po_pk).requisition_line_items.all()
+            requisitions = RequisitionRaisedForPO.objects.get(id=requisition_raised_for_po_pk,
+                                                              requisition_no__project__project_location__in=self.user_locations).requisition_line_items.all()
             return LineItemListSerializer(requisitions,many=True).data
         except Exception:
             raise
@@ -371,10 +374,15 @@ class PurchaseOrderUtils:
         except Exception:
             raise
 
+    def fetch_user_location_ids(self):
+        return [loc.reference_id for loc in self.user_locations]
+
     def _get_employees(self,company_id):
         try:
             company = CompanyModelSnapShot.objects.get(id=company_id)
-            employees = EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id)
+            employees = EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id,
+                                                             employee_status='Active',
+                                                             working_location_id__in=self.fetch_user_location_ids())
             return EmployeeModelSnapshotListSerializer(employees,many=True).data
         except Exception:
             raise

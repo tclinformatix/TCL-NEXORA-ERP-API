@@ -123,7 +123,8 @@ class GRNUtils:
             if company_id:
                 information['purchase_orders'] = list(PurchaseOrder.objects.filter(company__id=company_id,status__in=[PurchaseOrderStatusChoices.APPROVED,PurchaseOrderStatusChoices.PARTIALLY_RECEIVED])
                                                       .values('id','po_no'))
-                information['warehouse'] = list(Warehouse.objects.filter(project__project_type__company__id=company_id).values('id','code','name'))
+                information['warehouse'] = list(Warehouse.objects.filter(project__project_type__company__id=company_id,
+                                                                         project__project_location__in=self.user_locations).values('id','code','name'))
                 information['currency'] = list(Currency.objects.filter(company__id=company_id).values('id','code','name'))
                 if po_id:
                     information['po_lines'] = POLineItemSerializer(PurchaseOrderLineItems.objects.filter(purchase_order__id=po_id),many=True).data
@@ -133,6 +134,7 @@ class GRNUtils:
                 # receive (requisition_quantity > received_quantity).
                 open_general = RequisitionLineItem.objects.filter(
                     requisition__project__project_type__company__id=company_id,
+                    requisition__project__project_location__in=self.user_locations,
                     requisition__requisition_status__in=_RECEIVABLE_REQUISITION_STATUSES,
                     requisition_item_type='GENERAL_ITEMS',
                 ).filter(received_quantity__lt=models.F('requisition_quantity'))

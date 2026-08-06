@@ -141,14 +141,14 @@ class RequisitionUtils:
             raise
 
     def fetch_user_location_ids(self):
-        return [loc.id for loc in self.user_locations]
+        return [loc.reference_id for loc in self.user_locations]
 
     def _get_employees(self,company_id):
         try:
             company = CompanyModelSnapShot.objects.get(id=company_id)
             employees = EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id,
                                                              employee_status='Active',
-                                                             working_location_id__id=self.fetch_user_location_ids()).order_by('-employee_id')
+                                                             working_location_id__in=self.fetch_user_location_ids()).order_by('-employee_id')
             return EmployeeModelSnapshotListSerializer(employees,many=True).data
         except Exception:
             raise

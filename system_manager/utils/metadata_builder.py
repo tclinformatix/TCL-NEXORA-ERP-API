@@ -13,7 +13,7 @@ class MetadataBuilder:
         self.data = {}
 
     def fetch_user_location_ids(self):
-        return [loc.id for loc in self.user_locations]
+        return [loc.reference_id for loc in self.user_locations]
 
     def add_choices(self, key, choices):
         self.data[key] = dict(choices)
@@ -102,7 +102,7 @@ class MetadataBuilder:
             key=key,
             queryset=EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id,
                                                           employee_status='Active',
-                                                          working_location_id__id=self.fetch_user_location_ids()),
+                                                          working_location_id__in=self.fetch_user_location_ids()),
             values=["employee_id", "employee_full_name"],
             search=self.request.query_params.get("employee_search"),
             search_fields=["employee_id", "employee_full_name"],
