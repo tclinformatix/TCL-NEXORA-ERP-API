@@ -2,13 +2,18 @@
 from django.db.models import Q
 from django.core.exceptions import ValidationError
 from snapshot.models import CompanyModelSnapShot, EmployeeModelSnapshot,LocationModelSnapshot
+from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 
 class MetadataBuilder:
     def __init__(self, request):
         self.request = request
         self.company_id = None
         self.project_code = None
+        self.user_location,self.user_locations = UserAccessServiceUtils(self.request).get_user_location()
         self.data = {}
+
+    def fetch_user_location_ids(self):
+        return [loc.id for loc in self.user_locations]
 
     def add_choices(self, key, choices):
         self.data[key] = dict(choices)
@@ -95,7 +100,9 @@ class MetadataBuilder:
         company = CompanyModelSnapShot.objects.get(pk=self.company_id)
         self.add_queryset(
             key=key,
-            queryset=EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id),
+            queryset=EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id,
+                                                          employee_status='Active',
+                                                          working_location_id__id=self.fetch_user_location_ids()),
             values=["employee_id", "employee_full_name"],
             search=self.request.query_params.get("employee_search"),
             search_fields=["employee_id", "employee_full_name"],
@@ -158,7 +165,8 @@ class MetadataBuilder:
         self.require_company()
         self.add_queryset(
             key=key,
-            queryset=Project.objects.filter(project_type__company__id=self.company_id),
+            queryset=Project.objects.filter(project_type__company__id=self.company_id,
+                                            project_location__in=self.user_locations),
             values=["project_code", "project_name"],
             search=self.request.query_params.get("project_search"),
             search_fields=["project_code", "project_name"],
@@ -170,7 +178,8 @@ class MetadataBuilder:
         self.require_project()
         self.add_queryset(
             key=key,
-            queryset = BOQHeader.objects.filter(project__project_code=self.project_code).order_by('-created_at'),
+            queryset = BOQHeader.objects.filter(project__project_code=self.project_code,
+                                                project__project_location__in=self.user_locations).order_by('-created_at'),
             values=["pk","title","code"],
             search=self.request.query_params.get("boq_header_search"),
             search_fields=["title","code"],
@@ -210,7 +219,8 @@ class MetadataBuilder:
         self.require_project()
         self.add_queryset(
             key=key,
-            queryset=ProjectWorks.objects.filter(project__project_code=self.project_code),
+            queryset=ProjectWorks.objects.filter(project__project_code=self.project_code,
+                                                 project__project_location__in=self.user_locations),
             values=["project_work_id","project_work_name"],
             search=self.request.query_params.get("project_work_search"),
             search_fields=["project_work_id","project_work_name"],
@@ -220,7 +230,8 @@ class MetadataBuilder:
     def add_work_breakdown(self,key="work_breakdown"):
         from project_management.models import WorkBreakdown
         self.require_project()
-        queryset = WorkBreakdown.objects.filter(work_type__project__project_code=self.project_code)
+        queryset = WorkBreakdown.objects.filter(work_type__project__project_code=self.project_code,
+                                                work_type__project__project_location__in=self.user_locations)
         work_type_id = self.request.query_params.get("work_type_id")
         if work_type_id:
             queryset = queryset.filter(work_type__id=work_type_id)
@@ -237,7 +248,8 @@ class MetadataBuilder:
         from project_management.models import WorkBreakdown
         self.require_project()
         queryset = WorkBreakdown.objects.filter(
-            work_type__project__project_code=self.project_code
+            work_type__project__project_code=self.project_code,
+            work_type__project__project_location__in=self.user_locations
         )
         work_type_id = self.request.query_params.get("work_type_id")
         if work_type_id:
@@ -268,7 +280,8 @@ class MetadataBuilder:
     def add_work_type(self,key="work_type"):
         from project_management.models import WorkType
         self.require_company()
-        queryset = WorkType.objects.filter(company__id=self.company_id)
+        queryset = WorkType.objects.filter(company__id=self.company_id,
+                                           project__project_location__in=self.user_locations)
         project_code = self.request.query_params.get("project_code")
         if project_code:
             queryset = queryset.filter(project__project_code=project_code)

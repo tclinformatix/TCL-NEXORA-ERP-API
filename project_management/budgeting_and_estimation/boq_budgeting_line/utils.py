@@ -88,7 +88,8 @@ class BOQBudgetingLineUtils:
     def _get_boq_budgeting_versions(self,boq_budgeting_header_pk):
         try:
             data = []
-            boq_budgeting_versions = BOQBudgetVersion.objects.filter(budget_header__pk=boq_budgeting_header_pk).order_by('-version_no')
+            boq_budgeting_versions = BOQBudgetVersion.objects.filter(budget_header__pk=boq_budgeting_header_pk,
+                                                                     budget_header__boq_header_line__boq_header__project__project_location__in=self.user_locations).order_by('-version_no')
             for item in boq_budgeting_versions:
                 data.append({
                     'boq_budget_version_pk':item.pk,
@@ -101,7 +102,8 @@ class BOQBudgetingLineUtils:
     def _get_boq_budgeting_header(self,boq_header_line_item_pk):
         try:
             data = []
-            boq_header_budgeting_header = BOQBudgetingHeader.objects.filter(boq_header_line__pk=boq_header_line_item_pk).order_by('-created_at')
+            boq_header_budgeting_header = BOQBudgetingHeader.objects.filter(boq_header_line__pk=boq_header_line_item_pk,
+                                                                            boq_header_line__boq_header__project__project_location__in=self.user_locations).order_by('-created_at')
             for item in boq_header_budgeting_header:
                 data.append({
                     'boq_budgeting_header_pk':item.pk,
@@ -114,7 +116,8 @@ class BOQBudgetingLineUtils:
     def _get_boq_header_lines(self,boq_header_pk):
         try:
             data = []
-            boq_header_lines = BOQHeaderLineItem.objects.filter(boq_header__pk=boq_header_pk).order_by('-created_at')
+            boq_header_lines = BOQHeaderLineItem.objects.filter(boq_header__pk=boq_header_pk,
+                                                                boq_header__project__project_location__in=self.user_locations).order_by('-created_at')
             for item in boq_header_lines:
                 data.append({
                     'boq_header_line_item_pk':item.pk,
@@ -126,7 +129,8 @@ class BOQBudgetingLineUtils:
 
     def _get_projects(self,company_id):
         try:
-            projects = Project.objects.filter(project_type__company__id=company_id).order_by('-created_at')
+            projects = Project.objects.filter(project_type__company__id=company_id,
+                                              project_location__in=self.user_locations).order_by('-created_at')
             data = []
             for item in projects:
                 data.append({
@@ -140,7 +144,8 @@ class BOQBudgetingLineUtils:
     def _get_boq_headers(self,company_id,project_code):
         try:
             boq_headers = BOQHeader.objects.filter(project__project_type__company__id=company_id,
-                                                   project__project_code=project_code).order_by('-created_at')
+                                                   project__project_code=project_code,
+                                                   project__project_location__in=self.user_locations).order_by('-created_at')
             data = []
             for item in boq_headers:
                 data.append({
