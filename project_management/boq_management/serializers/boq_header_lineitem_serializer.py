@@ -1,6 +1,12 @@
+from decimal import Decimal
+
 from rest_framework import serializers
 from ..models import BOQHeaderLineItem
 from ...budgeting_and_estimation.models import BOQBudgetingHeader
+
+#: How far a supplied Estimated Cost may drift from Quantity x Rate before it is
+#: treated as a real mismatch rather than rounding noise.
+ESTIMATED_COST_TOLERANCE = Decimal('0.005')
 
 # ==================== BOQHeaderLineItems List Serializer ====================
 
@@ -63,7 +69,13 @@ class BOQHeaderLineItemsDetailSerializer(serializers.ModelSerializer):
 
 class BOQHeaderLineItemsCreateSerializer(serializers.ModelSerializer):
     """Create serializer for BOQHeader"""
-    
+
+    # Not required on input: `validate()` derives it from Quantity x Rate when the
+    # caller leaves it blank, and cross-checks it otherwise.
+    estimated_cost = serializers.DecimalField(
+        max_digits=18, decimal_places=3, required=False, allow_null=True,
+    )
+
     class Meta:
         model = BOQHeaderLineItem
         fields = [
@@ -71,41 +83,59 @@ class BOQHeaderLineItemsCreateSerializer(serializers.ModelSerializer):
             'rate','estimated_cost','reference_to_client_BOQ','item_name','code'
         ]
         read_only_fields = ['code']
-    
+
     def validate_item_name(self,value):
         if not value:
             raise serializers.ValidationError("Item name is required")
         return value
-    
+
     def validate_description(self, value):
         """Validate description"""
         if not value or not value.strip():
             raise serializers.ValidationError("Description cannot be empty.")
         return value.strip()
-    
+
     def validate_unit(self, value):
         if value is None:
             raise serializers.ValidationError("Unit is required.")
         return value
-    
+
     def validate_quantity(self, value):
         """Validate quantity"""
-        if value < 1:
-            raise serializers.ValidationError("Quantity must be a positive integer.")
+        if value <= 0:
+            raise serializers.ValidationError("Quantity must be greater than zero.")
         return value
-    
+
     def validate_rate(self, value):
         """Validate rate"""
-        if value < 1:
-            raise serializers.ValidationError("Rate must be a positive integer.")
+        if value <= 0:
+            raise serializers.ValidationError("Rate must be greater than zero.")
         return value
-    
+
     def validate_estimated_cost(self, value):
         """Validate estimated cost"""
-        if value < 1:
-            raise serializers.ValidationError("Estimated Cost must be a positive integer.")
+        if value is not None and value <= 0:
+            raise serializers.ValidationError("Estimated Cost must be greater than zero.")
         return value
-    
+
+    def validate(self, attrs):
+        quantity = attrs.get('quantity')
+        rate = attrs.get('rate')
+        estimated_cost = attrs.get('estimated_cost')
+        if quantity is not None and rate is not None:
+            expected = (quantity * rate).quantize(Decimal('0.001'))
+            if estimated_cost is None:
+                attrs['estimated_cost'] = expected
+            else:
+                if abs(estimated_cost - expected) > ESTIMATED_COST_TOLERANCE:
+                    raise serializers.ValidationError({
+                        'estimated_cost': (
+                            f"Estimated Cost ({estimated_cost}) does not match "
+                            f"Quantity x Rate ({expected})."
+                        )
+                    })
+        return attrs
+
     def create(self, validated_data):
         """Create BOQHeaderLineItem"""
         boq_header_lineitems = BOQHeaderLineItem(**validated_data)
@@ -122,8 +152,11 @@ class BOQHeaderLineItemsCreateSerializer(serializers.ModelSerializer):
 
 class BOQHeaderLineItemsUpdateSerializer(serializers.ModelSerializer):
     """Update serializer for BOQHeaderLineItems"""
-    
-    
+
+    estimated_cost = serializers.DecimalField(
+        max_digits=18, decimal_places=3, required=False, allow_null=True,
+    )
+
     class Meta:
         model = BOQHeaderLineItem
         fields = [
@@ -137,35 +170,58 @@ class BOQHeaderLineItemsUpdateSerializer(serializers.ModelSerializer):
         if not value:
             raise serializers.ValidationError("Item name is required")
         return value
-    
+
     def validate_description(self, value):
         """Validate description"""
         if not value or not value.strip():
             raise serializers.ValidationError("Description cannot be empty.")
         return value.strip()
-    
+
     def validate_unit(self, value):
         if value is None:
             raise serializers.ValidationError("Unit is required.")
         return value
-    
+
     def validate_quantity(self, value):
         """Validate quantity"""
-        if value < 1:
-            raise serializers.ValidationError("Quantity must be a positive integer.")
+        if value <= 0:
+            raise serializers.ValidationError("Quantity must be greater than zero.")
         return value
-    
+
     def validate_rate(self, value):
         """Validate rate"""
-        if value < 1:
-            raise serializers.ValidationError("Rate must be a positive integer.")
+        if value <= 0:
+            raise serializers.ValidationError("Rate must be greater than zero.")
         return value
-    
+
     def validate_estimated_cost(self, value):
         """Validate estimated cost"""
-        if value < 1:
-            raise serializers.ValidationError("Estimated Cost must be a positive integer.")
+        if value is not None and value <= 0:
+            raise serializers.ValidationError("Estimated Cost must be greater than zero.")
         return value
+
+    def validate(self, attrs):
+        quantity = attrs.get('quantity', getattr(self.instance, 'quantity', None))
+        rate = attrs.get('rate', getattr(self.instance, 'rate', None))
+        if quantity is not None and rate is not None:
+            expected = (quantity * rate).quantize(Decimal('0.001'))
+            # Only cross-check a cost the caller actually sent this request —
+            # falling back to the stored value would compare it against a
+            # freshly recomputed `expected` even when quantity/rate is all
+            # that changed, rejecting a perfectly ordinary "just update the
+            # quantity" edit because the OLD cost no longer matches the NEW
+            # quantity.
+            if 'estimated_cost' in attrs and attrs['estimated_cost'] is not None:
+                if abs(attrs['estimated_cost'] - expected) > ESTIMATED_COST_TOLERANCE:
+                    raise serializers.ValidationError({
+                        'estimated_cost': (
+                            f"Estimated Cost ({attrs['estimated_cost']}) does not "
+                            f"match Quantity x Rate ({expected})."
+                        )
+                    })
+            else:
+                attrs['estimated_cost'] = expected
+        return attrs
 
     def validate_reference_to_client_BOQ(self,value):
         if value is None:

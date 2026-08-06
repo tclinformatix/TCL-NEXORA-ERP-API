@@ -259,6 +259,10 @@ class BulkUploadJobRow(models.Model):
     )
 
     row_number = models.PositiveIntegerField()
+    #: Which of a sectioned spec's sheets this row came from (a `SectionSpec.key`
+    #: — 'works', 'boq_items', …). Blank for an ordinary, single-sheet spec, in
+    #: which case `row_number` alone is unique per job as before.
+    section = models.CharField(max_length=64, blank=True, db_index=True)
     #: Groups rows into one document for document-shaped specs (the value of the
     #: spec's `document_key_column`). Blank for flat specs.
     document_key = models.CharField(max_length=120, blank=True, db_index=True)
@@ -290,13 +294,17 @@ class BulkUploadJobRow(models.Model):
         verbose_name_plural = 'Bulk Upload Job Rows'
         ordering = ['row_number']
         constraints = [
+            # Includes `section` because a sectioned spec's sheets are parsed
+            # independently and each restarts its own row numbering — sheet 1
+            # row 6 and sheet 2 row 6 are different rows, not a collision.
             models.UniqueConstraint(
-                fields=['job', 'row_number'], name='uniq_bulk_row_per_job',
+                fields=['job', 'section', 'row_number'], name='uniq_bulk_row_per_job',
             ),
         ]
         indexes = [
             models.Index(fields=['job', 'is_valid']),
             models.Index(fields=['job', 'commit_state']),
+            models.Index(fields=['job', 'section']),
         ]
 
     def __str__(self):

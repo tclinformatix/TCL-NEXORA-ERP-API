@@ -17,7 +17,7 @@ class BulkUploadJobRowSerializer(serializers.ModelSerializer):
     class Meta:
         model = BulkUploadJobRow
         fields = [
-            'id', 'row_number', 'document_key', 'is_valid', 'errors_list',
+            'id', 'row_number', 'section', 'document_key', 'is_valid', 'errors_list',
             'error_text', 'warnings', 'commit_state', 'commit_error',
             'created_object_id', 'created_object_label', 'raw', 'normalized',
         ]
@@ -98,12 +98,26 @@ def build_spec_payload(spec, format_permissions):
     silently missing one, and naming the missing action makes it a support answer
     rather than a mystery.
     """
+    def _column_payload(column):
+        return {
+            'key': column.key,
+            'header': column.header,
+            'kind': column.kind,
+            'required': column.required,
+            'help_text': column.help_text,
+            'reference': column.reference,
+            'depends_on': column.depends_on,
+            'locked': column.locked,
+            'choices': [str(c) for c in column.choices],
+        }
+
     return {
         'key': spec.key,
         'feature': spec.feature,
         'label': spec.label,
         'description': spec.description,
         'is_document_shaped': spec.is_document_shaped,
+        'is_sectioned': spec.is_sectioned,
         'document_key_column': spec.document_key_column,
         'instructions': list(spec.instructions),
         'prepopulates': bool(spec.prepopulates),
@@ -117,18 +131,22 @@ def build_spec_payload(spec, format_permissions):
             for upload_format, state in (format_permissions or {}).items()
         ],
         'columns': [
+            _column_payload(column) for column in spec.columns if column.is_input
+        ],
+        # Populated only for a sectioned ("master") spec — one entry per sheet,
+        # in upload order. `columns` above stays empty for such a spec.
+        'sections': [
             {
-                'key': column.key,
-                'header': column.header,
-                'kind': column.kind,
-                'required': column.required,
-                'help_text': column.help_text,
-                'reference': column.reference,
-                'depends_on': column.depends_on,
-                'locked': column.locked,
-                'choices': [str(c) for c in column.choices],
+                'key': section.key,
+                'title': section.title,
+                'document_key_column': section.document_key_column,
+                'instructions': list(section.instructions),
+                'columns': [
+                    _column_payload(column)
+                    for column in section.columns
+                    if column.is_input
+                ],
             }
-            for column in spec.columns
-            if column.is_input
+            for section in spec.sections
         ],
     }

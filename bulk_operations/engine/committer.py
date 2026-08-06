@@ -184,12 +184,28 @@ def _commit_documents(job, spec, ctx, rows):
     committed_docs = 0
     created = []
     total = len(groups)
+    sectioned = spec.is_sectioned
 
     for index, (document_key, group) in enumerate(groups.items(), start=1):
-        payload = [dict(row.normalized) for row in group]
         try:
             with transaction.atomic():
-                obj, label = spec.commit_document(ctx, document_key, payload)
+                if sectioned:
+                    # A sectioned document's rows come from several sheets —
+                    # bucket by section, each in its own sheet's row order, and
+                    # hand the whole group to commit_document_sections() at once.
+                    rows_by_section = {}
+                    for row in group:
+                        rows_by_section.setdefault(row.section, []).append(row)
+                    for section_rows in rows_by_section.values():
+                        section_rows.sort(key=lambda r: r.row_number)
+                    payload = {
+                        section_key: [dict(row.normalized) for row in section_rows]
+                        for section_key, section_rows in rows_by_section.items()
+                    }
+                    obj, label = spec.commit_document_sections(ctx, document_key, payload)
+                else:
+                    payload = [dict(row.normalized) for row in group]
+                    obj, label = spec.commit_document(ctx, document_key, payload)
             object_id = str(getattr(obj, 'pk', '') or '')[:64]
             object_label = str(label or obj)[:255]
             for row in group:

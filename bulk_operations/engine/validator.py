@@ -68,15 +68,26 @@ def validate_job_rows(job, spec, ctx, parsed_rows):
         progress_percent=5,
     )
 
-    columns = list(spec.input_columns)
-    verdicts = []          # (row_number, normalized, RowErrors, raw, document_key)
+    sectioned = spec.is_sectioned
+    section_columns_cache = {}
+
+    def _columns_for(section_key):
+        if not sectioned:
+            return list(spec.input_columns)
+        if section_key not in section_columns_cache:
+            section_columns_cache[section_key] = [
+                column for column in spec.section_columns(section_key) if column.is_input
+            ]
+        return section_columns_cache[section_key]
+
+    verdicts = []   # (row_number, normalized, RowErrors, raw, document_key, section)
 
     for index, parsed in enumerate(parsed_rows, start=1):
         errors = RowErrors()
         raw = {key: _json_safe(value) for key, value in parsed.values.items()}
         normalized = {}
 
-        for column in columns:
+        for column in _columns_for(parsed.section):
             value = parsed.values.get(column.key)
             try:
                 coerced = column.coerce(value)
@@ -95,7 +106,12 @@ def validate_job_rows(job, spec, ctx, parsed_rows):
 
         if not errors:
             try:
-                result = spec.validate_row(ctx, dict(normalized), errors)
+                if sectioned:
+                    result = spec.validate_section_row(
+                        ctx, parsed.section, dict(normalized), errors,
+                    )
+                else:
+                    result = spec.validate_row(ctx, dict(normalized), errors)
                 if isinstance(result, dict):
                     normalized = result
             except Exception as exc:
@@ -106,13 +122,17 @@ def validate_job_rows(job, spec, ctx, parsed_rows):
 
         document_key = ''
         if spec.is_document_shaped:
+            key_column_name = (
+                spec.section(parsed.section).document_key_column
+                if sectioned else spec.document_key_column
+            )
             document_key = str(
-                normalized.get(spec.document_key_column)
-                or raw.get(spec.document_key_column)
-                or ''
+                normalized.get(key_column_name) or raw.get(key_column_name) or ''
             ).strip()[:120]
 
-        verdicts.append((parsed.row_number, normalized, errors, raw, document_key))
+        verdicts.append(
+            (parsed.row_number, normalized, errors, raw, document_key, parsed.section),
+        )
 
         if index % PROGRESS_FLUSH_EVERY == 0 or index == total:
             job.touch(
@@ -125,10 +145,19 @@ def validate_job_rows(job, spec, ctx, parsed_rows):
 
     # Whole-file checks (duplicates within the file, spec-level cross-row rules).
     try:
-        spec.cross_validate(
-            ctx,
-            [(number, normalized, errors) for number, normalized, errors, _, _ in verdicts],
-        )
+        if sectioned:
+            rows_by_section = {}
+            for number, normalized, errors, _raw, _document_key, section in verdicts:
+                rows_by_section.setdefault(section, []).append((number, normalized, errors))
+            spec.cross_validate_sections(ctx, rows_by_section)
+        else:
+            spec.cross_validate(
+                ctx,
+                [
+                    (number, normalized, errors)
+                    for number, normalized, errors, _, _, _ in verdicts
+                ],
+            )
     except Exception:
         logger.exception('cross_validate raised for job %s', job.pk)
 
@@ -139,6 +168,7 @@ def validate_job_rows(job, spec, ctx, parsed_rows):
         BulkUploadJobRow(
             job=job,
             row_number=number,
+            section=section,
             document_key=document_key,
             raw=raw,
             normalized=_serialisable(normalized),
@@ -146,7 +176,7 @@ def validate_job_rows(job, spec, ctx, parsed_rows):
             errors=list(errors),
             commit_state=RowCommitState.PENDING,
         )
-        for number, normalized, errors, raw, document_key in verdicts
+        for number, normalized, errors, raw, document_key, section in verdicts
     ]
     BulkUploadJobRow.objects.bulk_create(rows, batch_size=500)
 
@@ -185,36 +215,62 @@ def _flag_incomplete_documents(spec, verdicts):
     Without this, a user would commit "the valid rows", get a GRN missing the two
     lines that failed, and have no idea it was incomplete. Instead every row of an
     affected document is marked invalid with a pointer to the real culprit.
+
+    For a sectioned ("master") spec, a document's rows are spread across several
+    sheets sharing one document key, so a culprit may be on a different sheet
+    than the row being flagged — the message names which sheet each one is on.
     """
-    key_column = spec.column(spec.document_key_column)
-    key_header = key_column.header if key_column else spec.document_key_column
+    sectioned = spec.is_sectioned
+
+    def _document_key_column(section_key):
+        if not sectioned:
+            return spec.document_key_column
+        section = spec.section(section_key)
+        return section.document_key_column if section else None
+
+    def _key_header(section_key):
+        key_column_name = _document_key_column(section_key)
+        owner = spec.section(section_key) if sectioned else spec
+        column = owner.column(key_column_name) if owner else None
+        return column.header if column else key_column_name
 
     broken = {}
-    for number, _normalized, errors, _raw, document_key in verdicts:
+    for number, _normalized, errors, _raw, document_key, section in verdicts:
         if document_key and errors:
-            broken.setdefault(document_key, []).append(number)
+            broken.setdefault(document_key, []).append((section, number))
 
     missing_key = [
-        (number, errors)
-        for number, _n, errors, _r, document_key in verdicts
+        (errors, section)
+        for _number, _normalized, errors, _raw, document_key, section in verdicts
         if not document_key
     ]
-    for _number, errors in missing_key:
-        errors.add(f'{key_header} is required to group rows into a document.',
-                   spec.document_key_column)
+    for errors, section in missing_key:
+        errors.add(
+            f'{_key_header(section)} is required to group rows into a document.',
+            _document_key_column(section),
+        )
 
-    for number, _normalized, errors, _raw, document_key in verdicts:
+    for number, _normalized, errors, _raw, document_key, section in verdicts:
         if not document_key or errors:
             continue
         culprits = broken.get(document_key)
-        if culprits:
-            listed = ', '.join(str(n) for n in sorted(culprits)[:5])
-            errors.add(
-                f'Not imported because other rows of {key_header} "{document_key}" '
-                f'have errors (row {listed}). A document is imported whole or not '
-                f'at all — fix those rows and re-upload.',
-                spec.document_key_column,
+        if not culprits:
+            continue
+        if sectioned:
+            listed = ', '.join(
+                f'{spec.section(sec).title if spec.section(sec) else sec} row {n}'
+                for sec, n in sorted(culprits)[:5]
             )
+        else:
+            listed = 'row ' + ', '.join(
+                str(n) for _sec, n in sorted(culprits, key=lambda pair: pair[1])[:5]
+            )
+        errors.add(
+            f'Not imported because other rows of {_key_header(section)} '
+            f'"{document_key}" have errors ({listed}). A document is imported '
+            f'whole or not at all — fix those rows and re-upload.',
+            _document_key_column(section),
+        )
 
 
 def _validation_message(spec, total, valid, invalid, documents):
