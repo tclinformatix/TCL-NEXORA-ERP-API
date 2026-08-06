@@ -252,7 +252,7 @@ class QuotationComparisonViewSet(viewsets.ViewSet):
     @action(detail=False,methods=['GET'],url_path='get-comparision-model-history', permission_classes=[IsAuthenticated])
     def get_comparision_model_history(self,request):
         try:
-            model_history = get_model_class_history(SupplierQuotationComparison)
+            model_history = get_model_class_history(model_class=SupplierQuotationComparison,request=request)
             return Response(model_history,status=STATUS.HTTP_200_OK)
         except DatabaseError as e:
             message=flatten_error(e)

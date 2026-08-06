@@ -104,7 +104,7 @@ class AssetAssignmentViewset(viewsets.ViewSet):
     @action(detail=False,methods=['GET'],url_path='get-asset-assignment-model-history', permission_classes=[IsAuthenticated])
     def get_asset_assignment_model_history(self,request):
         try:
-            asset_assignment_model_history = get_model_class_history(AssetAssignment)
+            asset_assignment_model_history = get_model_class_history(model_class=AssetAssignment,request=request)
             return Response(asset_assignment_model_history,status=status.HTTP_200_OK)
         except DatabaseError as e:
             message=flatten_error(e)

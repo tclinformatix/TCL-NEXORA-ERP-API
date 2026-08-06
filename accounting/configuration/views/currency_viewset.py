@@ -185,7 +185,7 @@ class CurrencyViewSet(BaseViewSet):
     @action(detail=False,methods=['GET'],url_path='get-currency-model-history', permission_classes=[IsAuthenticated])
     def get_currency_model_history(self, request, pk=None):
         try:
-            history = get_model_class_history(Currency)
+            history = get_model_class_history(model_class=Currency,request=request)
             return Response(history, status=status.HTTP_200_OK)
         except DatabaseError as e:
             message=flatten_error(e)

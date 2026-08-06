@@ -115,7 +115,7 @@ class RFQLineItemViewSet(viewsets.ViewSet):
     def get_line_item_model_history(self, request):
         """Return model-level CRUDLog history for the RFQLineItem model."""
         try:
-            model_history = get_model_class_history(RFQLineItem)
+            model_history = get_model_class_history(model_class=RFQLineItem,request=request)
             return Response(model_history, status=STATUS.HTTP_200_OK)
         except DatabaseError as e:
             message = flatten_error(e)

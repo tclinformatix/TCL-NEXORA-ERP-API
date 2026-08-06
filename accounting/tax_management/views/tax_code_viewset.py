@@ -30,7 +30,7 @@ class TaxCodeViewSet(AuditLogMixin, viewsets.ViewSet):
     def model_history(self, request):
         """Change log for the TaxCode model (all records)."""
         try:
-            return Response(get_model_class_history(TaxCode), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=TaxCode,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error('tax code model history failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)

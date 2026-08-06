@@ -234,7 +234,7 @@ class BOQHeaderLineItemViewSet(viewsets.ViewSet):
     @action(detail=False,methods=['GET'],url_path='get-boq-header-line-item-model-history', permission_classes=[IsAuthenticated])
     def get_boq_header_line_item_model_history(self,request):
         try:
-            boq_header_line_item_model_history = get_model_class_history(BOQHeaderLineItem)
+            boq_header_line_item_model_history = get_model_class_history(model_class=BOQHeaderLineItem,request=request)
             return Response(boq_header_line_item_model_history,status=STATUS.HTTP_200_OK)
         except DatabaseError as e:
             message=flatten_error(e)

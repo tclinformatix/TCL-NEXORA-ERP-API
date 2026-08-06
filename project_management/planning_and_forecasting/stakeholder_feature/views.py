@@ -153,7 +153,7 @@ class StakeholderViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-stakeholder-model-history', permission_classes=[IsAuthenticated])
     def get_stakeholder_model_history(self, request):
         try:
-            return Response(get_model_class_history(Stakeholder), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=Stakeholder,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Error fetching stakeholder model history. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"An unexpected error occurred. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -381,7 +381,7 @@ class CommunicationPlanViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-plan-model-history', permission_classes=[IsAuthenticated])
     def get_plan_model_history(self, request):
         try:
-            return Response(get_model_class_history(CommunicationPlan), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=CommunicationPlan,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Error fetching plan model history. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"An unexpected error occurred. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -562,7 +562,7 @@ class MeetingViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-meeting-model-history', permission_classes=[IsAuthenticated])
     def get_meeting_model_history(self, request):
         try:
-            return Response(get_model_class_history(Meeting), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=Meeting,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Error fetching meeting model history. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"An unexpected error occurred. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -721,7 +721,7 @@ class MeetingActionItemViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-action-item-model-history', permission_classes=[IsAuthenticated])
     def get_action_item_model_history(self, request):
         try:
-            return Response(get_model_class_history(MeetingActionItem), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=MeetingActionItem,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Error fetching action item model history. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"An unexpected error occurred. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -844,7 +844,7 @@ class DecisionLogViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-decision-model-history', permission_classes=[IsAuthenticated])
     def get_decision_model_history(self, request):
         try:
-            return Response(get_model_class_history(DecisionLog), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=DecisionLog,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Error fetching decision model history. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"An unexpected error occurred. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -971,7 +971,7 @@ class DocumentReviewViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-review-model-history', permission_classes=[IsAuthenticated])
     def get_review_model_history(self, request):
         try:
-            return Response(get_model_class_history(DocumentReview), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=DocumentReview,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Error fetching review model history. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"An unexpected error occurred. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -1094,7 +1094,7 @@ class StakeholderEscalationViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-escalation-model-history', permission_classes=[IsAuthenticated])
     def get_escalation_model_history(self, request):
         try:
-            return Response(get_model_class_history(StakeholderEscalation), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=StakeholderEscalation,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Error fetching escalation model history. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"An unexpected error occurred. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)

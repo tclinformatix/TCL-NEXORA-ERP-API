@@ -183,7 +183,7 @@ class BankTransactionViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-bank-transaction-model-history')
     def get_model_history(self, request):
         try:
-            model_history = get_model_class_history(BankTransaction)
+            model_history = get_model_class_history(model_class=BankTransaction,request=request)
             return Response(model_history, status=STATUS.HTTP_200_OK)
         except DatabaseError as e:
             message = flatten_error(e)

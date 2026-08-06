@@ -118,7 +118,7 @@ class MaterialReconciliationViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-model-history', permission_classes=[IsAuthenticated])
     def get_rec_model_history(self, request):
         try:
-            return Response(get_model_class_history(MaterialReconciliation, search=request.query_params.get('search')),
+            return Response(get_model_class_history(model_class=MaterialReconciliation, search=request.query_params.get('search'),request=request),
                             status=STATUS.HTTP_200_OK)
         except Exception as e:
             return _500("Error fetching reconciliation model history.", e)
@@ -206,7 +206,7 @@ class EquipmentLogViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-model-history', permission_classes=[IsAuthenticated])
     def get_log_model_history(self, request):
         try:
-            return Response(get_model_class_history(EquipmentLog, search=request.query_params.get('search')),
+            return Response(get_model_class_history(model_class=EquipmentLog, search=request.query_params.get('search'),request=request),
                             status=STATUS.HTTP_200_OK)
         except Exception as e:
             return _500("Error fetching equipment log model history.", e)
@@ -330,7 +330,7 @@ class DailyProgressReportViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-line-model-history', permission_classes=[IsAuthenticated])
     def get_line_model_history(self, request):
         try:
-            return Response(get_model_class_history(DPRLine, search=request.query_params.get('search')),
+            return Response(get_model_class_history(model_class=DPRLine, search=request.query_params.get('search'),request=request),
                             status=STATUS.HTTP_200_OK)
         except Exception as e:
             return _500("Error fetching DPR line model history.", e)
@@ -385,7 +385,7 @@ class DailyProgressReportViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-model-history', permission_classes=[IsAuthenticated])
     def get_dpr_model_history(self, request):
         try:
-            return Response(get_model_class_history(DailyProgressReport, search=request.query_params.get('search')),
+            return Response(get_model_class_history(model_class=DailyProgressReport, search=request.query_params.get('search'),request=request),
                             status=STATUS.HTTP_200_OK)
         except Exception as e:
             return _500("Error fetching DPR model history.", e)
@@ -473,7 +473,7 @@ class ProductivityNormViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-model-history', permission_classes=[IsAuthenticated])
     def get_norm_model_history(self, request):
         try:
-            return Response(get_model_class_history(ProductivityNorm, search=request.query_params.get('search')),
+            return Response(get_model_class_history(model_class=ProductivityNorm, search=request.query_params.get('search'),request=request),
                             status=STATUS.HTTP_200_OK)
         except Exception as e:
             return _500("Error fetching productivity norm model history.", e)

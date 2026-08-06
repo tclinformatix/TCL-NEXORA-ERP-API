@@ -231,7 +231,7 @@ class RFQViewSet(viewsets.ViewSet):
     @action(detail=False,methods=['GET'],url_path='get-rfq-model-history', permission_classes=[IsAuthenticated])
     def get_rfq_model_history(self,request):
         try:
-            rfq_model_history = get_model_class_history(RequestForQuotation)
+            rfq_model_history = get_model_class_history(model_class=RequestForQuotation,request=request)
             return Response(rfq_model_history,status=STATUS.HTTP_200_OK)
         except DatabaseError as e:
             message=flatten_error(e)

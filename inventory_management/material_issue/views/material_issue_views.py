@@ -232,7 +232,7 @@ class MaterialIssueViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-model-history', permission_classes=[IsAuthenticated])
     def get_model_history(self, request):
         try:
-            return Response(get_model_class_history(MaterialIssue), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=MaterialIssue,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error('Material Issue model history failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -259,7 +259,7 @@ class MaterialIssueViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-line-model-history', permission_classes=[IsAuthenticated])
     def get_line_model_history(self, request):
         try:
-            return Response(get_model_class_history(MaterialIssueLineItem), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=MaterialIssueLineItem,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error('Material Issue Line Item model history failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)

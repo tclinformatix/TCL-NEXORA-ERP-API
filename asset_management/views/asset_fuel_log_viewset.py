@@ -105,7 +105,7 @@ class AssetFuelLogViewset(viewsets.ViewSet):
     @action(detail=False, methods=["GET"], url_path="get-asset-fuel-model-history", permission_classes=[IsAuthenticated])
     def get_asset_fuel_model_history(self, request):
         try:
-            model_history = get_model_class_history(AssetFuelLog)
+            model_history = get_model_class_history(model_class=AssetFuelLog,request=request)
             return Response(model_history, status=status.HTTP_200_OK)
         except DatabaseError as e:
             message = flatten_error(e)

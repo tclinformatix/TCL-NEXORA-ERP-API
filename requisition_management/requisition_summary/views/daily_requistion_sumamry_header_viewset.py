@@ -134,7 +134,7 @@ class DailyRequisitionSummaryHeaderViewset(viewsets.ViewSet):
     @action(detail=False, methods=["GET"], url_path="model-history", permission_classes=[IsAuthenticated])
     def get_model_history(self, request):
         try:
-            data = get_model_class_history(DailyRequisitionSummaryHeader)
+            data = get_model_class_history(model_class=DailyRequisitionSummaryHeader,request=request)
             return Response(data, status=status.HTTP_200_OK)
         except DatabaseError as e:
             message = flatten_error(e)

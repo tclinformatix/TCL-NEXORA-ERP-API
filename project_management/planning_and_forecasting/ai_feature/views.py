@@ -137,7 +137,7 @@ class FeatureSetViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-feature-set-model-history', permission_classes=[IsAuthenticated])
     def get_feature_set_model_history(self, request):
         try:
-            return Response(get_model_class_history(FeatureSet), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=FeatureSet,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Error fetching feature set model history. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"An unexpected error occurred. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -237,7 +237,7 @@ class ForecastModelRegistryViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-registry-model-history', permission_classes=[IsAuthenticated])
     def get_registry_model_history(self, request):
         try:
-            return Response(get_model_class_history(ForecastModelRegistry), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=ForecastModelRegistry,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Error fetching model registry model history. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"An unexpected error occurred. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -323,7 +323,7 @@ class AIAlertRuleViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-alert-rule-model-history', permission_classes=[IsAuthenticated])
     def get_alert_rule_model_history(self, request):
         try:
-            return Response(get_model_class_history(AIAlertRule), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=AIAlertRule,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Error fetching alert rule model history. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"An unexpected error occurred. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -410,7 +410,7 @@ class PredictionViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-prediction-model-history', permission_classes=[IsAuthenticated])
     def get_prediction_model_history(self, request):
         try:
-            return Response(get_model_class_history(Prediction), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=Prediction,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Error fetching prediction model history. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"An unexpected error occurred. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -510,7 +510,7 @@ class InsightViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-insight-model-history', permission_classes=[IsAuthenticated])
     def get_insight_model_history(self, request):
         try:
-            return Response(get_model_class_history(Insight), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=Insight,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Error fetching insight model history. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"An unexpected error occurred. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)

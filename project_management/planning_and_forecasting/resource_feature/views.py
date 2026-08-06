@@ -233,7 +233,7 @@ class ResourceViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-skill-model-history', permission_classes=[IsAuthenticated])
     def get_skill_model_history(self, request):
         try:
-            return Response(get_model_class_history(Skill), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=Skill,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error('Skill model history failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -309,7 +309,7 @@ class ResourceViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-rate-model-history', permission_classes=[IsAuthenticated])
     def get_rate_model_history(self, request):
         try:
-            return Response(get_model_class_history(ResourceRate), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=ResourceRate,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error('Resource Rate model history failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -396,7 +396,7 @@ class ResourceViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-resource-model-history', permission_classes=[IsAuthenticated])
     def get_resource_model_history(self, request):
         try:
-            return Response(get_model_class_history(Resource), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=Resource,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Error fetching resource model history. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"An unexpected error occurred. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -522,7 +522,7 @@ class TeamViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-team-model-history', permission_classes=[IsAuthenticated])
     def get_team_model_history(self, request):
         try:
-            return Response(get_model_class_history(Team), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=Team,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Error fetching team model history. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"An unexpected error occurred. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)

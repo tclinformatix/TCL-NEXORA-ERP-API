@@ -137,7 +137,7 @@ class ProjectBudgetViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-budget-model-history', permission_classes=[IsAuthenticated])
     def get_budget_model_history(self, request):
         try:
-            return Response(get_model_class_history(ProjectBudget), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=ProjectBudget,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Error fetching budget model history. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"An unexpected error occurred. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -361,7 +361,7 @@ class BudgetVersionViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-version-model-history', permission_classes=[IsAuthenticated])
     def get_version_model_history(self, request):
         try:
-            return Response(get_model_class_history(BudgetVersion), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=BudgetVersion,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Error fetching budget version model history. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"An unexpected error occurred. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -490,7 +490,7 @@ class BudgetLineViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-budget-line-model-history', permission_classes=[IsAuthenticated])
     def get_budget_line_model_history(self, request):
         try:
-            return Response(get_model_class_history(BudgetLine), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=BudgetLine,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error('Budget Line model history failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -610,7 +610,7 @@ class BudgetCategoryViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-budget-category-model-history', permission_classes=[IsAuthenticated])
     def get_budget_category_model_history(self, request):
         try:
-            return Response(get_model_class_history(BudgetCategory), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=BudgetCategory,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error('Budget Category model history failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -676,7 +676,7 @@ class CashflowViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-cash-flow-plan-model-history', permission_classes=[IsAuthenticated])
     def get_cash_flow_plan_model_history(self, request):
         try:
-            return Response(get_model_class_history(CashflowPlan), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=CashflowPlan,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error('Cash Flow Plan model history failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -702,7 +702,7 @@ class CashflowViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-cash-flow-bucket-model-history', permission_classes=[IsAuthenticated])
     def get_cash_flow_bucket_model_history(self, request):
         try:
-            return Response(get_model_class_history(CashflowBucket), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=CashflowBucket,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error('Cash Flow Bucket model history failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -776,7 +776,7 @@ class RollingForecastViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-rolling-forecast-model-history', permission_classes=[IsAuthenticated])
     def get_rolling_forecast_model_history(self, request):
         try:
-            return Response(get_model_class_history(RollingForecast), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=RollingForecast,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error('Rolling Forecast model history failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)

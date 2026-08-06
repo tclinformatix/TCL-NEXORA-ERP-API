@@ -144,7 +144,7 @@ class BankViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-bank-model-history')
     def get_model_history(self, request):
         try:
-            model_history = get_model_class_history(Bank)
+            model_history = get_model_class_history(model_class=Bank,request=request)
             return Response(model_history, status=STATUS.HTTP_200_OK)
         except DatabaseError as e:
             message = flatten_error(e)
@@ -232,7 +232,7 @@ class BankBranchViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-bank-branch-model-history')
     def get_model_history(self, request):
         try:
-            model_history = get_model_class_history(BankBranch)
+            model_history = get_model_class_history(model_class=BankBranch,request=request)
             return Response(model_history, status=STATUS.HTTP_200_OK)
         except DatabaseError as e:
             message = flatten_error(e)
@@ -425,7 +425,7 @@ class BankAccountViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-bank-account-model-history')
     def get_model_history(self, request):
         try:
-            model_history = get_model_class_history(BankAccount)
+            model_history = get_model_class_history(model_class=BankAccount,request=request)
             return Response(model_history, status=STATUS.HTTP_200_OK)
         except DatabaseError as e:
             message = flatten_error(e)
@@ -518,7 +518,7 @@ class TreasuryConfigViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-treasury-config-model-history')
     def get_model_history(self, request):
         try:
-            model_history = get_model_class_history(TreasuryAccountingConfig)
+            model_history = get_model_class_history(model_class=TreasuryAccountingConfig,request=request)
             return Response(model_history, status=STATUS.HTTP_200_OK)
         except DatabaseError as e:
             message = flatten_error(e)

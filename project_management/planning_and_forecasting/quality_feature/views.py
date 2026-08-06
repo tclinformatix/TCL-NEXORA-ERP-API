@@ -126,7 +126,7 @@ class QualityStandardViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-standard-model-history', permission_classes=[IsAuthenticated])
     def get_standard_model_history(self, request):
         try:
-            return Response(get_model_class_history(QualityStandard), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=QualityStandard,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Error fetching standard model history. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"An unexpected error occurred. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -213,7 +213,7 @@ class QualityPlanViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-plan-model-history', permission_classes=[IsAuthenticated])
     def get_plan_model_history(self, request):
         try:
-            return Response(get_model_class_history(QualityPlan), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=QualityPlan,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Error fetching plan model history. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"An unexpected error occurred. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -339,7 +339,7 @@ class AcceptanceCriterionViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-criterion-model-history', permission_classes=[IsAuthenticated])
     def get_criterion_model_history(self, request):
         try:
-            return Response(get_model_class_history(AcceptanceCriterion), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=AcceptanceCriterion,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Error fetching criterion model history. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"An unexpected error occurred. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -450,7 +450,7 @@ class DefectViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-defect-model-history', permission_classes=[IsAuthenticated])
     def get_defect_model_history(self, request):
         try:
-            return Response(get_model_class_history(Defect), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=Defect,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Error fetching defect model history. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"An unexpected error occurred. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -585,7 +585,7 @@ class InspectionPlanViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-plan-model-history', permission_classes=[IsAuthenticated])
     def get_plan_model_history(self, request):
         try:
-            return Response(get_model_class_history(InspectionPlan), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=InspectionPlan,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Error fetching plan model history. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -720,7 +720,7 @@ class TestPlanViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-plan-model-history', permission_classes=[IsAuthenticated])
     def get_plan_model_history(self, request):
         try:
-            return Response(get_model_class_history(TestPlan), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=TestPlan,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Error fetching test plan model history. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -805,7 +805,7 @@ class InspectionViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-inspection-model-history', permission_classes=[IsAuthenticated])
     def get_inspection_model_history(self, request):
         try:
-            return Response(get_model_class_history(Inspection), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=Inspection,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Error fetching inspection model history. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -975,7 +975,7 @@ class ChecklistViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-checklist-model-history', permission_classes=[IsAuthenticated])
     def get_checklist_model_history(self, request):
         try:
-            return Response(get_model_class_history(Checklist), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=Checklist,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Error fetching checklist model history. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -1097,7 +1097,7 @@ class NCRViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-ncr-model-history', permission_classes=[IsAuthenticated])
     def get_ncr_model_history(self, request):
         try:
-            return Response(get_model_class_history(NonConformanceReport), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=NonConformanceReport,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Error fetching NCR model history. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -1195,7 +1195,7 @@ class CAPAViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-capa-model-history', permission_classes=[IsAuthenticated])
     def get_capa_model_history(self, request):
         try:
-            return Response(get_model_class_history(CorrectivePreventiveAction), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=CorrectivePreventiveAction,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Error fetching CAPA model history. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -1293,7 +1293,7 @@ class AuditFindingViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-finding-model-history', permission_classes=[IsAuthenticated])
     def get_finding_model_history(self, request):
         try:
-            return Response(get_model_class_history(AuditFinding), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=AuditFinding,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Error fetching audit finding model history. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)

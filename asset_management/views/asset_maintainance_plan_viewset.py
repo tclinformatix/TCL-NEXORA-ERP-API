@@ -105,7 +105,7 @@ class AssetMaintenancePlanViewset(viewsets.ViewSet):
     @action(detail=False, methods=["GET"], url_path="get-maintenance-plan-model-history", permission_classes=[IsAuthenticated])
     def get_maintenance_plan_model_history(self, request):
         try:
-            model_history = get_model_class_history(AssetMaintenancePlan)
+            model_history = get_model_class_history(model_class=AssetMaintenancePlan,request=request)
             return Response(model_history, status=status.HTTP_200_OK)
         except DatabaseError as e:
             message = flatten_error(e)

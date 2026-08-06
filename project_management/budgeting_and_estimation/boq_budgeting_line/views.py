@@ -305,7 +305,7 @@ class BOQBudgetingLineViewSet(viewsets.ViewSet):
     @action(detail=False,methods=['GET'],url_path='get-boq-budgeting-line-model-history', permission_classes=[IsAuthenticated])
     def get_boq_budgeting_line_model_history(self,request):
         try:
-            boq_budgeting_line_model_history = get_model_class_history(BOQBudgetingLine)
+            boq_budgeting_line_model_history = get_model_class_history(model_class=BOQBudgetingLine,request=request)
             return Response(boq_budgeting_line_model_history,status=STATUS.HTTP_200_OK)
         except DatabaseError as e:
             message=flatten_error(e)

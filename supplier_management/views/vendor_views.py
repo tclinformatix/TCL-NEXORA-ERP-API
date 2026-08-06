@@ -304,7 +304,7 @@ class VendorViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-vendor-model-history', permission_classes=[IsAuthenticated])
     def get_vendor_model_history(self, request):
         try:
-            return Response(get_model_class_history(Vendor), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=Vendor,request=request), status=STATUS.HTTP_200_OK)
         except DatabaseError as e:
             logger.error(f"Database error fetching vendor model history: {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Database error fetching vendor model history. {flatten_error(e)}"},

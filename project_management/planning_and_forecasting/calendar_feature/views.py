@@ -184,7 +184,7 @@ class CalendarViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-calendar-holiday-model-history', permission_classes=[IsAuthenticated])
     def get_holiday_model_history(self, request):
         try:
-            return Response(get_model_class_history(CalendarHoliday), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=CalendarHoliday,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error('Calendar Holiday model history failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -238,7 +238,7 @@ class CalendarViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-calendar-shift-model-history', permission_classes=[IsAuthenticated])
     def get_shift_model_history(self, request):
         try:
-            return Response(get_model_class_history(CalendarShift), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=CalendarShift,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error('Calendar Shift model history failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -287,7 +287,7 @@ class CalendarViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-calendar-model-history', permission_classes=[IsAuthenticated])
     def get_calendar_model_history(self, request):
         try:
-            return Response(get_model_class_history(Calendar), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=Calendar,request=request), status=STATUS.HTTP_200_OK)
         except DatabaseError as e:
             message = flatten_error(e)
             logger.error(f"DB error in calendar model history: {message}", exc_info=True)

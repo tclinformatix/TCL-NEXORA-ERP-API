@@ -177,7 +177,7 @@ class AssetFieldRequirementViewSet(viewsets.ViewSet):
     @action(detail=False,methods=['GET'],url_path='get-asset-field-requirement-model-history', permission_classes=[IsAuthenticated])
     def get_asset_field_requirement_model_history(self,request,category_pk=None):
         try:
-            asset_field_requirement_model_history = get_model_class_history(AssetFieldRequirement)
+            asset_field_requirement_model_history = get_model_class_history(model_class=AssetFieldRequirement,request=request)
             return Response(asset_field_requirement_model_history,status=status.HTTP_200_OK)
         except DatabaseError as e:
             message=flatten_error(e)

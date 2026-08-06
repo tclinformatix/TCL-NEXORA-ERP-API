@@ -96,7 +96,7 @@ class AssetRequestViewset(viewsets.ViewSet):
     @action(detail=False,methods=['GET'],url_path='get-asset-request-model-history', permission_classes=[IsAuthenticated])
     def get_asset_request_model_history(self,request):
         try:
-            asset_request_model_history = get_model_class_history(AssetRequest)
+            asset_request_model_history = get_model_class_history(model_class=AssetRequest,request=request)
             return Response(asset_request_model_history,status=status.HTTP_200_OK)
         except DatabaseError as e:
             message=flatten_error(e)

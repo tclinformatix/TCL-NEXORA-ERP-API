@@ -209,7 +209,7 @@ class ItemSubCategoryViewSet(viewsets.ViewSet):
     @action(detail=False, methods=["GET"], url_path="get-item-subcategory-model-history", permission_classes=[IsAuthenticated])
     def get_item_subcategory_model_history(self, request):
         try:
-            history = get_model_class_history(ItemSubCategory)
+            history = get_model_class_history(model_class=ItemSubCategory,request=request)
             return Response(history, status=STATUS.HTTP_200_OK)
         except DatabaseError as e:
             message = flatten_error(e)

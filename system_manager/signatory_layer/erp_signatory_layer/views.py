@@ -310,7 +310,7 @@ class ERPSignatoryLayerViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-erp-signatory-layer-model-history', permission_classes=[IsAuthenticated])
     def get_erp_signatory_layer_model_history(self, request):
         try:
-            model_history = get_model_class_history(ERPSignatoryLayer)
+            model_history = get_model_class_history(model_class=ERPSignatoryLayer,request=request)
             return Response(model_history, status=STATUS.HTTP_200_OK)
         except DatabaseError as e:
             message = flatten_error(e)

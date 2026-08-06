@@ -420,7 +420,7 @@ class LineItemViewSet(viewsets.ViewSet):
     @action(detail=True, methods=['GET'], url_path='get-model-history', permission_classes=[IsAuthenticated])
     def get_requisition_line_item_model_history(self,request):
         try:
-            requisition_line_item_model_history = get_model_class_history(RequisitionLineItem)
+            requisition_line_item_model_history = get_model_class_history(model_class=RequisitionLineItem,request=request)
             return Response(requisition_line_item_model_history,status=STATUS.HTTP_200_OK)
         except DatabaseError as e:
             message=flatten_error(e)

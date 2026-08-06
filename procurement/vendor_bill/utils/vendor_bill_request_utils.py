@@ -20,7 +20,7 @@ from system_manager.error_flattener import flatten_error
 
 from procurement.vendor_bill.models import VendorBill, BillStatus
 from procurement.vendor_bill.utils.vendor_bill_service import VendorBillService
-
+from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 logger = logging.getLogger(__name__)
 
 
@@ -29,6 +29,12 @@ class VendorBillRequestUtils:
     def __init__(self, request):
         self.request = request
         self._service = VendorBillService()
+        self.user_companies = self.user_access_service_utils.get_user_company()[1]
+        self.user_locations = self.user_access_service_utils.get_user_location()[1]
+
+    @property
+    def user_access_service_utils(self):
+        return UserAccessServiceUtils(self.request)
 
     def _get_employee(self):
         try:
@@ -47,7 +53,7 @@ class VendorBillRequestUtils:
     def fetch_bills(self, params):
         qs = VendorBill.objects.select_related(
             'supplier', 'purchase_order', 'currency', 'journal_entry',
-        ).order_by('-created_at')
+        ).order_by('-created_at').filter(company__in=self.user_companies)
         if params.get('status'):
             qs = qs.filter(status=params['status'])
         if params.get('match_status'):

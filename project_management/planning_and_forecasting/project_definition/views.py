@@ -140,7 +140,7 @@ class PortfolioViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-portfolio-model-history', permission_classes=[IsAuthenticated])
     def get_portfolio_model_history(self, request):
         try:
-            return Response(get_model_class_history(Portfolio), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=Portfolio,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Error fetching portfolio model history. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"An unexpected error occurred. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -273,7 +273,7 @@ class ProgramViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-program-model-history', permission_classes=[IsAuthenticated])
     def get_program_model_history(self, request):
         try:
-            return Response(get_model_class_history(Program), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=Program,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Error fetching program model history. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"An unexpected error occurred. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -397,7 +397,7 @@ class BusinessUnitViewSet(_ReferenceDataViewSet):
     @action(detail=False, methods=['GET'], url_path='get-business-unit-model-history', permission_classes=[IsAuthenticated])
     def get_business_unit_model_history(self, request):
         try:
-            return Response(get_model_class_history(BusinessUnit), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=BusinessUnit,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Error fetching business unit model history. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"An unexpected error occurred. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -458,7 +458,7 @@ class ProjectCategoryViewSet(_ReferenceDataViewSet):
     @action(detail=False, methods=['GET'], url_path='get-category-model-history', permission_classes=[IsAuthenticated])
     def get_category_model_history(self, request):
         try:
-            return Response(get_model_class_history(ProjectCategory), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=ProjectCategory,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Error fetching project category model history. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"An unexpected error occurred. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -519,7 +519,7 @@ class StrategicGoalViewSet(_ReferenceDataViewSet):
     @action(detail=False, methods=['GET'], url_path='get-strategic-goal-model-history', permission_classes=[IsAuthenticated])
     def get_strategic_goal_model_history(self, request):
         try:
-            return Response(get_model_class_history(StrategicGoal), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=StrategicGoal,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Error fetching strategic goal model history. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"An unexpected error occurred. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -645,7 +645,7 @@ class PlanningTemplateViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-template-model-history', permission_classes=[IsAuthenticated])
     def get_template_model_history(self, request):
         try:
-            return Response(get_model_class_history(PlanningTemplate), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=PlanningTemplate,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error(f"Error fetching template model history. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"An unexpected error occurred. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -729,7 +729,7 @@ class PlanningProfileViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-planning-model-history', permission_classes=[IsAuthenticated])
     def get_planning_model_history(self, request):
         try:
-            return Response(get_model_class_history(ProjectPlanningProfile), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=ProjectPlanningProfile,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error('Project Planning Profile model history failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -789,7 +789,7 @@ class PlanningProfileViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get-goal-model-history', permission_classes=[IsAuthenticated])
     def get_goal_model_history(self, request):
         try:
-            return Response(get_model_class_history(ProjectStrategicAlignment), status=STATUS.HTTP_200_OK)
+            return Response(get_model_class_history(model_class=ProjectStrategicAlignment,request=request), status=STATUS.HTTP_200_OK)
         except Exception as e:
             logger.error('Project Strategic Alignment model history failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
