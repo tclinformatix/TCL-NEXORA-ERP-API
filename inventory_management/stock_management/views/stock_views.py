@@ -65,13 +65,15 @@ class WarehouseStockBalanceViewSet(viewsets.ViewSet):
         Query params: item, warehouse, company, stock_status, has_stock (true/false)
         """
         try:
+            self.user_location,self.user_locations = self.user_access_service_utils.get_user_location()
             company_id = request.query_params.get('company_id')
             if not company_id:
                 return Response({'error': 'Company ID is required'}, status=STATUS.HTTP_400_BAD_REQUEST)
             
             qs = WarehouseStockBalance.objects.select_related(
                 'item__sub_category__category', 'warehouse', 'company',
-            ).filter(company__id=company_id)
+            ).filter(company__id=company_id,
+                     warehouse__project__project_location__in=self.user_locations)
             search = request.query_params.get('search')
             if request.query_params.get('item'):
                 qs = qs.filter(item_id=request.query_params['item'])

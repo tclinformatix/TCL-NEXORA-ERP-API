@@ -37,6 +37,7 @@ class _BasePlanningUtils:
         self.request = request
         self.audit_logger = AuditLogMixin()
         self.user_company, self.user_companies = self.user_access_service_utils.get_user_company()
+        self.location,self.locations = self.user_access_service_utils.get_user_location()
 
     @property
     def user_access_service_utils(self):
@@ -585,7 +586,8 @@ class PlanningProfileUtils(_BasePlanningUtils):
             if not company_id:
                 raise ValidationError("Company ID is required")
             search = self.request.query_params.get('search')
-            qs = Project.objects.filter(project_type__company__id=company_id)
+            qs = Project.objects.filter(project_type__company__id=company_id,
+                                        project_location__in=self.user_access_service_utils.get_user_location()[1])
             if search:
                 qs = qs.filter(
                     Q(project_code__icontains=search)|

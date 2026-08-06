@@ -39,6 +39,7 @@ class AssetAssignmentUtils:
         self.request = request
         self.audit_logger = AuditLogMixin()
         self.user_companies = UserAccessServiceUtils(self.request).get_user_company()[1]
+        self.user_location,self.user_locations = UserAccessServiceUtils(self.request).get_user_location()
 
     def utility_informations(self):
         try:
@@ -135,7 +136,8 @@ class AssetAssignmentUtils:
 
             SystemManager._check_user_company_permission(self.user_companies,company_id)
 
-            asset_assignments = AssetAssignment.objects.filter(asset__company__id=company_id).order_by('-created_at')
+            asset_assignments = AssetAssignment.objects.filter(asset__company__id=company_id,
+                                                               asset__current_location__in=self.user_locations).order_by('-created_at')
 
             if asset_request_id:
                 asset_assignments = asset_assignments.filter(request__id=asset_request_id)

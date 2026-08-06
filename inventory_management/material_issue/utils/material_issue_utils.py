@@ -57,6 +57,7 @@ class MaterialIssueUtils:
         self.audit_logger = AuditLogMixin()
         self._service = MaterialIssueService()
         self.user_company,self.user_companies = self.user_access_service_utils.get_user_company()
+        self.user_location,self.user_locations = self.user_access_service_utils.get_user_location()
 
     @property
     def user_access_service_utils(self):
@@ -204,7 +205,8 @@ class MaterialIssueUtils:
             'requisition', 'purchase_order', 'source_grn',
         ).prefetch_related(
             'line_items__item',
-        ).filter(company__id=company_id).order_by('-created_at')
+        ).filter(company__id=company_id,
+                 warehouse__project__project_location__in=self.user_locations).order_by('-created_at')
 
         if params.get('status'):
             qs = qs.filter(status=params['status'])

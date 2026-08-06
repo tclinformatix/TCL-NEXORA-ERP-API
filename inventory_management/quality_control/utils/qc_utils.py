@@ -40,6 +40,7 @@ class QCUtils:
         self.request = request
         self._service = QCInspectionService()
         self.user_company,self.user_companies = self.user_access_service_utils.get_user_company()
+        self.user_location,self.user_locations = self.user_access_service_utils.get_user_location()
 
     @property
     def user_access_service_utils(self):
@@ -85,7 +86,10 @@ class QCUtils:
         qs = QCInspection.objects.select_related(
             'grn__purchase_order__supplier', 'grn__warehouse',
             'inspected_by', 'created_by',
-        ).filter(company__id=company_id).order_by('-created_at')
+        ).filter(company__id=company_id).filter(
+            Q(grn__purchase_order__requisition__requisition_no__project__project_location__in=self.user_locations)|
+            Q(grn__requisition__project__project_location__in=self.user_locations)
+        ).order_by('-created_at')
 
         if params.get('status'):
             qs = qs.filter(status=params['status'])

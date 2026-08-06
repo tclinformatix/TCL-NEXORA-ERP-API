@@ -37,6 +37,7 @@ class AssetUtils:
         self.request      = request
         self.audit_logger = AuditLogMixin()
         self.user_companies = self.user_access_service_utils.get_user_company()[1]
+        self.user_location,self.user_locations = self.user_access_service_utils.get_user_location()
 
     @property
     def user_access_service_utils(self):
@@ -173,7 +174,8 @@ class AssetUtils:
 
         SystemManager._check_user_company_permission(self.user_companies,company_pk)
 
-        qs = Asset.objects.filter(company__id=company_pk).order_by('-created_at')
+        qs = Asset.objects.filter(company__id=company_pk,
+                                  current_location__in=self.user_locations).order_by('-created_at')
 
         if status:
             qs = qs.filter(status=status)

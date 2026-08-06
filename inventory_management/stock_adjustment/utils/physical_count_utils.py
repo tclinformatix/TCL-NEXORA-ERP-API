@@ -48,6 +48,7 @@ class PhysicalCountUtils:
         self.request = request
         self.audit_logger = AuditLogMixin()
         self.user_company,self.user_companies = self.user_access_service_utils.get_user_company()
+        self.user_location, self.user_locations = self.user_access_service_utils.get_user_location()
 
     @property
     def user_access_service_utils(self):
@@ -93,7 +94,8 @@ class PhysicalCountUtils:
             raise ValidationError('Company ID is required')
         qs = PhysicalCount.objects.select_related(
             'company', 'warehouse', 'counted_by',
-        ).filter(company__id=company_id).order_by('-created_at')
+        ).filter(company__id=company_id,
+                 warehouse__project__project_location__in=self.user_locations).order_by('-created_at')
         if params.get('status'):
             qs = qs.filter(status=params['status'])
         if params.get('warehouse'):
