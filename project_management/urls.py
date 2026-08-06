@@ -12,6 +12,19 @@ from .boq_management.boq_header_lineitem.views import BOQHeaderLineItemViewSet
 from .budgeting_and_estimation.boq_budgeting_header.views import BOQBudgetingHeaderViewSet
 from .budgeting_and_estimation.boq_budgeting_version.views import BOQBudgetVersionViewSet
 from .budgeting_and_estimation.boq_budgeting_line.views import BOQBudgetingLineViewSet
+# Bulk upload viewsets — see bulk_upload/views/*.py. Registered before their
+# base prefix in the router below, or the router resolves "bulk" as a {pk}.
+from .bulk_upload.views.work_type_bulk_views import WorkTypeBulkUploadViewSet
+from .bulk_upload.views.work_breakdown_bulk_views import WorkBreakdownBulkUploadViewSet
+from .bulk_upload.views.project_type_bulk_views import ProjectTypeBulkUploadViewSet
+from .bulk_upload.views.project_bulk_views import ProjectBulkUploadViewSet
+from .bulk_upload.views.project_work_bulk_views import ProjectWorkBulkUploadViewSet
+from .bulk_upload.views.project_master_bulk_views import ProjectMasterBulkUploadViewSet
+from .boq_management.bulk_upload.views.boq_header_bulk_views import BOQHeaderBulkUploadViewSet
+from .boq_management.bulk_upload.views.boq_item_bulk_views import BOQItemBulkUploadViewSet
+from .budgeting_and_estimation.bulk_upload.views.budget_item_bulk_views import (
+    BudgetItemBulkUploadViewSet,
+)
 from .utility_funcs.utility_views import ProjectManagementUtilityViewset
 from .reports.boq_budgeting_header.views import BOQBudgetingHeaderReportViewSet
 from .reports.boq_item.views import BOQItemStatementReportViewSet
@@ -89,6 +102,25 @@ from .planning_and_forecasting.utils.utils import UtilsViewSet
 
 # Create a router
 router = DefaultRouter()
+
+# Bulk-upload prefixes MUST be registered BEFORE their base prefix, or the
+# router resolves "bulk"/"master-bulk" as a {pk} and every bulk route 404s —
+# same trap as inventory_management/urls.py.
+router.register(r'work-types/bulk', WorkTypeBulkUploadViewSet, basename='work-type-bulk')
+router.register(r'work-breakdowns/bulk', WorkBreakdownBulkUploadViewSet, basename='work-breakdown-bulk')
+router.register(r'project-types/bulk', ProjectTypeBulkUploadViewSet, basename='project-type-bulk')
+router.register(r'projects/master-bulk', ProjectMasterBulkUploadViewSet, basename='project-master-bulk')
+router.register(r'projects/bulk', ProjectBulkUploadViewSet, basename='project-bulk')
+router.register(r'project-works/bulk', ProjectWorkBulkUploadViewSet, basename='project-work-bulk')
+router.register(r'boq-management/boq-header/bulk', BOQHeaderBulkUploadViewSet, basename='boq-header-bulk')
+router.register(
+    r'boq-management/boq-header-line-items/bulk', BOQItemBulkUploadViewSet,
+    basename='boq-header-line-items-bulk',
+)
+router.register(
+    r'budgeting-and-estimation/boq-budgeting-line/bulk', BudgetItemBulkUploadViewSet,
+    basename='boq-budgeting-line-bulk',
+)
 
 # Register viewsets
 router.register(r'project-types', ProjectTypeViewSet, basename='project-type')

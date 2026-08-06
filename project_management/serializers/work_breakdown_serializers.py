@@ -96,9 +96,25 @@ class WorkBreakdownCreateSerializer(serializers.ModelSerializer):
     def validate_name(self, value):
         if not value or not value.strip():
             raise serializers.ValidationError("Work breakdown name cannot be empty.")
-        if WorkBreakdown.objects.filter(name__iexact=value.strip()).exists():
-            raise serializers.ValidationError(f"Work breakdown '{value.strip()}' already exists.")
         return value.strip()
+
+    def validate(self, attrs):
+        # Scoped to work_type, matching the DB's unique_together — a name may
+        # repeat under a different work type.
+        work_type = attrs.get('work_type')
+        name = attrs.get('name')
+        if work_type and name and WorkBreakdown.objects.filter(
+            work_type=work_type, name__iexact=name,
+        ).exists():
+            raise serializers.ValidationError({
+                'name': f"Work breakdown '{name}' already exists for this work type."
+            })
+        parent = attrs.get('parent')
+        if parent and work_type and parent.work_type_id != work_type.id:
+            raise serializers.ValidationError({
+                'parent': 'Parent work breakdown must belong to the same work type.'
+            })
+        return attrs
 
 
 class WorkBreakdownUpdateSerializer(serializers.ModelSerializer):
@@ -109,6 +125,29 @@ class WorkBreakdownUpdateSerializer(serializers.ModelSerializer):
     def validate_name(self, value):
         if not value or not value.strip():
             raise serializers.ValidationError("Work breakdown name cannot be empty.")
-        if WorkBreakdown.objects.filter(name__iexact=value.strip()).exclude(id=self.instance.id).exists():
-            raise serializers.ValidationError(f"Work breakdown '{value.strip()}' already exists.")
         return value.strip()
+
+    def validate(self, attrs):
+        instance = self.instance
+        work_type = attrs.get('work_type', instance.work_type)
+        name = attrs.get('name', instance.name)
+        if WorkBreakdown.objects.filter(
+            work_type=work_type, name__iexact=name,
+        ).exclude(id=instance.id).exists():
+            raise serializers.ValidationError({
+                'name': f"Work breakdown '{name}' already exists for this work type."
+            })
+        parent = attrs.get('parent', instance.parent)
+        if parent:
+            if parent.work_type_id != work_type.id:
+                raise serializers.ValidationError({
+                    'parent': 'Parent work breakdown must belong to the same work type.'
+                })
+            ancestor = parent
+            while ancestor is not None:
+                if ancestor.id == instance.id:
+                    raise serializers.ValidationError({
+                        'parent': 'A work breakdown cannot be its own ancestor.'
+                    })
+                ancestor = ancestor.parent
+        return attrs

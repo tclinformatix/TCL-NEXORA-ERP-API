@@ -123,32 +123,274 @@ def build_xlsx_template(spec, ctx):
     workbook = Workbook()
     used_titles = set()
 
-    sheet = workbook.active
-    sheet.title = _safe_sheet_title(TEMPLATE_SHEET, used_titles)
+    if spec.is_sectioned:
+        _build_sectioned_workbook(workbook, spec, ctx, used_titles)
+    else:
+        sheet = workbook.active
+        sheet.title = _safe_sheet_title(TEMPLATE_SHEET, used_titles)
 
-    columns = list(spec.columns)
-    width = max(len(columns), 1)
+        columns = list(spec.columns)
+        width = max(len(columns), 1)
 
-    _write_header_block(sheet, spec, ctx, width)
-    _write_column_headers(sheet, columns)
-    _prepare_data_area(sheet, columns)
+        _write_header_block(sheet, spec, ctx, width)
+        _write_column_headers(sheet, columns)
+        _prepare_data_area(sheet, columns)
 
-    reference_data = _write_reference_sheets(workbook, spec, ctx, used_titles)
-    _apply_validations(workbook, sheet, spec, columns, reference_data, used_titles)
+        reference_data = _write_reference_sheets(workbook, spec, ctx, used_titles)
+        _apply_validations(workbook, sheet, spec, columns, reference_data, used_titles)
 
-    _write_rows(sheet, columns, spec.prepopulate(ctx) or [], reference_data)
-    _write_computed_formulas(sheet, columns)
+        _write_rows(sheet, columns, spec.prepopulate(ctx) or [], reference_data)
+        _write_computed_formulas(sheet, columns)
 
-    sheet.freeze_panes = f'A{DATA_START_ROW}'
-    sheet.protection.sheet = True
-    sheet.protection.autoFilter = False
-    sheet.protection.sort = False
-    sheet.protection.enable()
+        sheet.freeze_panes = f'A{DATA_START_ROW}'
+        sheet.protection.sheet = True
+        sheet.protection.autoFilter = False
+        sheet.protection.sort = False
+        sheet.protection.enable()
 
     buffer = BytesIO()
     workbook.save(buffer)
     buffer.seek(0)
     return buffer.getvalue()
+
+
+# ── Sectioned (multi-sheet) workbooks ───────────────────────────────────────
+
+def _build_sectioned_workbook(workbook, spec, ctx, used_titles):
+    """
+    One worksheet per `SectionSpec`, sharing one set of reference sheets.
+
+    Sections are written in declaration order, and a column may only draw its
+    `cross_sheet_source` from a section written *before* it — the master
+    template's Works -> BOQ Items -> Budget Items ordering exists for exactly
+    this reason.
+    """
+    # The default blank sheet a fresh Workbook() ships with — every sheet here
+    # is a named section instead.
+    workbook.remove(workbook.active)
+
+    reference_data = _write_reference_sheets(workbook, spec, ctx, used_titles)
+
+    prepopulated = spec.prepopulate(ctx) or {}
+    if not isinstance(prepopulated, dict):
+        prepopulated = {}
+
+    section_letters = {}       # section_key -> {column_key: letter}
+    section_sheet_titles = {}  # section_key -> actual (deduped) sheet title
+    section_count = len(spec.sections)
+
+    for section_index, section in enumerate(spec.sections, start=1):
+        sheet = workbook.create_sheet(
+            title=_safe_sheet_title(section.title, used_titles),
+        )
+        section_sheet_titles[section.key] = sheet.title
+
+        columns = list(section.columns)
+        width = max(len(columns), 1)
+
+        _write_section_header_block(
+            sheet, spec, section, ctx, width, section_index, section_count,
+        )
+        _write_column_headers(sheet, columns)
+        _prepare_data_area(sheet, columns)
+
+        section_letters[section.key] = {
+            column.key: get_column_letter(i) for i, column in enumerate(columns, start=1)
+        }
+
+        _apply_section_validations(
+            workbook, sheet, spec, section, columns, reference_data,
+            section_letters, section_sheet_titles, used_titles,
+        )
+
+        _write_rows(
+            sheet, columns, prepopulated.get(section.key) or [], reference_data,
+        )
+        _write_computed_formulas(sheet, columns)
+
+        sheet.freeze_panes = f'A{DATA_START_ROW}'
+        sheet.protection.sheet = True
+        sheet.protection.autoFilter = False
+        sheet.protection.sort = False
+        sheet.protection.enable()
+
+
+def _write_section_header_block(sheet, spec, section, ctx, width, section_index, section_count):
+    from django.utils.timezone import localtime, now
+
+    last_col = get_column_letter(width)
+
+    sheet.merge_cells(f'A{TITLE_ROW}:{last_col}{TITLE_ROW}')
+    title = sheet[f'A{TITLE_ROW}']
+    title.value = getattr(ctx.company, 'company_name', None) or company_short_label(ctx.company)
+    title.font = TITLE_FONT
+    title.alignment = Alignment(horizontal='center', vertical='center')
+    title.fill = FILL_TITLE
+    sheet.row_dimensions[TITLE_ROW].height = 24
+
+    sheet.merge_cells(f'A{SUBTITLE_ROW}:{last_col}{SUBTITLE_ROW}')
+    stamp = localtime(now()).strftime('%d-%m-%Y %H:%M')
+    subtitle = sheet[f'A{SUBTITLE_ROW}']
+    subtitle.value = (
+        f'{spec.label} — {section.title} (sheet {section_index} of {section_count})'
+        f'  ·  generated {stamp}  ·  do not add, remove or reorder columns or sheets'
+    )
+    subtitle.font = BOLD
+    subtitle.alignment = Alignment(horizontal='center', vertical='center')
+
+    lines = list(section.instructions) or list(spec.instructions) or [
+        'Fill one row per record, starting on row 5.',
+    ]
+    if any(column.cross_sheet_source for column in section.columns):
+        lines.append(
+            'Columns with a dropdown sourced from another sheet only offer '
+            'values already typed on that sheet — fill earlier sheets first.'
+        )
+    if section.references or any(column.reference for column in section.columns):
+        lines.append(
+            'Dropdowns show "code — name": start typing any part of either to '
+            'filter the list, or open a "Ref - …" sheet and use its filter arrows.'
+        )
+    lines.append(
+        'Colour key — green: required · grey: optional · '
+        'blue: pre-filled, do not edit · yellow: auto-filled reference'
+    )
+    sheet.merge_cells(f'A{INSTRUCTION_ROW}:{last_col}{INSTRUCTION_ROW}')
+    instructions = sheet[f'A{INSTRUCTION_ROW}']
+    instructions.value = '   •   '.join(lines)
+    instructions.font = MUTED
+    instructions.alignment = Alignment(horizontal='left', vertical='center')
+    sheet.row_dimensions[INSTRUCTION_ROW].height = 18
+
+
+def _apply_section_validations(workbook, sheet, spec, section, columns, reference_data,
+                                section_letters, section_sheet_titles, used_titles):
+    """Like `_apply_validations`, plus `cross_sheet_source` dynamic dropdowns."""
+    letters = section_letters[section.key]
+
+    for column in columns:
+        if column.locked or column.computed:
+            continue
+
+        letter = letters[column.key]
+        target = f'{letter}{DATA_START_ROW}:{letter}{DATA_END_ROW}'
+        validation = None
+
+        if column.cross_sheet_source:
+            source_key, source_column_key = column.cross_sheet_source
+            source_letters = section_letters.get(source_key)
+            source_title = section_sheet_titles.get(source_key)
+            source_letter = (source_letters or {}).get(source_column_key)
+            if source_letters and source_title and source_letter:
+                quoted = f"'{source_title}'"
+                column_range = (
+                    f'{quoted}!${source_letter}${DATA_START_ROW}:'
+                    f'${source_letter}${DATA_END_ROW}'
+                )
+                # Grows with the source column: OFFSET the anchor cell down by
+                # zero and out by however many non-blank cells COUNTA finds —
+                # bounded to DATA_END_ROW, the same row this sheet's own
+                # per-cell styling stops at.
+                validation = DataValidation(
+                    type='list',
+                    allow_blank=not column.required,
+                    showErrorMessage=True,
+                    formula1=(
+                        f'=OFFSET({quoted}!${source_letter}${DATA_START_ROW},0,0,'
+                        f'COUNTA({column_range}),1)'
+                    ),
+                )
+                validation.errorTitle = 'Not on the source sheet'
+                source_section = spec.section(source_key)
+                source_label = source_section.title if source_section else source_title
+                validation.error = (
+                    f'Pick a {column.header} that was already entered on the '
+                    f'"{source_label}" sheet.'
+                )
+
+        elif column.depends_on and column.reference:
+            info = reference_data.get(column.reference)
+            parent_letter = letters.get(column.depends_on)
+            if info and parent_letter and info['reference'].parent_field:
+                parent_column = section.column(column.depends_on)
+                parent_info = reference_data.get(
+                    parent_column.reference if parent_column else None
+                )
+                mapping = _write_dependency_map(
+                    workbook, spec, info, parent_info, used_titles,
+                )
+                if mapping:
+                    quoted = f"'{mapping['sheet']}'"
+                    parent_cell = f'${parent_letter}{DATA_START_ROW}'
+                    validation = DataValidation(
+                        type='list',
+                        allow_blank=True,
+                        showErrorMessage=True,
+                        formula1=(
+                            f'=OFFSET({quoted}!$B$1,'
+                            f'MATCH({parent_cell},{quoted}!$A$2:$A${REF_MAX_ROW},0),0,'
+                            f'COUNTIF({quoted}!$A$2:$A${REF_MAX_ROW},{parent_cell}),1)'
+                        ),
+                    )
+                    validation.errorTitle = 'Not in the selected parent'
+                    validation.error = (
+                        f'Choose a {column.header} that belongs to the '
+                        f'{section.column(column.depends_on).header} on this row.'
+                    )
+                    validation.promptTitle = column.header
+                    validation.prompt = (
+                        column.help_text
+                        or f'Pick the {section.column(column.depends_on).header} first.'
+                    )
+
+        elif column.reference:
+            info = reference_data.get(column.reference)
+            if info and info['count']:
+                validation = DataValidation(
+                    type='list',
+                    allow_blank=not column.required,
+                    showErrorMessage=True,
+                    formula1=f'={info["name"]}',
+                )
+                validation.errorTitle = 'Not a known value'
+                validation.error = (
+                    f'Pick a {column.header} from the dropdown — it lists every '
+                    f'valid code with its name. To search, open the '
+                    f'"{info["sheet"]}" sheet, filter it, and copy the '
+                    f'"{REFERENCE_VALUE_HEADER}" column.'
+                )
+
+        elif column.kind == KIND_CHOICE and column.choices:
+            literal = ','.join(str(choice) for choice in column.choices)
+            if len(literal) <= INLINE_LIST_LIMIT:
+                validation = DataValidation(
+                    type='list',
+                    allow_blank=not column.required,
+                    showErrorMessage=True,
+                    formula1=f'"{literal}"',
+                )
+                validation.errorTitle = 'Not an allowed value'
+                validation.error = f'Allowed values: {literal}'
+            else:
+                validation = _choice_sheet_validation(
+                    workbook, spec, column, used_titles,
+                    namespace=f'{spec.key}_{section.key}',
+                )
+
+        if validation is None and column.help_text:
+            validation = DataValidation(type=None, allow_blank=True)
+
+        if validation is None:
+            continue
+
+        if not validation.promptTitle:
+            validation.promptTitle = column.header
+        if not validation.prompt and column.help_text:
+            validation.prompt = column.help_text
+        validation.showInputMessage = bool(validation.prompt)
+
+        sheet.add_data_validation(validation)
+        validation.add(target)
 
 
 # ── Header block ─────────────────────────────────────────────────────────────
@@ -268,10 +510,13 @@ def _write_reference_sheets(workbook, spec, ctx, used_titles):
     the name at all.)
 
     Returns `{reference_key: {'sheet', 'name', 'rows', 'labels', 'count'}}` for
-    the validation pass.
+    the validation pass. Uses `spec.all_references`, which for an ordinary
+    (non-sectioned) spec is just `spec.references` — sectioned specs additionally
+    get every section's own references folded in, so one shared sheet backs a
+    reference no matter which sheet(s) use it.
     """
     result = {}
-    for reference in spec.references:
+    for reference in spec.all_references:
         try:
             rows = [dict(row) for row in (reference.loader(ctx) or [])]
         except Exception:
@@ -479,7 +724,7 @@ def _apply_validations(workbook, sheet, spec, columns, reference_data, used_titl
         validation.add(target)
 
 
-def _choice_sheet_validation(workbook, spec, column, used_titles):
+def _choice_sheet_validation(workbook, spec, column, used_titles, namespace=None):
     """Long choice sets outgrow Excel's inline list literal; use a sheet."""
     title = _safe_sheet_title(f'Ref {column.header}', used_titles)
     sheet = workbook.create_sheet(title=title)
@@ -492,7 +737,10 @@ def _choice_sheet_validation(workbook, spec, column, used_titles):
     sheet.protection.enable()
     sheet.sheet_state = 'hidden'
 
-    name = _defined_name(spec.key, f'choice_{column.key}')
+    # Namespaced by section for a sectioned spec — two sheets may each declare a
+    # choice column with the same key but a different choice set (e.g. both
+    # name a "type" column), and the defined name must not collide between them.
+    name = _defined_name(namespace or spec.key, f'choice_{column.key}')
     workbook.defined_names.add(
         DefinedName(name, attr_text=f"'{title}'!$A$2:$A${len(column.choices) + 1}")
     )

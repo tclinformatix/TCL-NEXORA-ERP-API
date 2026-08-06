@@ -50,6 +50,9 @@ class ParseError(Exception):
 class ParsedRow:
     row_number: int
     values: dict = field(default_factory=dict)   # column key -> raw cell value
+    #: Which sheet this row came from, for a sectioned ("master") spec. Blank
+    #: for an ordinary spec — see `bulk_operations.spec.BulkUploadSpec.sections`.
+    section: str = ''
 
 
 def _normalise_header(text):
@@ -257,6 +260,15 @@ def parse_upload(spec, file_obj, upload_format):
     validation, so the user sees all of them at once.
     """
     fmt = str(upload_format)
+    if spec.is_sectioned:
+        if fmt == UploadFormat.XLSX.value:
+            return _parse_xlsx_sectioned(spec, file_obj)
+        if fmt == UploadFormat.CSV.value:
+            return _parse_csv_sectioned(spec, file_obj)
+        if fmt == UploadFormat.JSON.value:
+            return _parse_json_sectioned(spec, file_obj)
+        raise ParseError(f'Unsupported upload format: {upload_format!r}')
+
     if fmt == UploadFormat.XLSX.value:
         return _parse_xlsx(spec, file_obj)
     if fmt == UploadFormat.CSV.value:
@@ -326,6 +338,288 @@ def _parse_xlsx(spec, file_obj):
             workbook.close()
         except Exception:
             pass
+
+
+# ── Sectioned (multi-sheet) parsing ─────────────────────────────────────────
+#
+# A sectioned spec's workbook has one worksheet per `SectionSpec`. Each sheet is
+# parsed with its own header detection and column mapping — the same mechanics
+# as the flat path, just scoped to that section's columns instead of the whole
+# spec's — and every row is stamped with which section it came from.
+
+def _detect_header_for_section(candidates, spec, section, lookup):
+    """Like `_detect_header`, but for one sheet of a sectioned spec."""
+    _index, row, score = _best_header_row(candidates, lookup)
+    if row is not None and score > 0:
+        return _index, row
+    expected = ', '.join(
+        column.header for column in section.columns if column.is_input
+    )
+    found = []
+    for _i, candidate in candidates:
+        texts = _found_headers(candidate)
+        if len(texts) > len(found):
+            found = texts
+    detail = f' Expected columns: {expected}.'
+    if found:
+        detail += f' This sheet has: {", ".join(found[:12])}.'
+    raise ParseError(
+        f'Could not find the header row of the "{section.title}" sheet in the '
+        f'{spec.label} template. Do not delete or rename its header row.' + detail
+    )
+
+
+def _build_mapping_for_section(header_row, spec, section, lookup, computed):
+    """Like `_build_mapping`, but for one sheet of a sectioned spec."""
+    mapping = {}
+    for index, cell in enumerate(header_row):
+        token = _normalise_header(cell)
+        if not token or token in computed:
+            continue
+        key = lookup.get(token)
+        if key is not None and key not in mapping.values():
+            mapping[index] = key
+
+    if not mapping:
+        raise ParseError(
+            f'None of the columns on the "{section.title}" sheet match the '
+            f'{spec.label} template. Please download a fresh template and fill '
+            f'that one in.'
+        )
+
+    missing = [
+        column.header
+        for column in section.columns
+        if column.is_input and column.required and column.key not in mapping.values()
+    ]
+    if missing:
+        raise ParseError(
+            f'The "{section.title}" sheet is missing the required column(s): '
+            f'{", ".join(missing)}. Add them back with exactly the header text '
+            f'from the downloaded {spec.label} template, or download a fresh one.'
+        )
+    return mapping
+
+
+def _find_section_sheet(workbook, section, used_titles):
+    """The worksheet backing one section — by title, or by best header match."""
+    for sheet in workbook.worksheets:
+        if sheet.title in used_titles:
+            continue
+        if sheet.title.strip().lower() == section.title.strip().lower():
+            used_titles.add(sheet.title)
+            return sheet
+
+    # The sheet was renamed — fall back to whichever unclaimed sheet's header
+    # row scores best against this section's own columns.
+    lookup = _header_lookup(section)
+    best_sheet, best_score = None, 0
+    for sheet in workbook.worksheets:
+        if sheet.title in used_titles:
+            continue
+        candidates = [
+            (index, row)
+            for index, row in enumerate(
+                sheet.iter_rows(min_row=1, max_row=HEADER_SCAN_ROWS, values_only=True),
+                start=1,
+            )
+            if row is not None
+        ]
+        _index, _row, score = _best_header_row(candidates, lookup)
+        if score > best_score:
+            best_sheet, best_score = sheet, score
+
+    if best_sheet is None:
+        raise ParseError(
+            f'Could not find the "{section.title}" sheet in this workbook. '
+            'Download a fresh template and fill that one in — do not rename or '
+            'delete its worksheets.'
+        )
+    used_titles.add(best_sheet.title)
+    return best_sheet
+
+
+def _parse_xlsx_sectioned(spec, file_obj):
+    try:
+        from openpyxl import load_workbook
+
+        workbook = load_workbook(file_obj, data_only=True, read_only=True)
+    except Exception as exc:
+        raise ParseError(
+            'This file could not be opened as an Excel workbook. Make sure you '
+            f'are uploading the .xlsx template you downloaded. ({exc})'
+        )
+
+    try:
+        rows = []
+        used_titles = set()
+        for section in spec.sections:
+            sheet = _find_section_sheet(workbook, section, used_titles)
+            lookup = _header_lookup(section)
+            computed = _computed_headers(section)
+
+            candidates = [
+                (index, row)
+                for index, row in enumerate(
+                    sheet.iter_rows(min_row=1, max_row=HEADER_SCAN_ROWS, values_only=True),
+                    start=1,
+                )
+                if row is not None
+            ]
+            header_index, header_row = _detect_header_for_section(
+                candidates, spec, section, lookup,
+            )
+            mapping = _build_mapping_for_section(
+                header_row, spec, section, lookup, computed,
+            )
+            data_start = header_index + 1
+
+            for offset, raw in enumerate(
+                sheet.iter_rows(min_row=data_start, values_only=True)
+            ):
+                if raw is None:
+                    continue
+                values = {
+                    key: raw[index] if index < len(raw) else None
+                    for index, key in mapping.items()
+                }
+                if _is_blank(values):
+                    continue
+                rows.append(ParsedRow(
+                    row_number=data_start + offset, values=values, section=section.key,
+                ))
+                if len(rows) > MAX_ROWS:
+                    raise ParseError(
+                        f'This file has more than {MAX_ROWS:,} rows across all '
+                        f'sheets. Please split it into smaller uploads.'
+                    )
+        return rows
+    finally:
+        try:
+            workbook.close()
+        except Exception:
+            pass
+
+
+def _parse_csv_sectioned(spec, file_obj):
+    """A sectioned spec's CSV upload is always the downloaded .zip — one member
+    per sheet, matched by its `<section-key>-data.csv` suffix."""
+    payload = file_obj.read()
+    if isinstance(payload, str):
+        payload = payload.encode('utf-8')
+
+    if payload[:2] != b'PK':
+        raise ParseError(
+            f'The {spec.label} template has multiple sheets, so it must be '
+            'uploaded as the .zip file you downloaded — not a single .csv.'
+        )
+
+    try:
+        archive = zipfile.ZipFile(io.BytesIO(payload))
+    except Exception as exc:
+        raise ParseError(f'This .zip could not be opened. ({exc})')
+    names = [n for n in archive.namelist() if not n.endswith('/')]
+
+    rows = []
+    for section in spec.sections:
+        suffix = f'{section.key}-data.csv'.lower()
+        matches = sorted(n for n in names if n.lower().endswith(suffix))
+        if not matches:
+            raise ParseError(
+                f'No data CSV was found for the "{section.title}" sheet inside '
+                f'the .zip. Upload the whole template zip unchanged.'
+            )
+        text = _decode(archive.read(matches[0]))
+        try:
+            dialect = csv.Sniffer().sniff(text[:4096], delimiters=',;\t|')
+        except Exception:
+            dialect = csv.excel
+        all_rows = list(csv.reader(io.StringIO(text, newline=''), dialect))
+
+        lookup = _header_lookup(section)
+        computed = _computed_headers(section)
+        candidates = list(enumerate(all_rows[:HEADER_SCAN_ROWS], start=1))
+        header_index, header_row = _detect_header_for_section(
+            candidates, spec, section, lookup,
+        )
+        mapping = _build_mapping_for_section(
+            header_row, spec, section, lookup, computed,
+        )
+
+        data_index = 0
+        for raw in all_rows[header_index:]:
+            values = {
+                key: raw[index] if index < len(raw) else None
+                for index, key in mapping.items()
+            }
+            if _is_blank(values):
+                continue
+            data_index += 1
+            rows.append(ParsedRow(row_number=data_index, values=values, section=section.key))
+            if len(rows) > MAX_ROWS:
+                raise ParseError(
+                    f'This file has more than {MAX_ROWS:,} rows across all '
+                    f'sheets. Please split it into smaller uploads.'
+                )
+    return rows
+
+
+def _parse_json_sectioned(spec, file_obj):
+    payload = file_obj.read()
+    if isinstance(payload, bytes):
+        payload = _decode(payload)
+
+    try:
+        document = json.loads(payload)
+    except Exception as exc:
+        raise ParseError(f'This file is not valid JSON. ({exc})')
+
+    if not isinstance(document, dict) or 'sections' not in document:
+        raise ParseError(
+            f'The {spec.label} template has multiple sheets, so the JSON must '
+            'be an object with a "sections" key — one entry per sheet. '
+            'Download a fresh template and fill that one in.'
+        )
+    sections_payload = document.get('sections')
+    if not isinstance(sections_payload, dict):
+        raise ParseError(
+            '"sections" must be an object of {sheet key: {"rows": [...]}}.'
+        )
+
+    rows = []
+    for section in spec.sections:
+        entry = sections_payload.get(section.key)
+        if entry is None:
+            raise ParseError(
+                f'The JSON has no "{section.key}" entry under "sections" for '
+                f'the "{section.title}" sheet.'
+            )
+        raw_rows = entry.get('rows') if isinstance(entry, dict) else entry
+        if not isinstance(raw_rows, list):
+            raise ParseError(f'"sections.{section.key}.rows" must be an array.')
+        if len(raw_rows) > MAX_ROWS:
+            raise ParseError(
+                f'The "{section.title}" sheet has more than {MAX_ROWS:,} rows. '
+                f'Please split it into smaller uploads.'
+            )
+
+        lookup = _header_lookup(section)
+        for index, item in enumerate(raw_rows, start=1):
+            if not isinstance(item, dict):
+                raise ParseError(
+                    f'Row {index} of "{section.title}" is not an object. Every '
+                    f'row must be a JSON object of column keys and values.'
+                )
+            values = {}
+            for raw_key, value in item.items():
+                key = lookup.get(_normalise_header(raw_key))
+                if key is not None:
+                    values[key] = value
+            if _is_blank(values):
+                continue
+            rows.append(ParsedRow(row_number=index, values=values, section=section.key))
+
+    return rows
 
 
 # ── CSV / zip ────────────────────────────────────────────────────────────────
