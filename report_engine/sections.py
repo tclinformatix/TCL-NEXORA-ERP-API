@@ -231,3 +231,32 @@ def find_detail_section(sections):
         if section.get('kind') == 'table':
             return section
     return None
+
+
+def paginate_grouped_rows(rows, page_size):
+    """
+    Chunk pre-grouped detail rows (already interleaved with :func:`group_row` /
+    :func:`subtotal_row` markers by ``build()``) into pages of whole top-level
+    (level 0) groups, packing consecutive groups toward ``page_size`` so a
+    banner is never split from its rows. Mirrors the frontend's client-side
+    ``paginateGrouped`` (now used only as a fallback before this ran).
+    """
+    chunks, current = [], []
+    for row in rows:
+        if is_group_row(row) and row.get('__level__', 0) == 0 and current:
+            chunks.append(current)
+            current = []
+        current.append(row)
+    if current:
+        chunks.append(current)
+
+    pages, page, count = [], [], 0
+    for chunk in chunks:
+        if page and count + len(chunk) > page_size:
+            pages.append(page)
+            page, count = [], 0
+        page.extend(chunk)
+        count += len(chunk)
+    if page:
+        pages.append(page)
+    return pages if pages else [rows]

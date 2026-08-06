@@ -20,11 +20,10 @@ from snapshot.serializers import CompanyModelSnapshotListSerializer
 from system_manager.error_flattener import flatten_error
 
 from cost_center.models import CostCenter
-from inventory_management.models import Item, ItemCategory
+from inventory_management.models import ItemCategory
 from procurement.purchase_order.models import PurchaseOrderStatusChoices
-from project_management.models import Project, ProjectWorks
+from project_management.models import ProjectWorks
 from requisition_management.models import Requisition, RequisitionLineItem
-from snapshot.models import CompanyModelSnapShot, EmployeeModelSnapshot
 from supplier_management.models import Supplier
 from system_manager.signatory_layer.models import ERPSignatoryApproval
 
@@ -88,25 +87,14 @@ class RequisitionReportCatalogueViewSet(viewsets.ViewSet):
                               for key in DATE_BASIS_FIELDS],
                 'group_by_options': GROUP_BY_OPTIONS,
                 'periods': PERIOD_OPTIONS,
-                'projects': [],
                 'project_works': [],
                 'cost_centers': [],
                 'stores': [],
-                'items': [],
                 'item_categories': [],
-                'employees': [],
                 'vendors': [],
             }
             company_id = request.query_params.get('company_id')
             if company_id:
-                payload['projects'] = list(
-                    scope_to_company(Project.objects.all(), company_id)
-                    .order_by('project_name').values('project_code', 'project_name', 'short_name'))
-                payload['projects'] = [
-                    {'id': p['project_code'],
-                     'name': p['short_name'] or p['project_name']}
-                    for p in payload['projects']
-                ]
                 # Project work and cost center each belong to exactly one project
                 # (ProjectWorks.project / CostCenter.cost_center_project are both
                 # required on the models that use them, and Requisition.clean()
@@ -134,20 +122,6 @@ class RequisitionReportCatalogueViewSet(viewsets.ViewSet):
                 payload['item_categories'] = list(
                     ItemCategory.objects.filter(company__id=company_id, is_active=True)
                     .order_by('name').values('id', 'code', 'name'))
-                payload['items'] = [
-                    {'id': str(item['id']), 'code': item['sku'],
-                     'name': f"{item['name']} ({item['sku']})"}
-                    for item in Item.objects.filter(company__id=company_id, is_active=True)
-                    .order_by('name').values('id', 'name', 'sku')
-                ]
-                company = CompanyModelSnapShot.objects.filter(pk=company_id).first()
-                if company:
-                    payload['employees'] = [
-                        {'id': e['employee_id'], 'name': e['employee_full_name']}
-                        for e in EmployeeModelSnapshot.objects.filter(
-                            company_reference_id=company.reference_id, health='active')
-                        .order_by('employee_full_name').values('employee_id', 'employee_full_name')
-                    ]
                 payload['vendors'] = [
                     {'id': str(v['id']), 'name': v['supplier_name']}
                     for v in Supplier.objects.filter(company__id=company_id)

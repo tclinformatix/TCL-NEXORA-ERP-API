@@ -13,6 +13,7 @@ Mounted at ``/api/requisition-management/reports/``.
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
+from .base.lookup_views import RequisitionReportLookupViewSet
 from .catalogue.views import RequisitionReportCatalogueViewSet
 from .requisition_register.views import RequisitionRegisterReportViewSet
 from .line_item_register.views import LineItemRegisterReportViewSet
@@ -40,6 +41,8 @@ router = DefaultRouter()
 # Hub metadata (report catalogue + filter option sources)
 router.register(r'catalogue', viewset=RequisitionReportCatalogueViewSet,
                 basename='requisition-report-catalogue')
+router.register(r'lookups', viewset=RequisitionReportLookupViewSet,
+                basename='requisition-report-lookups')
 
 # Group A — Registers & Documents
 router.register(r'requisition-register', viewset=RequisitionRegisterReportViewSet,

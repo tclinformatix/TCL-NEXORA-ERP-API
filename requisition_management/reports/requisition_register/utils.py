@@ -220,6 +220,9 @@ class RequisitionRegisterReport(BaseRequisitionReport):
         project = ctx.resolve_project(params, company)
         cost_center = ctx.resolve_cost_center(params, company)
         requester = ctx.resolve_employee(params, company, key='requester')
+        item_category = ctx.resolve_item_category(params, company)
+        item_subcategory = ctx.resolve_item_subcategory(params, company)
+        item = ctx.resolve_item(params, company)
         statuses = ctx.status_filter(params)
         basis = ctx.date_basis(params)
         date_from, date_to = ctx.date_range(params, default_days=30)
@@ -258,8 +261,15 @@ class RequisitionRegisterReport(BaseRequisitionReport):
         item_type = params.get('item_type')
         if item_type:
             lines = lines.filter(requisition_item_type=item_type)
+        if item_category:
+            lines = lines.filter(requisition_item__sub_category__category=item_category)
+        if item_subcategory:
+            lines = lines.filter(requisition_item__sub_category=item_subcategory)
+        if item:
+            lines = lines.filter(requisition_item=item)
 
-        return lines, project, cost_center, requester, statuses, basis, date_from, date_to
+        return (lines, project, cost_center, requester, item_category, item_subcategory, item,
+                statuses, basis, date_from, date_to)
 
     @staticmethod
     def _order_by(group_by, basis):
@@ -297,8 +307,8 @@ class RequisitionRegisterReport(BaseRequisitionReport):
 
     def build(self, params):
         company = self.ctx.resolve_company(params)
-        (lines, project, cost_center, requester, statuses, basis,
-         date_from, date_to) = self._lines_queryset(params, company)
+        (lines, project, cost_center, requester, item_category, item_subcategory, item,
+         statuses, basis, date_from, date_to) = self._lines_queryset(params, company)
 
         group_by = (params.get('group_by') or DEFAULT_GROUP_BY).strip()
         if group_by not in GROUP_LEVELS:
@@ -334,6 +344,9 @@ class RequisitionRegisterReport(BaseRequisitionReport):
             'priority': dict(Requisition.PRIORITY_CHOICES).get(priority, 'All Priorities') if priority else 'All Priorities',
             'item_type': ITEM_TYPE_LABELS.get(item_type, 'All Item Types'),
             'requester': getattr(requester, 'employee_full_name', None) or 'All Requesters',
+            'item_category': item_category.name if item_category else 'All Categories',
+            'item_subcategory': item_subcategory.name if item_subcategory else 'All Sub-Categories',
+            'item': item.name if item else 'All Items',
             'grouping': group_by.replace('-', ' -> ').title(),
             'search': params.get('search') or '—',
         }
