@@ -25,6 +25,7 @@ class WarehouseUtils:
         self.audit_logger = AuditLogMixin()
         self.user_access_service_utils = UserAccessServiceUtils(request)
         self.user_company,self.user_companies = self.user_access_service_utils.get_user_company()
+        self.user_location,self.user_locations = self.user_access_service_utils.get_user_location()
 
     @property
     def user_handler(self):
@@ -51,7 +52,8 @@ class WarehouseUtils:
         
         qs = Warehouse.objects.select_related(
             'project', 'cost_center'
-        ).filter(project__project_type__company__id=company_id).annotate(bin_count=Count('bins'))
+        ).filter(project__project_type__company__id=company_id,
+                 project__project_location__in=self.user_locations).annotate(bin_count=Count('bins'))
 
         search = self.request.query_params.get('search')
         warehouse_type = self.request.query_params.get('warehouse_type')

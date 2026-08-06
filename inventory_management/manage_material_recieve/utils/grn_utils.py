@@ -68,6 +68,7 @@ class GRNUtils:
         self.request = request
         self._approval_service = GRNApprovalService()
         self.user_company,self.user_companies = self.user_access_service_utils.get_user_company()
+        self.user_location,self.user_locations = self.user_access_service_utils.get_user_location()
 
     def _creation_service(self):
         """
@@ -191,6 +192,9 @@ class GRNUtils:
             # reach it via the directly-linked requisition.
             Q(purchase_order__requisition__requisition_no__project__project_type__company__id=company_id)
             | Q(requisition__project__project_type__company__id=company_id)
+        ).filter(
+            Q(purchase_order__requisition__requisition_no__project__project_location__in=self.user_locations)|
+            Q(requisition__project__project_location__in=self.user_locations)
         ).order_by('-created_at')
 
         if params.get('status'):
