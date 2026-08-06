@@ -293,7 +293,11 @@ class HRMPermissionClient:
         user_id: int,
         feature: str,
         action: str,
-        company_id:int,
+        # Optional, and defaulted: an unscoped check is the norm here (no view in
+        # the codebase passes `company_field`), and having no default meant
+        # `require_any_permission` — which omits it — raised TypeError into a bare
+        # `except`, denying every caller silently.
+        company_id: Optional[int] = None,
         location_id: Optional[int] = None,
         use_cache: bool = True
     ) -> bool:

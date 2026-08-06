@@ -29,6 +29,12 @@ from inventory_management.manage_material_recieve.models import (
 from inventory_management.manage_material_recieve.utils.grn_approval_service import (
     GRNApprovalService,
 )
+from inventory_management.manage_material_recieve.utils.grn_creation_service import (
+    GRN_ALLOWED_PO_STATUSES,
+    LINE_EDITABLE_STATUSES,
+    RECEIVABLE_REQUISITION_STATUSES,
+    GRNCreationService,
+)
 from system_manager.utils.pagination_utils import Pagination
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from django.db import models
@@ -44,17 +50,16 @@ logger = logging.getLogger(__name__)
 
 _ZERO = Decimal('0')
 
-# PO statuses that allow GRN creation
-_GRN_ALLOWED_PO_STATUSES = {'APPROVED', 'SENT_TO_VENDOR', 'PARTIALLY_RECEIVED'}
-
-# Requisition statuses that allow a general-items receipt against it
-_RECEIVABLE_REQUISITION_STATUSES = {'APPROVED', 'RECIEVED'}
+# Receipt eligibility now lives with the creation rules, so the UI and bulk upload
+# cannot drift apart on what may be received.
+_GRN_ALLOWED_PO_STATUSES = GRN_ALLOWED_PO_STATUSES
+_RECEIVABLE_REQUISITION_STATUSES = RECEIVABLE_REQUISITION_STATUSES
 
 # GRN statuses that allow modification
 _EDITABLE_STATUSES = {GoodsReceiptNoteStatus.DRAFT}
 
 # GRN statuses that allow line item changes
-_LINE_EDITABLE_STATUSES = {GoodsReceiptNoteStatus.DRAFT}
+_LINE_EDITABLE_STATUSES = LINE_EDITABLE_STATUSES
 
 
 class GRNUtils:
@@ -63,6 +68,18 @@ class GRNUtils:
         self.request = request
         self._approval_service = GRNApprovalService()
         self.user_company,self.user_companies = self.user_access_service_utils.get_user_company()
+
+    def _creation_service(self):
+        """
+        The request-free creation rules, shared with bulk upload.
+
+        Everything about *how* a receipt is built lives in `GRNCreationService`;
+        the methods below only add the HTTP shape (status codes, serialised
+        payloads) and the company-permission check.
+        """
+        return GRNCreationService(
+            employee=self._get_employee(), audit_request=self.request,
+        )
 
     @property
     def user_access_service_utils(self):
@@ -82,34 +99,14 @@ class GRNUtils:
 
     def _grn_company_id(self, grn):
         """
-        Resolve the company snapshot id for the GRN's company-permission check.
-        Prefers the requisition → project → company chain; falls back to the
-        purchaser's company snapshot so a PO without a linked requisition does not 500.
-        """
-        # Requisition-general receipts have no PO — resolve straight off the requisition.
-        if grn.source_type == GoodsReceiptNoteSource.REQUISITION_GENERAL:
-            try:
-                return grn.requisition.project.project_type.company.id
-            except AttributeError:
-                return None
+        The company snapshot id for the GRN's company-permission check.
 
-        po = grn.purchase_order
-        req = getattr(po, 'requisition', None)
-        req_no = getattr(req, 'requisition_no', None) if req else None
-        if req_no is not None:
-            try:
-                return req_no.project.project_type.company.id
-            except AttributeError:
-                pass
-        purchaser = getattr(po, 'purchaser', None)
-        company_ref_id = getattr(purchaser, 'company_reference_id', None)
-        if company_ref_id:
-            from snapshot.models import CompanyModelSnapShot
-            snap = CompanyModelSnapShot.objects.filter(reference_id=company_ref_id).first()
-            if snap:
-                return snap.id
-        return None
-    
+        Both source chains live in `GRNCreationService.resolve_grn_company` — QC
+        needs the same answer, and two copies of this walk had already drifted.
+        """
+        company = GRNCreationService.resolve_grn_company(grn)
+        return company.id if company else None
+
     def _utility_information(self):
         try:
             from requisition_management.models import Requisition, RequisitionLineItem
@@ -172,26 +169,15 @@ class GRNUtils:
             raise
 
     def _moving_avg_unit_cost(self, item_id, warehouse_id):
-        """Live moving-average unit cost of AVAILABLE stock (item, warehouse) — a convenience
-        default for the received unit cost. Returns 0 when there is no stock yet."""
-        if not item_id or not warehouse_id:
-            return _ZERO
-        from inventory_management.stock_management.models import WarehouseStockBalance, StockStatus
-        agg = WarehouseStockBalance.objects.filter(
-            item_id=item_id, warehouse_id=warehouse_id, stock_status=StockStatus.AVAILABLE,
-        ).aggregate(q=models.Sum('quantity'), v=models.Sum('total_value'))
-        qty = agg['q'] or _ZERO
-        val = agg['v'] or _ZERO
-        if qty <= _ZERO:
-            return _ZERO
-        return (val / qty).quantize(Decimal('0.001'))
+        """Live moving-average unit cost of AVAILABLE stock — see `GRNCreationService`."""
+        return GRNCreationService.moving_avg_unit_cost(item_id, warehouse_id)
 
     # ── Fetch ─────────────────────────────────────────────────────────────────
 
     def fetch_grns(self, params):
         """
         Return filtered GRN queryset.
-        Params: status, purchase_order, warehouse, date_from, date_to, is_reversed
+        Params: status, purchase_order, requisition, warehouse, date_from, date_to, is_reversed
         """
         company_id = params.get('company_id')
         if not company_id:
@@ -213,6 +199,8 @@ class GRNUtils:
             qs = qs.filter(source_type=params['source_type'])
         if params.get('purchase_order'):
             qs = qs.filter(purchase_order_id=params['purchase_order'])
+        if params.get('requisition'):
+            qs = qs.filter(requisition_id=params['requisition'])
         if params.get('warehouse'):
             qs = qs.filter(warehouse_id=params['warehouse'])
         if params.get('date_from'):
@@ -257,7 +245,7 @@ class GRNUtils:
     @transaction.atomic
     def create_grn(self, payload):
         """
-        Create a new DRAFT GRN.
+        Create a new DRAFT GRN against a purchase order.
 
         Expected payload:
             purchase_order_id   (uuid, required)
@@ -266,93 +254,60 @@ class GRNUtils:
             receive_date        (YYYY-MM-DD, required)
             transport_cost_currency_id  (uuid, optional)
             transport_cost_exchange_rate (decimal, default 1)
+            landed_cost_allocation_method (str, optional)
             remarks             (str, optional)
+            lines               (array, required)
+
+        The rules live in `GRNCreationService` so bulk upload runs exactly the
+        same code; this only adds the HTTP shape.
         """
         from procurement.purchase_order.models import PurchaseOrder
 
-        employee = self._get_employee()
         SystemManager._check_user_company_permission(self.user_companies,self.user_company.id)
         po_id = payload.get('purchase_order_id')
         if not po_id:
             return Response({'error': 'purchase_order_id is required.'}, status=STATUS.HTTP_400_BAD_REQUEST)
 
-        warehouse_id = payload.get('warehouse_id')
-        if not warehouse_id:
-            return Response({'error': 'warehouse_id is required.'}, status=STATUS.HTTP_400_BAD_REQUEST)
-
-        challan_no = payload.get('challan_no', '').strip()
-        if not challan_no:
-            return Response({'error': 'challan_no is required.'}, status=STATUS.HTTP_400_BAD_REQUEST)
-
-        receive_date = payload.get('receive_date')
-        if not receive_date:
-            return Response({'error': 'receive_date is required.'}, status=STATUS.HTTP_400_BAD_REQUEST)
-        
-        try:
-            receive_date = datetime.strptime(receive_date, '%Y-%m-%d').date()
-        except ValueError:
-            return Response(
-                {'error': 'Invalid receive_date format. Use YYYY-MM-DD.'},
-                status=STATUS.HTTP_400_BAD_REQUEST
-            )
-
-        if receive_date > date.today():
-            return Response(
-                {'error': 'Receive Date cannot be a future date.'},
-                status=STATUS.HTTP_400_BAD_REQUEST
-            )
-
+        # Kept as a 404 rather than folded into the service's ValidationError,
+        # because that is the status this endpoint has always returned.
         try:
             po = PurchaseOrder.objects.select_related('supplier', 'purchaser').get(pk=po_id)
-        except PurchaseOrder.DoesNotExist:
+        except (PurchaseOrder.DoesNotExist, ValueError, TypeError):
             return Response({'error': 'Purchase Order not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
 
-        if po.status not in _GRN_ALLOWED_PO_STATUSES:
-            return Response({
-                'error': (
-                    f'GRN can only be created for APPROVED, SENT_TO_VENDOR, or PARTIALLY_RECEIVED '
-                    f'purchase orders. Current PO status: {po.get_status_display()}.'
-                )
-            }, status=STATUS.HTTP_400_BAD_REQUEST)
-
         try:
-            grn = GoodsReceiptNote(
-                purchase_order=po,
-                warehouse_id=warehouse_id,
-                challan_no=challan_no,
-                receive_date=receive_date,
-                received_by=employee,
+            grn, line_errors = self._creation_service().create_po_grn(
+                po=po,
+                warehouse_id=payload.get('warehouse_id'),
+                challan_no=payload.get('challan_no'),
+                receive_date=payload.get('receive_date'),
+                lines=payload.get('lines'),
                 transport_cost_currency_id=payload.get('transport_cost_currency_id'),
-                transport_cost_exchange_rate=Decimal(
-                    str(payload.get('transport_cost_exchange_rate', '1'))
+                transport_cost_exchange_rate=payload.get(
+                    'transport_cost_exchange_rate', '1',
+                ),
+                landed_cost_allocation_method=payload.get(
+                    'landed_cost_allocation_method',
                 ),
                 remarks=payload.get('remarks', ''),
-                created_by=employee,
-                last_updated_by=employee,
-                status=GoodsReceiptNoteStatus.DRAFT,
             )
-            grn.save()
-
-            AuditLogMixin().log_action(
-                request=self.request,
-                action='CREATE',
-                instance=grn,
-                changes={'grn_no': grn.grn_no, 'po_no': po.po_no},
-            )
-
-            self.bulk_add_line_items(grn,payload)
-
-            from inventory_management.manage_material_recieve.serializers.grn_serializers import GRNDetailSerializer
-            return Response({
-                'message': f'Goods Receipt Note {grn.grn_no} created.',
-                'data': GRNDetailSerializer(grn,context={'request':self.request}).data,
-            }, status=STATUS.HTTP_201_CREATED)
-
         except ValidationError as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
         except Exception as e:
             logger.error('create_grn failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+        from inventory_management.manage_material_recieve.serializers.grn_serializers import GRNDetailSerializer
+        response = {
+            'message': f'Goods Receipt Note {grn.grn_no} created.',
+            'data': GRNDetailSerializer(grn,context={'request':self.request}).data,
+        }
+        # Previously these were discarded, so a receipt could come back 201 with
+        # lines silently missing. Reported now, the same way the requisition
+        # receipt has always reported them.
+        if line_errors:
+            response['errors'] = line_errors
+        return Response(response, status=STATUS.HTTP_201_CREATED)
 
     # ── Create from requisition (general items) ─────────────────────────────────
 
@@ -372,136 +327,59 @@ class GRNUtils:
         """
         from requisition_management.models import Requisition
 
-        employee = self._get_employee()
         SystemManager._check_user_company_permission(self.user_companies, self.user_company.id)
 
         requisition_id = payload.get('requisition_id')
         if not requisition_id:
             return Response({'error': 'requisition_id is required.'}, status=STATUS.HTTP_400_BAD_REQUEST)
-        warehouse_id = payload.get('warehouse_id')
-        if not warehouse_id:
-            return Response({'error': 'warehouse_id is required.'}, status=STATUS.HTTP_400_BAD_REQUEST)
-
-        receive_date = payload.get('receive_date')
-        if not receive_date:
-            return Response({'error': 'receive_date is required.'}, status=STATUS.HTTP_400_BAD_REQUEST)
-        try:
-            receive_date = datetime.strptime(receive_date, '%Y-%m-%d').date()
-        except ValueError:
-            return Response({'error': 'Invalid receive_date format. Use YYYY-MM-DD.'},
-                            status=STATUS.HTTP_400_BAD_REQUEST)
-        if receive_date > date.today():
-            return Response({'error': 'Receive Date cannot be a future date.'},
-                            status=STATUS.HTTP_400_BAD_REQUEST)
 
         try:
             requisition = Requisition.objects.get(pk=requisition_id)
-        except Requisition.DoesNotExist:
+        except (Requisition.DoesNotExist, ValueError, TypeError):
             return Response({'error': 'Requisition not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
 
-        if requisition.requisition_status not in _RECEIVABLE_REQUISITION_STATUSES:
-            return Response({
-                'error': (
-                    f'General items can only be received against an APPROVED requisition. '
-                    f'Current status: {requisition.requisition_status}.'
-                )
-            }, status=STATUS.HTTP_400_BAD_REQUEST)
-
         try:
-            grn = GoodsReceiptNote(
-                source_type=GoodsReceiptNoteSource.REQUISITION_GENERAL,
+            grn, line_errors = self._creation_service().create_requisition_grn(
                 requisition=requisition,
-                warehouse_id=warehouse_id,
-                receive_date=receive_date,
-                received_by=employee,
+                warehouse_id=payload.get('warehouse_id'),
+                receive_date=payload.get('receive_date'),
+                lines=payload.get('lines'),
                 remarks=payload.get('remarks', ''),
-                created_by=employee,
-                last_updated_by=employee,
-                status=GoodsReceiptNoteStatus.DRAFT,
             )
-            grn.save()
-
-            AuditLogMixin().log_action(
-                request=self.request, action='CREATE', instance=grn,
-                changes={'grn_no': grn.grn_no, 'requisition_no': requisition.requisition_no},
-            )
-
-            result = self.bulk_add_requisition_lines(grn, payload)
-            # If every line failed, roll back the empty GRN.
-            if not grn.line_items.exists():
-                transaction.set_rollback(True)
-                return result
-
-            from inventory_management.manage_material_recieve.serializers.grn_serializers import GRNDetailSerializer
-            return Response({
-                'message': f'Goods Receipt Note {grn.grn_no} created from requisition '
-                           f'{requisition.requisition_no}.',
-                'data': GRNDetailSerializer(grn, context={'request': self.request}).data,
-            }, status=STATUS.HTTP_201_CREATED)
-
         except ValidationError as e:
+            # The service raises when nothing landed, which also rolls the header
+            # back — so a receipt with no lines is never persisted.
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
         except Exception as e:
             logger.error('create_from_requisition failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+        from inventory_management.manage_material_recieve.serializers.grn_serializers import GRNDetailSerializer
+        response = {
+            'message': f'Goods Receipt Note {grn.grn_no} created from requisition '
+                       f'{requisition.requisition_no}.',
+            'data': GRNDetailSerializer(grn, context={'request': self.request}).data,
+        }
+        if line_errors:
+            response['errors'] = line_errors
+        return Response(response, status=STATUS.HTTP_201_CREATED)
+
     @transaction.atomic
     def bulk_add_requisition_lines(self, grn, payload):
-        """Seed the general-items receipt lines. Each line resolves its requisition line,
-        enforces general-only + same-requisition + item-match, caps at pending-receive, and
-        stamps item + received_unit_cost."""
+        """Seed the general-items receipt lines. Rules live in `GRNCreationService`."""
         lines = payload.get('lines')
         if not isinstance(lines, list) or not lines:
             return Response({'error': 'Payload must have a non-empty "lines" array.'},
                             status=STATUS.HTTP_400_BAD_REQUEST)
 
         from inventory_management.manage_material_recieve.serializers.grn_line_serializers import GRNLineDetailSerializer
-        employee = self._get_employee()
-        created_lines, errors = [], []
 
-        for index, ld in enumerate(lines):
-            try:
-                resolved, err = self._resolve_requisition_receipt_line(
-                    grn, requisition_line_id=ld.get('requisition_line_id'),
-                    received_qty=ld.get('received_quantity'),
-                    exclude_line=None,
-                )
-                if err:
-                    errors.append({'index': index, 'error': err})
-                    continue
-                req_line, received_qty = resolved
-
-                unit_cost = ld.get('received_unit_cost')
-                unit_cost = Decimal(str(unit_cost)) if unit_cost not in (None, '') else _ZERO
-                # Default from the requisition line price, then the live moving-average.
-                if unit_cost <= _ZERO:
-                    unit_cost = req_line.unit_price or _ZERO
-                if unit_cost <= _ZERO:
-                    unit_cost = self._moving_avg_unit_cost(req_line.requisition_item_id, grn.warehouse_id)
-                if unit_cost <= _ZERO:
-                    errors.append({'index': index, 'error':
-                        f'A positive received_unit_cost is required (no stock exists to '
-                        f'default from) for item "{getattr(req_line.requisition_item, "name", "")}".'})
-                    continue
-
-                next_line_no = (grn.line_items.count() or 0) + len(created_lines) + 1
-                line = GoodsReceiptNoteLineItem(
-                    grn=grn,
-                    line_no=next_line_no,
-                    requisition_line=req_line,
-                    item=req_line.requisition_item,
-                    received_quantity=received_qty,
-                    received_unit_cost=unit_cost.quantize(Decimal('0.001')),
-                    bin_id=ld.get('bin_id'),
-                    remarks=ld.get('remarks', ''),
-                    created_by=employee,
-                    last_updated_by=employee,
-                )
-                line.save()
-                AuditLogMixin().log_action(request=self.request, action='CREATE', instance=line)
-                created_lines.append(line)
-            except ValidationError as e:
-                errors.append({'index': index, 'error': flatten_error(e)})
+        try:
+            created_lines, errors = self._creation_service().add_requisition_lines(
+                grn, lines,
+            )
+        except ValidationError as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
         if errors and not created_lines:
             return Response({'errors': errors}, status=STATUS.HTTP_400_BAD_REQUEST)
@@ -514,47 +392,20 @@ class GRNUtils:
     def _resolve_requisition_receipt_line(self, grn, *, requisition_line_id, received_qty,
                                           exclude_line=None):
         """
-        Validate a general-items receipt line. Returns ((req_line, qty), None) or (None, err).
-        Enforces: line belongs to this GRN's requisition, is GENERAL_ITEMS, qty > 0, and the
-        cumulative received (existing approved receipts + sibling draft lines) stays within the
-        requisition line's pending-receive (requisition_quantity − received_quantity).
+        Validate a general-items receipt line against its requisition line.
+
+        Thin wrapper over `GRNCreationService.resolve_requisition_receipt_line`: the
+        only request-side concern is working out how much this GRN's *own* draft
+        lines have already claimed, which the service takes as a number.
         """
-        from requisition_management.models import RequisitionLineItem
-
-        if not requisition_line_id:
-            return None, 'requisition_line_id is required.'
-        try:
-            qty = Decimal(str(received_qty if received_qty is not None else 0))
-        except Exception:
-            return None, 'received_quantity must be a valid number.'
-        if qty <= _ZERO:
-            return None, 'received_quantity must be greater than 0.'
-
-        try:
-            req_line = RequisitionLineItem.objects.select_related('requisition_item').get(
-                pk=requisition_line_id
-            )
-        except RequisitionLineItem.DoesNotExist:
-            return None, f'Requisition line {requisition_line_id} not found.'
-
-        if req_line.requisition_id != grn.requisition_id:
-            return None, 'Requisition line does not belong to this receipt\'s requisition.'
-        if req_line.requisition_item_type != 'GENERAL_ITEMS':
-            return None, 'Only GENERAL_ITEMS requisition lines can be received this way.'
-
-        pending = (req_line.requisition_quantity or _ZERO) - (req_line.received_quantity or _ZERO)
-        # Subtract sibling draft lines on this GRN for the same requisition line.
-        sibling_qs = grn.line_items.filter(requisition_line=req_line)
+        sibling_qs = grn.line_items.filter(requisition_line_id=requisition_line_id)
         if exclude_line is not None:
             sibling_qs = sibling_qs.exclude(pk=exclude_line.pk)
         drafted = sum((l.received_quantity or _ZERO) for l in sibling_qs)
-        headroom = pending - drafted
-        if qty > headroom:
-            return None, (
-                f'Received quantity ({qty}) exceeds the pending-receive quantity '
-                f'({headroom}) for item "{getattr(req_line.requisition_item, "name", "")}".'
-            )
-        return (req_line, qty), None
+
+        return GRNCreationService.resolve_requisition_receipt_line(
+            grn.requisition, requisition_line_id, received_qty, drafted=drafted,
+        )
 
     # ── Update ────────────────────────────────────────────────────────────────
 
@@ -660,157 +511,40 @@ class GRNUtils:
             remarks          (str, optional)
         """
         SystemManager._check_user_company_permission(self.user_companies,self._grn_company_id(grn))
-        if grn.status not in _LINE_EDITABLE_STATUSES:
-            return Response({
-                'error': f'Line items can only be added to DRAFT GRNs.'
-            }, status=STATUS.HTTP_400_BAD_REQUEST)
 
         # General-items requisition receipts take a different line shape.
         if grn.source_type == GoodsReceiptNoteSource.REQUISITION_GENERAL:
             return self.bulk_add_requisition_lines(grn, {'lines': [payload]})
 
-        from procurement.purchase_order.models import PurchaseOrderLineItems
-
-        employee = self._get_employee()
-        po_line_id = payload.get('po_line_item_id')
-        if not po_line_id:
-            return Response({'error': 'po_line_item_id is required.'}, status=STATUS.HTTP_400_BAD_REQUEST)
-
-        received_qty = Decimal(str(payload.get('received_quantity', 0)))
-        if received_qty <= _ZERO:
-            return Response({'error': 'received_quantity must be greater than 0.'}, status=STATUS.HTTP_400_BAD_REQUEST)
+        from inventory_management.manage_material_recieve.serializers.grn_line_serializers import GRNLineDetailSerializer
 
         try:
-            po_line = PurchaseOrderLineItems.objects.select_related('item', 'purchase_order').get(
-                pk=po_line_id
-            )
-        except PurchaseOrderLineItems.DoesNotExist:
-            return Response({'error': 'PO line item not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
-
-        if po_line.purchase_order_id != grn.purchase_order_id:
-            return Response({
-                'error': 'PO line item does not belong to this GRN\'s purchase order.'
-            }, status=STATUS.HTTP_400_BAD_REQUEST)
-
-        # Prevent duplicate GRN line for same PO line within this GRN
-        if grn.line_items.filter(po_line_item=po_line).exists():
-            return Response({
-                'error': f'A line item for PO line {po_line.line_no} ({po_line.item.name}) already exists in this GRN.'
-            }, status=STATUS.HTTP_400_BAD_REQUEST)
-
-        # Validate partial receipt ceiling against all existing approved GRNs
-        already_received = po_line.received_quantity or _ZERO
-        remaining = po_line.ordered_quantity - already_received
-        if received_qty > remaining:
-            return Response({
-                'error': (
-                    f'Received quantity ({received_qty}) exceeds remaining quantity '
-                    f'({remaining}) for item "{po_line.item.name}". '
-                    f'Ordered: {po_line.ordered_quantity}, Already received: {already_received}.'
-                )
-            }, status=STATUS.HTTP_400_BAD_REQUEST)
-
-        try:
-            next_line_no = (grn.line_items.count() or 0) + 1
-            line = GoodsReceiptNoteLineItem(
-                grn=grn,
-                line_no=next_line_no,
-                po_line_item=po_line,
-                received_quantity=received_qty,
-                transport_cost=Decimal(str(payload.get('transport_cost', 0))),
-                load_unload_cost=Decimal(str(payload.get('load_unload_cost', 0))),
-                remarks=payload.get('remarks', ''),
-                created_by=employee,
-                last_updated_by=employee,
-            )
-            line.save()
-            AuditLogMixin().log_action(request=self.request, action='CREATE', instance=grn)
-
-            from inventory_management.manage_material_recieve.serializers.grn_line_serializers import GRNLineDetailSerializer
-            return Response({
-                'message': 'Line item added.',
-                'data': GRNLineDetailSerializer(line).data,
-            }, status=STATUS.HTTP_201_CREATED)
-
+            created_lines, errors = self._creation_service().add_po_lines(grn, [payload])
         except ValidationError as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+        if not created_lines:
+            message = errors[0]['error'] if errors else 'Line item could not be added.'
+            return Response({'error': message}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+        return Response({
+            'message': 'Line item added.',
+            'data': GRNLineDetailSerializer(created_lines[0]).data,
+        }, status=STATUS.HTTP_201_CREATED)
+
     @transaction.atomic
     def bulk_add_line_items(self, grn, payload):
-        
-        payload = payload.get('lines')
-        if grn.status not in _LINE_EDITABLE_STATUSES:
-            return Response({'error': 'Line items can only be added to DRAFT GRNs.'}, status=STATUS.HTTP_400_BAD_REQUEST)
-
-        if not isinstance(payload, list) or not payload:
+        """Add PO receipt lines. Rules live in `GRNCreationService`."""
+        lines = payload.get('lines')
+        if not isinstance(lines, list) or not lines:
             return Response({'error': 'Payload must be a non-empty array of line items.'}, status=STATUS.HTTP_400_BAD_REQUEST)
 
-        from procurement.purchase_order.models import PurchaseOrderLineItems
         from inventory_management.manage_material_recieve.serializers.grn_line_serializers import GRNLineDetailSerializer
 
-        employee = self._get_employee()
-        created_lines = []
-        errors = []
-
-        for index, item in enumerate(payload):
-            po_line_id = item.get('po_line_item_id')
-            if not po_line_id:
-                errors.append({'index': index, 'error': 'po_line_item_id is required.'})
-                continue
-
-            try:
-                received_qty = Decimal(str(item.get('received_quantity', 0)))
-            except Exception:
-                errors.append({'index': index, 'error': 'received_quantity must be a valid number.'})
-                continue
-
-            if received_qty <= _ZERO:
-                errors.append({'index': index, 'error': 'received_quantity must be greater than 0.'})
-                continue
-
-            try:
-                po_line = PurchaseOrderLineItems.objects.select_related('item', 'purchase_order').get(pk=po_line_id)
-            except PurchaseOrderLineItems.DoesNotExist:
-                errors.append({'index': index, 'error': f'PO line item {po_line_id} not found.'})
-                continue
-
-            if po_line.purchase_order_id != grn.purchase_order_id:
-                errors.append({'index': index, 'error': f'PO line item {po_line_id} does not belong to this GRN\'s purchase order.'})
-                continue
-
-            if grn.line_items.filter(po_line_item=po_line).exists():
-                errors.append({'index': index, 'error': f'A line item for PO line {po_line.line_no} ({po_line.item.name}) already exists in this GRN.'})
-                continue
-
-            already_received = po_line.received_quantity or _ZERO
-            remaining = po_line.ordered_quantity - already_received
-            if received_qty > remaining:
-                errors.append({'index': index, 'error': (
-                    f'Received quantity ({received_qty}) exceeds remaining quantity '
-                    f'({remaining}) for item "{po_line.item.name}". '
-                    f'Ordered: {po_line.ordered_quantity}, Already received: {already_received}.'
-                )})
-                continue
-
-            try:
-                next_line_no = (grn.line_items.count() or 0) + len(created_lines) + 1
-                line = GoodsReceiptNoteLineItem(
-                    grn=grn,
-                    line_no=next_line_no,
-                    po_line_item=po_line,
-                    received_quantity=received_qty,
-                    transport_cost=Decimal(str(item.get('transport_cost', 0))),
-                    load_unload_cost=Decimal(str(item.get('load_unload_cost', 0))),
-                    remarks=item.get('remarks', ''),
-                    created_by=employee,
-                    last_updated_by=employee,
-                )
-                line.full_clean()
-                line.save()
-                AuditLogMixin().log_action(request=self.request, action='CREATE', instance=line)
-                created_lines.append(line)
-            except ValidationError as e:
-                errors.append({'index': index, 'error': flatten_error(e)})
+        try:
+            created_lines, errors = self._creation_service().add_po_lines(grn, lines)
+        except ValidationError as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
         if errors and not created_lines:
             return Response({'errors': errors}, status=STATUS.HTTP_400_BAD_REQUEST)

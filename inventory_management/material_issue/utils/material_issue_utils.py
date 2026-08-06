@@ -278,10 +278,13 @@ class MaterialIssueUtils:
 
     @transaction.atomic
     def create_issue(self, payload):
-        """Free-form material issue create with optional bulk lines."""
-        from inventory_management.warehouse_management.models import Warehouse
-        from inventory_management.models import Item
+        """
+        HTTP shape around `MaterialIssueService.create_freeform`.
 
+        The line rules (UoM conversion, bin ownership, batch, serials) live in the
+        service so bulk upload creates issues indistinguishable from hand-keyed
+        ones; this adds the company resolution, audit entry and status codes.
+        """
         employee = self._get_employee()
         company = self._get_company(employee)
         if not company:
@@ -289,47 +292,9 @@ class MaterialIssueUtils:
                             status=STATUS.HTTP_400_BAD_REQUEST)
 
         try:
-            warehouse = Warehouse.objects.get(pk=payload['warehouse_id'])
-            issue = MaterialIssue(
-                company=company,
-                warehouse=warehouse,
-                project_id=payload.get('project_code'),
-                cost_center_id=payload.get('cost_center_id'),
-                requisition_id=payload.get('requisition_id'),
-                status=MaterialIssueStatus.DRAFT,
-                issue_date=payload.get('issue_date') or timezone.now().date(),
-                issued_by=employee,
-                purpose=payload.get('purpose'),
-                remarks=payload.get('remarks'),
-                created_by=employee,
-                last_updated_by=employee,
-            )
-            issue.save()
-
-            for idx, ld in enumerate(payload.get('lines', []), start=1):
-                item = Item.objects.get(pk=ld['item_id'])
-                base_qty, entered_qty, entered_uom = resolve_line_quantity(item, ld)
-                MaterialIssueLineItem(
-                    material_issue=issue,
-                    line_no=idx,
-                    item=item,
-                    requisition_line_id=ld.get('requisition_line_id'),
-                    quantity=base_qty,
-                    entered_quantity=entered_qty,
-                    entered_uom=entered_uom,
-                    bin=resolve_bin(warehouse, ld.get('bin_id')),
-                    batch=resolve_line_batch(item, ld),
-                    serial_numbers=validate_line_serials(item, base_qty, ld.get('serial_numbers')),
-                    remarks=ld.get('remarks'),
-                    created_by=employee,
-                    last_updated_by=employee,
-                ).save()
-
+            issue = self._service.create_freeform(company, employee, payload)
             AuditLogMixin().log_action(request=self.request, action='CREATE', instance=issue,
                                        operation='Material Issue created (DRAFT)')
-            from inventory_management.material_issue.serializers.material_issue_serializers import (
-                MaterialIssueDetailSerializer,
-            )
             return Response({'message': f'Material Issue {issue.issue_no} created.',
                              'data': MaterialIssueDetailSerializer(issue,context={'request':self.request}).data},
                             status=STATUS.HTTP_201_CREATED)

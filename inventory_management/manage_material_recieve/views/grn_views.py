@@ -101,6 +101,7 @@ class GRNViewSet(viewsets.ViewSet):
                 'company_id': request.query_params.get('company_id'),
                 'status': request.query_params.get('status'),
                 'purchase_order': request.query_params.get('purchase_order'),
+                'requisition': request.query_params.get('requisition'),
                 'warehouse': request.query_params.get('warehouse'),
                 'date_from': request.query_params.get('date_from'),
                 'date_to': request.query_params.get('date_to'),

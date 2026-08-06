@@ -5,10 +5,15 @@ Orchestrates the QC inspection lifecycle and the disposition cascade that runs
 on QC approval. Mirrors GRNApprovalService (signatory-driven).
 
   create_from_grn()        → seed a DRAFT QC + lines from an APPROVED GRN
+  ensure_draft_for_grn()   → that, but idempotent: reuse an open DRAFT if there is one
+  record_line_results()    → apply per-line accept/reject/disposition to a DRAFT QC
   submit_for_approval()    → DRAFT → PENDING_APPROVAL (creates ERPSignatoryApproval)
   post_approval_logic()    → static, signatory callback → _execute_disposition_cascade()
   post_rejection_logic()   → static, signatory callback → QC back to REJECTED
   get_main_status()        → static, current QC status for the signatory layer
+
+Everything here is request-free and raises `ValidationError` rather than returning a
+`Response`, so both the screens (through `QCUtils`) and bulk upload run the same rules.
 
 Disposition cascade per line (atomic):
   accepted_quantity → release QUARANTINE → AVAILABLE
@@ -28,13 +33,16 @@ from django.utils.text import capfirst
 from inventory_management.manage_material_recieve.models import (
     GoodsReceiptNote, GoodsReceiptNoteStatus,
 )
+from inventory_management.manage_material_recieve.utils.grn_creation_service import (
+    GRNCreationService,
+)
 from inventory_management.quality_control.models import (
     QCInspection, QCInspectionLine, QCInspectionStatus, QCLineDisposition,
 )
 from inventory_management.quality_control.utils.qc_stock_service import (
     QCStockDispositionService,
 )
-from snapshot.models import CompanyModelSnapShot
+from snapshot.models import CompanyModelSnapShot, EmployeeModelSnapshot
 from sync_consumer.utils import HRMServiceClient
 
 logger = logging.getLogger(__name__)
@@ -75,10 +83,11 @@ class QCInspectionService:
                 f'An active QC inspection ({existing.qc_no}) already exists for GRN {grn.grn_no}.'
             )
 
-        purchaser = grn.purchase_order.purchaser
-        company = CompanyModelSnapShot.objects.filter(
-            reference_id=purchaser.company_reference_id
-        ).first() if purchaser else None
+        # Both receipt sources have to resolve here. This used to read
+        # `grn.purchase_order.purchaser` unconditionally, which raises
+        # AttributeError for a REQUISITION_GENERAL receipt — those have no PO at
+        # all. The service owns the walk for both sources.
+        company = GRNCreationService.resolve_grn_company(grn)
 
         qc = QCInspection(
             company=company,
@@ -91,7 +100,9 @@ class QCInspectionService:
 
         lines = []
         for idx, grn_line in enumerate(
-            grn.line_items.select_related('po_line_item__item').order_by('line_no'),
+            grn.line_items
+            .select_related('po_line_item__item', 'item')
+            .order_by('line_no'),
             start=1,
         ):
             received = grn_line.received_quantity or _ZERO
@@ -99,7 +110,9 @@ class QCInspectionService:
                 qc=qc,
                 line_no=idx,
                 grn_line=grn_line,
-                item=grn_line.po_line_item.item,
+                # `resolved_item` picks po_line_item.item or the line's own `item`
+                # depending on the source; a general-items line has no PO line.
+                item=grn_line.resolved_item,
                 received_quantity=received,
                 inspected_quantity=received,
                 accepted_quantity=received,
@@ -112,6 +125,102 @@ class QCInspectionService:
             line.save()
 
         return qc
+
+    @transaction.atomic
+    def ensure_draft_for_grn(self, grn, employee):
+        """
+        The DRAFT QC for this GRN, creating and seeding it if there isn't one.
+
+        Returns ``(qc, created)``. Bulk upload of inspection results needs this
+        because `create_from_grn` deliberately refuses a second QC: a file may
+        carry results for a GRN somebody already opened a DRAFT for on screen, and
+        that is the normal case, not an error. Anything past DRAFT is genuinely
+        closed to edits and still raises.
+        """
+        existing = (
+            QCInspection.objects
+            .filter(grn=grn)
+            .exclude(status=QCInspectionStatus.REJECTED)
+            .first()
+        )
+        if existing is None:
+            return self.create_from_grn(grn, employee), True
+        if existing.status != QCInspectionStatus.DRAFT:
+            raise ValidationError(
+                f'QC inspection {existing.qc_no} for GRN {grn.grn_no} is '
+                f'{existing.get_status_display()} and can no longer be edited.'
+            )
+        return existing, False
+
+    # ── Record inspection results ─────────────────────────────────────────────
+
+    @transaction.atomic
+    def record_line_results(self, qc, payload, employee):
+        """
+        Apply per-line inspection outcomes to a DRAFT QC.
+
+        Payload:
+            inspection_type   (FULL | SAMPLING, optional)
+            overall_remarks   (str, optional)
+            inspected_by_id   (optional; defaults to `employee`)
+            lines: [{line_id, inspected_quantity, accepted_quantity,
+                     rejected_quantity, disposition, defect_reason,
+                     price_adjustment, remarks}]
+
+        Only the keys actually present on a line are written, so a caller can
+        update one field without restating the rest. Returns the number of lines
+        touched; raises `ValidationError` — the quantity and disposition rules
+        themselves live in `QCInspectionLine.clean`, which `save` invokes.
+        """
+        if qc.status != QCInspectionStatus.DRAFT:
+            raise ValidationError(
+                f'Only DRAFT QC inspections can be edited. '
+                f'Status: {qc.get_status_display()}.'
+            )
+
+        lines_data = payload.get('lines') or []
+        if not lines_data:
+            raise ValidationError('Inspection data for at least one line is required.')
+
+        for entry in lines_data:
+            line_id = entry.get('line_id')
+            try:
+                line = QCInspectionLine.objects.get(pk=line_id, qc=qc)
+            except (QCInspectionLine.DoesNotExist, ValueError, TypeError):
+                raise ValidationError(
+                    f'Line {line_id} was not found in QC inspection {qc.qc_no}.'
+                )
+
+            for field, target in (
+                ('inspected_quantity', 'inspected_quantity'),
+                ('accepted_quantity', 'accepted_quantity'),
+                ('rejected_quantity', 'rejected_quantity'),
+                ('price_adjustment', 'price_adjustment'),
+            ):
+                if field in entry:
+                    setattr(line, target, Decimal(str(entry[field] or 0)))
+            if entry.get('disposition'):
+                line.disposition = entry['disposition']
+            if 'defect_reason' in entry:
+                line.defect_reason = entry['defect_reason']
+            if 'remarks' in entry:
+                line.remarks = entry['remarks']
+            line.last_updated_by = employee
+            line.save()
+
+        updates = {'last_updated_by': employee}
+        if payload.get('inspection_type'):
+            updates['inspection_type'] = payload['inspection_type']
+        if 'overall_remarks' in payload:
+            updates['overall_remarks'] = payload['overall_remarks']
+        inspected_by_id = payload.get('inspected_by_id')
+        updates['inspected_by'] = (
+            EmployeeModelSnapshot.objects.filter(pk=inspected_by_id).first()
+            if inspected_by_id else employee
+        )
+        QCInspection.objects.filter(pk=qc.pk).update(**updates)
+
+        return len(lines_data)
 
     # ── Submit for signatory approval ─────────────────────────────────────────
 

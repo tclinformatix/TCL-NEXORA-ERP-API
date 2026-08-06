@@ -18,11 +18,15 @@ from .adjustment_register.views import AdjustmentRegisterReportViewSet
 from .ageing.views import StockAgeingReportViewSet
 from .abc_analysis.views import ABCAnalysisReportViewSet
 from .batch_expiry.views import BatchExpiryReportViewSet
+from .bin.views import BinReportViewSet
 from .consumption.views import ConsumptionReportViewSet
 from .count_variance.views import CountVarianceReportViewSet
 from .dead_stock.views import DeadStockReportViewSet
 from .gl_reconciliation.views import GLReconciliationReportViewSet
 from .grn_register.views import GRNRegisterReportViewSet
+from .item_category.views import ItemCategoryReportViewSet
+from .item_master.views import ItemMasterReportViewSet
+from .item_subcategory.views import ItemSubCategoryReportViewSet
 from .qc_register.views import QCRegisterReportViewSet
 from .reorder.views import ReorderReportViewSet
 from .reserved_stock.views import ReservedStockReportViewSet
@@ -33,7 +37,9 @@ from .stock_card.views import StockCardReportViewSet
 from .stock_on_hand.views import StockOnHandReportViewSet
 from .stock_summary.views import StockSummaryReportViewSet
 from .transfer_register.views import TransferRegisterReportViewSet
+from .uom.views import UOMReportViewSet
 from .valuation.views import ValuationReportViewSet
+from .warehouse.views import WarehouseReportViewSet
 from .warehouse_distribution.views import WarehouseDistributionReportViewSet
 
 app_name = 'inventory_reports'
@@ -78,6 +84,15 @@ router.register(r'abc-analysis', viewset=ABCAnalysisReportViewSet, basename='rep
 router.register(r'turnover', viewset=TurnoverReportViewSet, basename='report-turnover')
 router.register(r'gl-reconciliation', viewset=GLReconciliationReportViewSet,
                 basename='report-gl-reconciliation')
+
+# Group E — Masters & Setup
+router.register(r'uom', viewset=UOMReportViewSet, basename='report-uom')
+router.register(r'item-category', viewset=ItemCategoryReportViewSet, basename='report-item-category')
+router.register(r'item-subcategory', viewset=ItemSubCategoryReportViewSet,
+                basename='report-item-subcategory')
+router.register(r'item-master', viewset=ItemMasterReportViewSet, basename='report-item-master')
+router.register(r'warehouse', viewset=WarehouseReportViewSet, basename='report-warehouse')
+router.register(r'bin', viewset=BinReportViewSet, basename='report-bin')
 
 urlpatterns = [
     path('', include(router.urls)),

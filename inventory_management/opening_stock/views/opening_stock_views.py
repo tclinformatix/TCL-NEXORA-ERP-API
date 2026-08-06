@@ -54,6 +54,7 @@ class OpeningStockViewSet(viewsets.ViewSet):
             params = {k: v for k, v in {
                 'company_id': request.query_params.get('company_id'),
                 'status': request.query_params.get('status'),
+                'project': request.query_params.get('project'),
                 'warehouse': request.query_params.get('warehouse'),
                 'is_reversed': request.query_params.get('is_reversed'),
                 'search': request.query_params.get('search'),

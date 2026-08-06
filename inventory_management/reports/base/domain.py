@@ -41,6 +41,7 @@ from django.db.models import Q
 
 from inventory_management.models import (
     Batch, Item, ItemCategory, ItemSubCategory, ItemSupplier, SerialNumber,
+    UnitOfMeasure, UoMConversion,
 )
 from inventory_management.gl_reconciliation.models import (
     InventoryControlAccount, InventoryGLReconciliation, InventoryReconciliationLine,
@@ -89,6 +90,8 @@ COMPANY_LOOKUPS = {
     ItemCategory: DIRECT,
     ItemSubCategory: via(DIRECT, 'category'),
     ItemSupplier: via(DIRECT, 'item'),
+    UnitOfMeasure: DIRECT,
+    UoMConversion: DIRECT,
     Batch: DIRECT,
     SerialNumber: DIRECT,
     Warehouse: WAREHOUSE,
