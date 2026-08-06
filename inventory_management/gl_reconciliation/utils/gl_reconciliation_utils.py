@@ -46,6 +46,7 @@ class GLReconciliationUtils:
         self._service = InventoryReconciliationService()
         self._registry = ControlAccountRegistry()
         self.user_company, self.user_companies = self.user_access_service_utils.get_user_company()
+        self.user_locations = self.user_access_service_utils.get_user_location()[1]
 
     @property
     def user_access_service_utils(self):
@@ -91,14 +92,16 @@ class GLReconciliationUtils:
             )
             information['warehouses'] = list(
                 Warehouse.objects.filter(
-                    project__project_type__company__id=company_id
+                    project__project_type__company__id=company_id,
+                    project__project_location__in=self.user_locations
                 ).values('id', 'code', 'name')
             )
             # Needed when a variance is routed to a Stock Adjustment — its journal
             # cannot post without a cost center.
             information['cost_centers'] = list(
                 CostCenter.objects.filter(
-                    cost_center_type__company__id=company_id
+                    cost_center_type__company__id=company_id,
+                    cost_center_project__project_location__in=self.user_locations
                 ).values('id', 'cost_center_name')
             )
         return information

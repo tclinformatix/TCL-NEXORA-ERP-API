@@ -31,7 +31,7 @@ from inventory_management.stock_management.models import (
     StockMovementType, StockReservation, StockStatus,
 )
 from inventory_management.stock_transfer.models import StockTransferStatus
-
+from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from ..base.report_context import InventoryReportContext
 from ..base.views import REPORT_FEATURE
 from .registry import catalogue
@@ -40,6 +40,10 @@ logger = logging.getLogger(__name__)
 
 
 class InventoryReportCatalogueViewSet(viewsets.ViewSet):
+
+    @property
+    def user_accessible(self):
+        return UserAccessServiceUtils(self.request)
 
     @require_hrm_permission(REPORT_FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='list', permission_classes=[IsAuthenticated])
@@ -85,7 +89,7 @@ class InventoryReportCatalogueViewSet(viewsets.ViewSet):
             company_id = request.query_params.get('company_id')
             if company_id:
                 payload['warehouses'] = list(
-                    context.company_warehouses(company_id)
+                    context.company_warehouses(company_id).filter(project__project_location__in=self.user_accessible.get_user_location()[1])
                     .order_by('name').values('id', 'code', 'name'))
                 payload['categories'] = list(
                     ItemCategory.objects.filter(company__id=company_id, is_active=True)

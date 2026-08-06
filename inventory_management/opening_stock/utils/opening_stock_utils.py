@@ -95,18 +95,21 @@ class OpeningStockUtils:
                 company__id=company_id
             ).values('id', 'cost_center_name'))
             info['projects'] = list(Project.objects.filter(
-                project_type__company__id=company_id
+                project_type__company__id=company_id,
+                project_location__in=self.user_locations
             ).values('project_code', 'project_name'))
             info['accounts'] = self._get_account_list(company_id)
             if project_code:
                 info['warehouses'] = list(Warehouse.objects.filter(
                     project__project_type__company__id=company_id,
+                    project__project_location__in=self.user_locations,
                     project__project_code=project_code
                 ).values('id', 'code', 'name'))
             if ware_house_id:
                 info['bins'] = list(BinLocation.objects.filter(
                         warehouse__id=ware_house_id,
-                        warehouse__project__project_type__company__id=company_id
+                        warehouse__project__project_type__company__id=company_id,
+                        warehouse__project__project_location__in=self.user_locations
                     ).values('id', 'code', 'name'))
             if item_id:
                 info['batch'] = list(Batch.objects.filter(

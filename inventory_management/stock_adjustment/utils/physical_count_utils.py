@@ -79,10 +79,12 @@ class PhysicalCountUtils:
             information['physical_count_status'] = dict(PhysicalCount.STATUS)
             if company_id:
                 information['warehouses'] = list(Warehouse.objects.filter(
-                    project__project_type__company__id=company_id).values('id', 'code', 'name'))
+                    project__project_type__company__id=company_id,
+                    project__project_location__in=self.user_locations).values('id', 'code', 'name'))
                 information['items'] = list(Item.objects.filter(sub_category__category__company__id=company_id)
                                  .values('id','sku','name'))
-                information['cost_center'] = list(CostCenter.objects.filter(company__id=company_id).values('id','cost_center_name'))
+                information['cost_center'] = list(CostCenter.objects.filter(company__id=company_id,
+                                                                            cost_center_project__project_location__in=self.user_locations).values('id','cost_center_name'))
 
             return information
         except Exception:

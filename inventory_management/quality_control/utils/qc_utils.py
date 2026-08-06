@@ -70,6 +70,7 @@ class QCUtils:
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             if company_id:
                 information['grn'] = list(GoodsReceiptNote.objects.filter(purchase_order__requisition__requisition_no__project__project_type__company__id=company_id,
+                                                                          purchase_order__requisition__requisition_no__project__project_location__in=self.user_locations,
                                                                           status=GoodsReceiptNoteStatus.APPROVED).values('id','grn_no','challan_no'))
 
             return information

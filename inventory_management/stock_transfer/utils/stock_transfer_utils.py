@@ -92,7 +92,8 @@ class StockTransferUtils:
             # requisition picker to the destination's project.
             information['warehouses'] = list(
                 Warehouse.objects.filter(
-                    project__project_type__company__id=company_id
+                    project__project_type__company__id=company_id,
+                    project__project_location__in=self.user_locations,
                 ).values('id', 'code', 'name', 'project_id', 'project__project_code')
             )
             if warehouse_id:
@@ -110,6 +111,7 @@ class StockTransferUtils:
             information['uom'] = list(UnitOfMeasure.objects.filter(company__id=company_id).values('id','symbol','name'))
             if warehouse_id:
                 information['bin_location'] = list(BinLocation.objects.filter(warehouse__project__project_type__company__id=company_id,
+                                                                              warehouse__project__project_location__in=self.user_locations,
                                                                               warehouse__id=warehouse_id).values('id','code','name'))
             if item_id:
                 information['batch'] = list(Batch.objects.filter(company__id=company_id,item__id=item_id).values('id','batch_number'))
@@ -130,6 +132,7 @@ class StockTransferUtils:
         rows = (
             Requisition.objects
             .filter(
+                project__project_location__in=self.user_locations,
                 to_store_id=destination_warehouse_id,
                 requisition_status__in=['APPROVED', 'RECIEVED'],
             )
@@ -145,7 +148,8 @@ class StockTransferUtils:
         out = []
         lines = (
             RequisitionLineItem.objects
-            .filter(requisition_id=requisition_id)
+            .filter(requisition_id=requisition_id,
+                    requisition__project__project_location__in=self.user_locations)
             .select_related('requisition_item__base_uom', 'unit')
             .order_by('line_no')
         )
@@ -267,7 +271,9 @@ class StockTransferUtils:
         atp_by_item = {}
         rows = (
             WarehouseStockBalance.objects
-            .filter(warehouse_id=warehouse_id, stock_status='AVAILABLE', quantity__gt=0)
+            .filter(warehouse_id=warehouse_id, 
+                    warehouse__project__project_location__in=self.self.user_locations,
+                    stock_status='AVAILABLE', quantity__gt=0)
             .values('item_id')
             .annotate(qty=Sum('quantity'), reserved=Sum('reserved_quantity'))
         )

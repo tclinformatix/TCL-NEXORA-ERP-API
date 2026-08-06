@@ -54,6 +54,7 @@ class StockAdjustmentUtils:
         self._service = StockAdjustmentService()
         self.audit_logger = AuditLogMixin()
         self.user_company,self.user_companies = self.user_access_service_utils.get_user_company()
+        self.user_locations = self.user_access_service_utils.get_user_location()[1]
 
     @property
     def user_access_service_utils(self):
@@ -97,14 +98,18 @@ class StockAdjustmentUtils:
             info['items'] = list(Item.objects.filter(sub_category__category__company__id=company_id)
                                  .values('id','sku','name'))
             info['warehouses'] = list(Warehouse.objects.filter(
-                project__project_type__company__id=company_id).values('id', 'code', 'name'))
+                project__project_type__company__id=company_id,
+                project__project_location__in=self.user_locations).values('id', 'code', 'name'))
             info['cost_centers'] = list(CostCenter.objects.filter(
-                cost_center_project__project_type__company__id=company_id
+                cost_center_project__project_type__company__id=company_id,
+                cost_center_project__project_location__in=self.user_locations
             ).values('id', 'cost_center_name'))
             if warehouse_id:
                 info['bin_location'] = list(BinLocation.objects.filter(warehouse__project__project_type__company__id=company_id,
+                                                                       warehouse__project__project_location__in=self.user_locations,
                                                                        warehouse__id=warehouse_id).values('id','code','name'))
                 info['physical_count'] = list(PhysicalCount.objects.filter(company__id=company_id,
+                                                                           warehouse__project__project_location__in=self.user_locations,
                                                                            warehouse__id=warehouse_id).values('id','count_no'))
             if item_id:
                 info['batch'] = list(Batch.objects.filter(company__id=company_id,item__id=item_id)

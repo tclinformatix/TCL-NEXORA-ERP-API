@@ -42,6 +42,7 @@ class InventoryAnalyticsUtils:
     def __init__(self, request):
         self.request = request
         self.user_company,self.user_companies = self.user_access_service_utils.get_user_company()
+        self.user_locations = self.user_access_service_utils.get_user_location()[1]
 
     @property
     def user_access_service_utils(self):
@@ -60,7 +61,8 @@ class InventoryAnalyticsUtils:
             information['stock_statuses'] = dict(StockStatus.choices)
             information['comapanies'] = CompanyModelSnapshotListSerializer(self.user_companies, many=True).data
             if company_id:
-                information['warehouses'] = list(Warehouse.objects.filter(project__project_type__company__id=company_id).values('id','code','name'))
+                information['warehouses'] = list(Warehouse.objects.filter(project__project_type__company__id=company_id,
+                                                                          project__project_location__in=self.user_locations).values('id','code','name'))
             return information
         except Exception:
             raise
