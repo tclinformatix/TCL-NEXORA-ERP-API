@@ -291,8 +291,8 @@ class RequisitionLineItem(models.Model):
     #                        must be picked from the project's approved budget and
     #                        carries a mandatory project_work + boq_budgeting_line.
     #   GENERAL_ITEMS      – free inventory pick, never touches the budget; must NOT
-    #                        carry project_work / boq_budgeting_line. Only a committed
-    #                        quantity (by project + item) is tracked for information.
+    #                        carry boq_budgeting_line, but MAY optionally be tagged
+    #                        with a project_work for information/tracking purposes.
     ITEM_TYPE = (
         ('BUDGETED_BOQ_ITEMS', 'Budgeted BOQ Items'),
         ('GENERAL_ITEMS', 'General Items'),
@@ -483,7 +483,8 @@ class RequisitionLineItem(models.Model):
         # requisition_item_type governs whether the line is budget-tracked:
         #   BUDGETED_BOQ_ITEMS → project_work + boq_budgeting_line are mandatory and
         #                        the budget line must reference this same item.
-        #   GENERAL_ITEMS      → project_work + boq_budgeting_line must be empty.
+        #   GENERAL_ITEMS      → boq_budgeting_line must be empty; project_work is
+        #                        optional (informational tagging only, no budget tie).
         #
         # Only enforced for NEW lines or lines on a still-editable (DRAFT) requisition.
         # Historical/committed lines are exempt so that snapshot refreshes on submit/
@@ -501,8 +502,6 @@ class RequisitionLineItem(models.Model):
                 elif self.requisition_item_id and self.boq_budgeting_line.boq_item_id != self.requisition_item_id:
                     errors['boq_budgeting_line'] = 'The budget item must match the selected requisition item.'
             elif self.requisition_item_type == 'GENERAL_ITEMS':
-                if self.project_work_id:
-                    errors['project_work'] = 'General items cannot be linked to a project work.'
                 if self.boq_budgeting_line_id:
                     errors['boq_budgeting_line'] = 'General items cannot be linked to a budget item.'
 

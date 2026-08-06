@@ -330,9 +330,9 @@ class LineItemCreateSerializer(serializers.ModelSerializer):
                     'boq_budgeting_line': 'The budget item must match the selected requisition item.'
                 })
         elif item_type == 'GENERAL_ITEMS':
-            # General items never carry budget linkage — silently drop any that
-            # leaked through so the stored row stays consistent with the invariant.
-            attrs['project_work'] = None
+            # General items never carry budget linkage, but may still be tagged
+            # with a project_work for informational tracking — only the budget
+            # line is dropped so the stored row stays consistent with the invariant.
             attrs['boq_budgeting_line'] = None
 
         return attrs
@@ -411,8 +411,8 @@ class LineItemUpdateSerializer(serializers.ModelSerializer):
                     'boq_budgeting_line': 'The budget item must match the selected requisition item.'
                 })
         elif item_type == 'GENERAL_ITEMS':
-            # Force the null-invariant whenever the line is (or becomes) general.
-            attrs['project_work'] = None
+            # Force the budget-linkage invariant whenever the line is (or becomes)
+            # general; project_work may still be set/kept for informational tracking.
             attrs['boq_budgeting_line'] = None
 
         return attrs
