@@ -77,6 +77,7 @@ class GRNDetailSerializer(serializers.ModelSerializer):
     can_reverse = serializers.SerializerMethodField()
     signatory_details = serializers.SerializerMethodField()
     signatory_history = serializers.SerializerMethodField()
+    po_requisition_detail = serializers.SerializerMethodField()
 
     class Meta:
         model = GoodsReceiptNote
@@ -84,6 +85,7 @@ class GRNDetailSerializer(serializers.ModelSerializer):
             'id', 'grn_no', 'status', 'status_display', 'source_type',
             'purchase_order', 'po_no',
             'requisition', 'requisition_no', 'requisition_project',
+            'po_requisition_detail',
             'supplier_id', 'supplier_name',
             'warehouse', 'warehouse_name', 'warehouse_code',
             'challan_no', 'receive_date',
@@ -102,6 +104,9 @@ class GRNDetailSerializer(serializers.ModelSerializer):
             'created_at', 'last_updated_at',
             'line_items','can_submit','can_reverse','signatory_details','signatory_history'
         ]
+
+    def get_po_requisition_detail(self, obj):
+        return obj.get_po_requisition_detail()
 
     def get_can_reverse(self,obj):
         service = GRNApprovalService()

@@ -484,6 +484,12 @@ class GRNReceiptExportUtils:
             info['vendor'] = f'{supplier_name} ({supplier_code})' if supplier_code else supplier_name
             info['challan_no'] = grn.challan_no or ''
 
+            po_requisition = grn.get_po_requisition_detail()
+            if po_requisition:
+                info['requisition_no'] = po_requisition['requisition_no']
+                req_date = po_requisition['requisition_date']
+                info['requisition_date'] = req_date.strftime('%d-%m-%Y') if req_date else ''
+
         warehouse_code = _attr(grn, 'warehouse', 'code')
         warehouse_name = _attr(grn, 'warehouse', 'name')
         info['warehouse'] = (f'{warehouse_name} ({warehouse_code})'
