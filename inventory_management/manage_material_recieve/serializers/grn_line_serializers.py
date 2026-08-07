@@ -94,10 +94,14 @@ class GRNLineDetailSerializer(serializers.ModelSerializer):
 
     def get_item_category(self, obj):
         item = _resolved_item(obj)
+        if not item:
+            return None
         try:
-            return item.sub_category.category.name if item else None
+            category = item.sub_category.category.name
+            sub_category = item.sub_category.name
         except AttributeError:
             return None
+        return ' / '.join(p for p in (category, sub_category) if p) or None
 
     def get_order_unit(self, obj):
         if obj.po_line_item_id and obj.po_line_item.order_unit_id:

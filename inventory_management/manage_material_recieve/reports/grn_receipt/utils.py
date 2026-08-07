@@ -385,8 +385,8 @@ class GRNReceiptExportUtils:
                     'S/L': idx,
                     'Item': _item_cell(
                         _attr(item, 'name'),
-                        f'SKU: {sku}' if sku else '',
                         classification,
+                        f'SKU: {sku}' if sku else '',
                         storage,
                     ),
                     'UoM': uom,
