@@ -31,6 +31,7 @@ from inventory_management.stock_management.models import (
     StockMovementType, StockReservation, StockStatus,
 )
 from inventory_management.stock_transfer.models import StockTransferStatus
+from project_management.models import Project
 
 from ..base.report_context import InventoryReportContext
 from ..base.views import REPORT_FEATURE
@@ -78,15 +79,27 @@ class InventoryReportCatalogueViewSet(viewsets.ViewSet):
                 # because only an active reservation reduces available-to-promise.
                 'reservation_statuses': ([{'id': 'ALL', 'name': 'All Statuses'}]
                                          + choices(StockReservation.ReservationStatus.choices)),
+                'projects': [],
                 'warehouses': [],
                 'categories': [],
                 'items': [],
             }
             company_id = request.query_params.get('company_id')
             if company_id:
+                payload['projects'] = [
+                    {'id': project['project_code'], 'name': project['project_name']}
+                    for project in Project.objects.filter(project_type__company__id=company_id)
+                    .order_by('project_name').values('project_code', 'project_name')
+                ]
+                # 'project_id' (optional): when the caller has already picked a
+                # project, scope the warehouse options to that project alone —
+                # same cascade as the Warehouse master list's project_id filter.
+                warehouses_qs = context.company_warehouses(company_id)
+                project_id = request.query_params.get('project_id') or request.query_params.get('project')
+                if project_id:
+                    warehouses_qs = warehouses_qs.filter(project_id=project_id)
                 payload['warehouses'] = list(
-                    context.company_warehouses(company_id)
-                    .order_by('name').values('id', 'code', 'name'))
+                    warehouses_qs.order_by('name').values('id', 'code', 'name'))
                 payload['categories'] = list(
                     ItemCategory.objects.filter(company__id=company_id, is_active=True)
                     .order_by('name').values('id', 'code', 'name'))
