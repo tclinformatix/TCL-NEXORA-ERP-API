@@ -42,12 +42,15 @@ class WorkBreakdownUtils:
         static = self.request.query_params.get("static","false")
         work_type = self.request.query_params.get("work_type","false")
         project = self.request.query_params.get('project',"false")
+        work_breakdown = self.request.query_params.get("work_breakdown","false")
         if static == "true":
             builder.add_serializer("companies",self.user_companies,CompanyModelSnapshotListSerializer)
         if work_type == "true":
             builder.add_work_type()
         if project == "true":
             builder.add_projects()
+        if work_breakdown == "true":
+            builder.add_work_breakdown()
 
         return builder.build()
 
@@ -57,6 +60,7 @@ class WorkBreakdownUtils:
             if not company_id:
                 raise ValidationError("Company ID is required")
 
+            project_code = self.request.query_params.get("project_code")
             work_type_id = self.request.query_params.get("work_type_id")
             parent_id = self.request.query_params.get("parent_id")
             search = self.request.query_params.get("search")
@@ -69,6 +73,9 @@ class WorkBreakdownUtils:
                 "work_type__company",
                 "parent",
             ).order_by("name")
+
+            if project_code:
+                queryset = queryset.filter(work_type__project__project_code=project_code)
 
             if work_type_id:
                 queryset = queryset.filter(work_type_id=work_type_id)
@@ -102,6 +109,33 @@ class WorkBreakdownUtils:
                 })
 
             return data
+        except Exception:
+            raise
+
+    def get_work_breakdown_statistics(self):
+        try:
+            company_id = self.request.query_params.get("company_id")
+            if not company_id:
+                raise ValidationError("Company ID is required")
+
+            project_code = self.request.query_params.get("project_code")
+
+            base = WorkBreakdown.objects.filter(
+                work_type__company__id=company_id,
+                work_type__project__project_location__in=self.user_locations,
+            )
+            if project_code:
+                base = base.filter(work_type__project__project_code=project_code)
+
+            total = base.count()
+            root_count = base.filter(parent__isnull=True).count()
+
+            return {
+                "total_items": total,
+                "root_items": root_count,
+                "nested_items": total - root_count,
+                "work_types_used": base.values("work_type_id").distinct().count(),
+            }
         except Exception:
             raise
 

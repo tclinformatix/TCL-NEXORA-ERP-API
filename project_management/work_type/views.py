@@ -63,6 +63,20 @@ class WorkTypeViewSet(viewsets.ViewSet):
             )
 
     @require_hrm_permission(FEATURE_NAME, 'view')
+    @action(detail=False, methods=['GET'], url_path='get-work-type-statistics', permission_classes=[IsAuthenticated])
+    def get_work_type_statistics(self, request):
+        try:
+            data = self.work_type_utils.get_work_type_statistics()
+            return Response(data, status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Unexpected error while fetching work type statistics. {message}", exc_info=True)
+            return Response(
+                {'error': f"Unexpected error occurred while fetching work type statistics. {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+    @require_hrm_permission(FEATURE_NAME, 'view')
     @action(detail=True, methods=['GET'], url_path='get-work-type', permission_classes=[IsAuthenticated])
     def get_work_type_detail(self, request, pk=None):
         try:
