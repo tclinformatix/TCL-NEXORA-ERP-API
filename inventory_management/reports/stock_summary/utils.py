@@ -70,9 +70,14 @@ class StockSummaryReport(BaseInventoryReport):
     # ── ledger scoping ──────────────────────────────────────────────────────
     def _base_queryset(self, params, company):
         queryset = InventoryStockLedger.objects.filter(company=company)
-        warehouse = self.ctx.resolve_warehouse(params, company)
+        # Project narrows which warehouses are even eligible; no warehouse
+        # picked under a project reports on every warehouse of that project.
+        project = self.ctx.resolve_project(params, company)
+        warehouse = self.ctx.resolve_warehouse(params, company, project=project)
         if warehouse:
             queryset = queryset.filter(warehouse=warehouse)
+        elif project:
+            queryset = queryset.filter(warehouse__project=project)
         category = self.ctx.resolve_category(params, company)
         if category:
             queryset = queryset.filter(item__sub_category__category=category)
@@ -80,7 +85,7 @@ class StockSummaryReport(BaseInventoryReport):
         if search:
             queryset = queryset.filter(
                 Q(item__name__icontains=search) | Q(item__sku__icontains=search))
-        return queryset, warehouse, category
+        return queryset, project, warehouse, category
 
     # ── opening position (everything before the window) ─────────────────────
     @staticmethod
@@ -168,7 +173,7 @@ class StockSummaryReport(BaseInventoryReport):
     # ── assembly ────────────────────────────────────────────────────────────
     def build(self, params):
         company = self.ctx.resolve_company(params)
-        queryset, warehouse, category = self._base_queryset(params, company)
+        queryset, project, warehouse, category = self._base_queryset(params, company)
         date_from, date_to = self.ctx.date_range(params, default_days=30)
 
         opening = self._opening(queryset, date_from)
@@ -214,7 +219,9 @@ class StockSummaryReport(BaseInventoryReport):
         info = {
             'company': company.company_name,
             'period': f'{fmt_date(date_from)} to {fmt_date(date_to)}',
-            'warehouse': warehouse.name if warehouse else 'All Warehouses',
+            'project': project.project_name if project else 'All Projects',
+            'warehouse': warehouse.name if warehouse else (
+                f'All Warehouses — {project.project_name}' if project else 'All Warehouses'),
             'item_category': category.name if category else 'All Categories',
             'item_search': (params.get('search') or '').strip() or '—',
             'items_reported': fmt_int(len(rows)),
@@ -282,6 +289,7 @@ class StockSummaryReport(BaseInventoryReport):
         ]
 
         sub_title = f'{fmt_date(date_from)} – {fmt_date(date_to)}'
-        if warehouse:
-            sub_title = f'{warehouse.name} — {sub_title}'
+        site = warehouse.name if warehouse else (project.project_name if project else None)
+        if site:
+            sub_title = f'{site} — {sub_title}'
         return {'company': company, 'sub_title': sub_title, 'sections': sections}

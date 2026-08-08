@@ -22,6 +22,7 @@ class DailySiteRequisitionExportViewSet(viewsets.ViewSet):
     def export_requisition_utils(self):
         return ExportDailySiteRequisitionSummaryUtils(self.request)
     
+    @require_hrm_permission('daily-site-requisitions', 'export')
     @action(detail=False, methods=['GET'], url_path='pdf', permission_classes=[IsAuthenticated])
     def export_daily_site_requisition_pdf(self, request):
         try:
@@ -38,6 +39,7 @@ class DailySiteRequisitionExportViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
+    @require_hrm_permission('daily-site-requisitions', 'export')
     @action(detail=False, methods=['GET'], url_path='excel', permission_classes=[IsAuthenticated])
     def export_daily_site_requisition_excel(self, request):
         try:

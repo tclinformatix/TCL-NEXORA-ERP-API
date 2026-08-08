@@ -80,6 +80,32 @@ class WorkTypeUtils:
         except Exception:
             raise
 
+    def get_work_type_statistics(self):
+        try:
+            company_id = self.request.query_params.get('company_id')
+            if not company_id:
+                raise ValidationError("Company ID is required.")
+
+            project_code = self.request.query_params.get("project_code")
+
+            base = WorkType.objects.filter(
+                company__id=company_id,
+                project__project_location__in=self.user_locations,
+            )
+            if project_code:
+                base = base.filter(project__project_code=project_code)
+
+            total = base.count()
+            with_breakdowns = base.filter(workbreakdown__isnull=False).distinct().count()
+
+            return {
+                "total_work_types": total,
+                "with_breakdowns": with_breakdowns,
+                "without_breakdowns": total - with_breakdowns,
+            }
+        except Exception:
+            raise
+
     def get_work_type_detail(self, pk):
         try:
             work_type = SystemManager.validate_user_access(WorkType, pk, self.user_companies)

@@ -57,6 +57,7 @@ class GRNReceiptPDFExportUtil(DocumentReceiptPDFExportUtil):
         'qc_status': 'QC Status',
         'purchase_order_no': 'Purchase Order No',
         'requisition_no': 'Requisition No',
+        'requisition_date': 'Requisition Date',
         'challan_no': 'Challan No',
     }
 

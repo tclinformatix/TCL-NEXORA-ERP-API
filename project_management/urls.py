@@ -28,6 +28,17 @@ from .budgeting_and_estimation.bulk_upload.views.budget_item_bulk_views import (
 from .utility_funcs.utility_views import ProjectManagementUtilityViewset
 from .reports.boq_budgeting_header.views import BOQBudgetingHeaderReportViewSet
 from .reports.boq_item.views import BOQItemStatementReportViewSet
+from .reports.work_type.views import WorkTypeReportViewSet
+from .reports.work_breakdown.views import WorkBreakdownReportViewSet
+from .reports.project_type.views import ProjectTypeReportViewSet
+from .reports.project.views import ProjectListReportViewSet
+from .reports.project_work.views import ProjectWorksReportViewSet
+from .reports.boq_header.views import BOQHeaderReportViewSet
+from .reports.boq_line_items.views import BOQLineItemReportViewSet
+from .reports.budget_header.views import BudgetHeaderReportViewSet
+from .reports.budget_line.views import BudgetLineReportViewSet
+from .reports.boq_receipt.views import BOQReceiptExportViewSet
+from .reports.budget_receipt.views import BudgetReceiptExportViewSet
 from .planning_and_forecasting.calendar_feature.views import CalendarViewSet
 from .planning_and_forecasting.project_definition.views import (
     PortfolioViewSet, ProgramViewSet, BusinessUnitViewSet,
@@ -139,6 +150,24 @@ router.register(r'budgeting-and-estimation/boq-budgeting-line',BOQBudgetingLineV
 router.register(r'project-management-utils',ProjectManagementUtilityViewset,basename='project-management-utils')
 router.register(r'reports/boq-budgeting-header', BOQBudgetingHeaderReportViewSet, basename='report-boq-budgeting-header')
 router.register(r'reports/boq-item-statement', BOQItemStatementReportViewSet, basename='report-boq-item-statement')
+
+# Feature-level list/master reports (PDF + Excel) — the declarative section
+# engine in reports/base, one module per list page, mirroring how
+# inventory_management wires its own list reports.
+router.register(r'reports/work-types', WorkTypeReportViewSet, basename='report-work-type')
+router.register(r'reports/work-breakdowns', WorkBreakdownReportViewSet, basename='report-work-breakdown')
+router.register(r'reports/project-types', ProjectTypeReportViewSet, basename='report-project-type')
+router.register(r'reports/projects', ProjectListReportViewSet, basename='report-project')
+router.register(r'reports/project-works', ProjectWorksReportViewSet, basename='report-project-work')
+router.register(r'reports/boq-headers', BOQHeaderReportViewSet, basename='report-boq-header')
+router.register(r'reports/boq-items', BOQLineItemReportViewSet, basename='report-boq-item')
+router.register(r'reports/budget-headers', BudgetHeaderReportViewSet, basename='report-budget-header')
+router.register(r'reports/budget-items', BudgetLineReportViewSet, basename='report-budget-item')
+
+# Single-record "receipt" PDFs (BOQ header / budget version), reusing the
+# document-receipt engine from inventory_management.reports.base.
+router.register(r'reports/boq-receipt', BOQReceiptExportViewSet, basename='report-boq-receipt')
+router.register(r'reports/budget-receipt', BudgetReceiptExportViewSet, basename='report-budget-receipt')
 
 # ---- Planning & Forecasting (Phase 1) ----
 router.register(r'planning/utility', UtilsViewSet, basename='utils')
