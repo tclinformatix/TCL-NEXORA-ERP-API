@@ -27,5 +27,6 @@ router.register(r'daily-site-requisition-export',DailySiteRequisitionExportViewS
 router.register(r'daily-site-requisition-top-sheet-export',TopSheetExportViewSet,basename='daily-site-requisition-top-sheet-export')
 
 urlpatterns = [
+    path('reports/', include('requisition_management.reports.urls')),
     path('', include(router.urls)),
 ]

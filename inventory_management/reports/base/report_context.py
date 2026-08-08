@@ -2,16 +2,17 @@
 Shared request / company / filter plumbing for every inventory report.
 
 One place resolves the company (and enforces the user's company permission),
-scopes warehouses, parses the date range, formats numbers, and builds the
-download filename — so all twenty reports agree on those rules.
+scopes warehouses, parses the date range, and builds the download filename —
+so all inventory reports agree on those rules.
+
+Domain-neutral formatting (numbers, dates, filenames) lives in
+``report_engine.formatting`` and is re-exported here so existing imports of
+this module (``from .report_context import fmt_date`` etc.) keep working.
 """
 
-import re
-from datetime import datetime, date, timedelta
-from decimal import Decimal, InvalidOperation
+from datetime import date, timedelta
 
 from django.core.exceptions import ValidationError
-from django.utils.timezone import localtime, now
 
 from snapshot.models import CompanyModelSnapShot
 from system_manager.utils.system_manager_utils import SystemManager
@@ -20,107 +21,12 @@ from inventory_management.models import Item, ItemCategory
 from inventory_management.warehouse_management.models import Warehouse
 from project_management.models import Project
 
+from report_engine.formatting import (  # noqa: F401 - re-exported for existing imports
+    ZERO, QTY_DECIMALS, MONEY_DECIMALS, slug_part, build_report_filename,
+    to_decimal, fmt_number, fmt_int, fmt_percent, fmt_date, parse_date, truthy,
+)
+
 from .domain import scope_to_company
-
-ZERO = Decimal('0')
-
-# House convention: three decimal places everywhere (ModelSettings.DECIMAL_PLACES).
-QTY_DECIMALS = 3
-MONEY_DECIMALS = 3
-
-_SLUG_RE = re.compile(r'[^A-Za-z0-9]+')
-
-
-def slug_part(value, fallback=''):
-    """Filename-safe token: 'Tanvir Constructions Ltd.' -> 'Tanvir-Constructions-Ltd'."""
-    text = _SLUG_RE.sub('-', str(value or '')).strip('-')
-    return text or fallback
-
-
-def build_report_filename(company, report_name):
-    """
-    House download-name convention:
-    ``{company_short_name}-{report_name}-{YYYYMMDD-HHMMSS}``
-
-    ``company_short_name`` is nullable on the snapshot, so fall back to the full
-    company name and finally to NEXORA. The stamp is server-local time, i.e. the
-    moment the user downloaded the report.
-    """
-    short = ''
-    if company is not None:
-        short = getattr(company, 'company_short_name', '') or getattr(company, 'company_name', '')
-    stamp = localtime(now()).strftime('%Y%m%d-%H%M%S')
-    return f"{slug_part(short, 'NEXORA')}-{slug_part(report_name, 'Report')}-{stamp}"
-
-
-# ── number / date formatting shared by both renderers ────────────────────────
-
-def to_decimal(value, default=ZERO):
-    if value is None or value == '':
-        return default
-    if isinstance(value, Decimal):
-        return value
-    try:
-        return Decimal(str(value))
-    except (InvalidOperation, ValueError, TypeError):
-        return default
-
-
-def fmt_number(value, decimals=QTY_DECIMALS):
-    """Accounting-style thousands separators, e.g. 1,342.000. '' for blanks."""
-    if value is None or value == '':
-        return ''
-    try:
-        return f"{Decimal(str(value)):,.{decimals}f}"
-    except (InvalidOperation, ValueError, TypeError):
-        return str(value)
-
-
-def fmt_int(value):
-    try:
-        return f"{int(value):,}"
-    except (TypeError, ValueError):
-        return str(value if value is not None else '')
-
-
-def fmt_percent(value, decimals=1):
-    if value is None or value == '':
-        return ''
-    try:
-        return f"{Decimal(str(value)):,.{decimals}f}%"
-    except (InvalidOperation, ValueError, TypeError):
-        return str(value)
-
-
-def fmt_date(value, pattern='%d %b %Y'):
-    if not value:
-        return ''
-    if isinstance(value, datetime):
-        value = localtime(value)
-    try:
-        return value.strftime(pattern)
-    except AttributeError:
-        return str(value)
-
-
-def parse_date(value, field='date'):
-    """Accept 'YYYY-MM-DD' (the shape every frontend filter sends). None passes through."""
-    if not value:
-        return None
-    if isinstance(value, date) and not isinstance(value, datetime):
-        return value
-    if isinstance(value, datetime):
-        return value.date()
-    for pattern in ('%Y-%m-%d', '%d-%m-%Y', '%d/%m/%Y'):
-        try:
-            return datetime.strptime(str(value).strip(), pattern).date()
-        except ValueError:
-            continue
-    raise ValidationError(f"'{field}' must be a valid date (YYYY-MM-DD).")
-
-
-def truthy(value):
-    return str(value or '').strip().lower() in ('1', 'true', 'yes', 'on')
 
 
 class InventoryReportContext:
