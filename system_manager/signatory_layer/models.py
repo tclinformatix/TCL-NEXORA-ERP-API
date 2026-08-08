@@ -624,7 +624,7 @@ class ERPSignatoryApproval(models.Model):
         if previous_status == 'Pending':
             self._auto_approve_same_layer(employee)
         if self.all_layers_approved() or ERPSignatoryApproval._is_current_approval_last_layer(self):
-            ERPSignatoryApprovalUtils.post_signatory_approval_business_logic(self.task_content_type,self.task_object_id)
+            ERPSignatoryApprovalUtils.post_signatory_approval_business_logic(self.task_content_type,self.task_object_id, employee.employee_id)
 
         content_type = self.task_content_type
         model_name = capfirst(content_type.model_class()._meta.verbose_name)
@@ -1084,7 +1084,7 @@ class ERPSignatoryApproval(models.Model):
             }
             approval.save()
         ERPSignatoryApproval._mark_lower_pending_as_overridden(content_type, task.pk, last_sequence, employee)
-        ERPSignatoryApprovalUtils.post_signatory_approval_business_logic(content_type,str(task.pk))
+        ERPSignatoryApprovalUtils.post_signatory_approval_business_logic(content_type,str(task.pk), employee.employee_id)
         return last_approval
 
     @classmethod
