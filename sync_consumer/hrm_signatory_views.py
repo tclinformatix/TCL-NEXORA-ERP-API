@@ -90,9 +90,14 @@ def _resolve_task(data):
 
     task_model = content_type.model_class()
     try:
-        task = task_model.objects.get(task_type__key=task_type,hrm_object_id=task_object_id)
+        task = task_model.objects.get(pk=task_object_id)
     except task_model.DoesNotExist:
         raise DjangoValidationError(f"No {content_type.model} found with pk={task_object_id}.")
+
+    if hasattr(task, 'task_type_id') and task.task_type.key != task_type:
+        raise DjangoValidationError(
+            f"Task type mismatch: expected '{task_type}', found '{task.task_type.key}' for pk={task_object_id}."
+        )
 
     return content_type, task
 
