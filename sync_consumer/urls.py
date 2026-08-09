@@ -1,5 +1,6 @@
 from django.urls import path
 from .views import WebhookReceiverView
+from .company_views import CompanyLookupView
 from .hrm_signatory_views import (
     HRMSignatoryCreateApprovalsView,
     HRMSignatoryApproveView,
@@ -17,6 +18,7 @@ from .hrm_signatory_views import (
 
 urlpatterns = [
     path('webhook/', WebhookReceiverView.as_view(), name='sync-webhook'),
+    path('company/lookup/', CompanyLookupView.as_view(), name='company-lookup'),
 
     path('hrm-signatory/create-approvals/', HRMSignatoryCreateApprovalsView.as_view(), name='hrm-signatory-create-approvals'),
     path('hrm-signatory/import-approvals/', HRMSignatoryImportApprovalsView.as_view(), name='hrm-signatory-import-approvals'),
