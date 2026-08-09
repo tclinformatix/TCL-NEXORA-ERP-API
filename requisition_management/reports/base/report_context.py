@@ -16,7 +16,7 @@ from datetime import date, timedelta
 from django.core.exceptions import ValidationError
 
 from cost_center.models import CostCenter
-from inventory_management.models import Item, ItemCategory
+from inventory_management.models import Item, ItemCategory, ItemSubCategory
 from inventory_management.warehouse_management.models import Warehouse
 from project_management.models import Project, ProjectWorks
 from snapshot.models import CompanyModelSnapShot, EmployeeModelSnapshot
@@ -159,6 +159,16 @@ class RequisitionReportContext:
         if not category:
             raise ValidationError('Item category not found for the selected company.')
         return category
+
+    @staticmethod
+    def resolve_item_subcategory(params, company):
+        subcategory_id = params.get('item_subcategory') or params.get('subcategory') or params.get('subcategory_id')
+        if not subcategory_id:
+            return None
+        subcategory = ItemSubCategory.objects.filter(pk=subcategory_id, category__company=company).first()
+        if not subcategory:
+            raise ValidationError('Item sub-category not found for the selected company.')
+        return subcategory
 
     # ── people ──────────────────────────────────────────────────────────────
     @staticmethod

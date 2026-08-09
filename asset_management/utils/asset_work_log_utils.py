@@ -36,6 +36,7 @@ class AssetWorkLogUtils:
         self.request = request
         self.audit_logger = AuditLogMixin()
         self.user_companies = self.user_access_service_utils.get_user_company()[1]
+        self.user_locations = self.user_access_service_utils.get_user_location()[1]
 
     @property
     def user_access_service_utils(self):
@@ -63,14 +64,16 @@ class AssetWorkLogUtils:
 
     def _get_asset_meter_reading(self,company_id,asset_id):
         try:
-            asset_meter_reading = AssetMeterReading.objects.filter(asset__id=asset_id,asset__company__id=company_id).order_by('-created_at')
+            asset_meter_reading = AssetMeterReading.objects.filter(asset__id=asset_id,asset__company__id=company_id,
+                                                                   asset__current_location__in=self.user_locations).order_by('-created_at')
             return AssetMeterReadingListSerializer(asset_meter_reading,many=True).data
         except Exception:
             raise
 
     def _get_asset_fuel_logs(self,company_id,asset_id):
         try:
-            asset_fuel_logs = AssetFuelLog.objects.filter(asset__id=asset_id,asset__company__id=company_id).order_by('-created_at')
+            asset_fuel_logs = AssetFuelLog.objects.filter(asset__id=asset_id,asset__company__id=company_id,
+                                                          asset__current_location__in=self.user_locations).order_by('-created_at')
             return AssetFuelLogListSerializer(asset_fuel_logs,many=True).data
         except Exception:
             raise
@@ -81,7 +84,8 @@ class AssetWorkLogUtils:
                 company__id=company_id,
                 requires_fuel_log=True,
                 requires_meter_log=True,
-                requires_work_log=True
+                requires_work_log=True,
+                current_location__in=self.user_locations
             ).order_by('-created_at')
 
             return AssetListSerializer(asset, many=True).data
@@ -90,22 +94,28 @@ class AssetWorkLogUtils:
 
     def _get_projects(self, company_id):
         try:
-            projects = Project.objects.filter(project_type__company__id=company_id).order_by('-created_at')
+            projects = Project.objects.filter(project_type__company__id=company_id,
+                                              project_location__in=self.user_locations).order_by('-created_at')
             return ProjectListSerializer(projects, many=True).data
         except Exception:
             raise
 
     def _get_cost_centers(self, company_id):
         try:
-            cost_centers = CostCenter.objects.filter(cost_center_type__company__id=company_id).order_by('cost_center_name')
+            cost_centers = CostCenter.objects.filter(cost_center_type__company__id=company_id,
+                                                     cost_center_project__project_location__in=self.user_locations).order_by('cost_center_name')
             return CostCenterListSerializer(cost_centers, many=True).data
         except Exception:
             raise
+    def fetch_user_location_ids(self):
+        return [loc.reference_id for loc in self.user_locations]
 
     def _get_operators(self, company_id):
         try:
             company = CompanyModelSnapShot.objects.get(id=company_id)
-            operators = EmployeeModelSnapshot.objects.filter(company_reference_id=company_id).order_by('employee_full_name')
+            operators = EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id,
+                                                             employee_status='Active',
+                                                             working_location_id__in=self.fetch_user_location_ids()).order_by('employee_full_name')
             return EmployeeModelSnapshotListSerializer(operators, many=True).data
         except Exception:
             raise

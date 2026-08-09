@@ -77,7 +77,8 @@ class BOQBudgetingHeaderUtils:
 
     def _get_projects(self,company_id):
         try:
-            projects = Project.objects.filter(project_type__company__id=company_id)
+            projects = Project.objects.filter(project_type__company__id=company_id,
+                                              project_location__in=self.user_locations)
             return ProjectListSerializer(projects,many=True).data
         except Exception as e:
             logger.error(f"Error getting projects from BOQ Budgeting Header Utils: {str(e)}",exc_info=True)
@@ -85,14 +86,16 @@ class BOQBudgetingHeaderUtils:
     
     def _get_boq_headers(self,project_code):
         try:
-            boq_headers = BOQHeader.objects.filter(project__project_code=project_code)
+            boq_headers = BOQHeader.objects.filter(project__project_code=project_code,
+                                                   project__project_location__in=self.user_locations)
             return BOQHeaderListSerializer(boq_headers,many=True).data
         except Exception as e:
             raise
     
     def _get_boq_header_items(self,boq_header_pk):
         try:
-            boq_header_items = BOQHeaderLineItem.objects.filter(boq_header__pk=boq_header_pk)
+            boq_header_items = BOQHeaderLineItem.objects.filter(boq_header__pk=boq_header_pk,
+                                                                boq_header__project__project_location__in=self.user_locations)
             return BOQHeaderLineItemsListSerializer(boq_header_items,many=True).data
         except Exception as e:
             raise

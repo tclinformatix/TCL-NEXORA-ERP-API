@@ -47,6 +47,7 @@ class RequisitionUtils:
         self.audit_logger = AuditLogMixin()
         self.erp_signatory_approval_utils = ERPSignatoryApprovalUtils(self.request)
         self.user_companies=self.user_access_service_utils.get_user_company()[1]
+        self.user_locations = self.user_access_service_utils.get_user_location()[1]
         self.user_handler=UserHandler(request=self.request)
 
     @property
@@ -74,7 +75,8 @@ class RequisitionUtils:
                 #              list when the project has none (or no project yet).
                 company_warehouses = list(
                     Warehouse.objects.filter(
-                        project__project_type__company__id=company_id
+                        project__project_type__company__id=company_id,
+                        project__project_location__in=self.user_locations
                     ).values('id', 'code', 'name')
                 )
                 informations['company_warehouse'] = company_warehouses
@@ -85,6 +87,7 @@ class RequisitionUtils:
                         Warehouse.objects.filter(
                             project__project_type__company__id=company_id,
                             project__project_code=project_code,
+                            project__project_location__in=self.user_locations
                         ).values('id', 'code', 'name')
                     )
                     if project_warehouses:
@@ -93,8 +96,10 @@ class RequisitionUtils:
 
                 if project_code:
                     informations['cost_center'] = list(CostCenter.objects.filter(company__id=company_id,
-                                                                                 cost_center_project__project_code=project_code).values('id','cost_center_name'))
-                    informations['project_works'] = list(ProjectWorks.objects.filter(project__project_code=project_code).values('project_work_id','project_work_name'))
+                                                                                 cost_center_project__project_code=project_code,
+                                                                                 cost_center_project__project_location__in=self.user_locations).values('id','cost_center_name'))
+                    informations['project_works'] = list(ProjectWorks.objects.filter(project__project_code=project_code,
+                                                                                     project__project_location__in=self.user_locations).values('project_work_id','project_work_name'))
                 if requisition_id:
                     informations['requisition_lines'] = self._get_requisition_line_items_list(requisition_id)
             return informations
@@ -105,7 +110,8 @@ class RequisitionUtils:
     def _get_requisition_line_items_list(self,requisition_id):
         try:
             data = []
-            lines = RequisitionLineItem.objects.select_related('requisition_item').filter(requisition__id=requisition_id).order_by('-created_at')
+            lines = RequisitionLineItem.objects.select_related('requisition_item').filter(requisition__id=requisition_id,
+                                                                                          requisition__project__project_location__in=self.user_locations).order_by('-created_at')
             for item in lines:
                 data.append({
                     'pk':item.pk,
@@ -122,7 +128,8 @@ class RequisitionUtils:
     def _get_projects(self,company_id):
         try:
             data = []
-            projects = Project.objects.filter(project_type__company__id=company_id).order_by('-created_at')
+            projects = Project.objects.filter(project_type__company__id=company_id,
+                                              project_location__in=self.user_locations).order_by('-created_at')
             for project in projects:
                 data.append({
                     'project_id':project.pk,
@@ -133,10 +140,15 @@ class RequisitionUtils:
         except Exception:
             raise
 
+    def fetch_user_location_ids(self):
+        return [loc.reference_id for loc in self.user_locations]
+
     def _get_employees(self,company_id):
         try:
             company = CompanyModelSnapShot.objects.get(id=company_id)
-            employees = EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id).order_by('-employee_id')
+            employees = EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id,
+                                                             employee_status='Active',
+                                                             working_location_id__in=self.fetch_user_location_ids()).order_by('-employee_id')
             return EmployeeModelSnapshotListSerializer(employees,many=True).data
         except Exception:
             raise

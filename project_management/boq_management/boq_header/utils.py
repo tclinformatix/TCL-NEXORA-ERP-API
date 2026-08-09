@@ -58,11 +58,13 @@ class BOQHeaderUtils:
             raise
 
     def _get_project_works(self,project_code):
-        project_works = ProjectWorks.objects.filter(project__project_code=project_code)
+        project_works = ProjectWorks.objects.filter(project__project_code=project_code,
+                                                    project__project_location__in=self.user_locations)
         return ProjectWorksListSerializer(project_works,many=True).data
 
     def _get_projects(self,company_id):
-        projects = Project.objects.filter(project_type__company__id=company_id)
+        projects = Project.objects.filter(project_type__company__id=company_id,
+                                          project_location__in=self.user_locations)
         return ProjectListSerializer(projects,many=True).data
     
     def fetch_boq_headers(self, project_code=None, filters=None):

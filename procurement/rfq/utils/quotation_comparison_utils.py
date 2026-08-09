@@ -80,6 +80,7 @@ class QuotationComparisonUtils:
     def _get_rfqs(self,company_id):
         try:
             rfqs = list(RequestForQuotation.objects.filter(raised_requisition_for_po__requisition_no__project__project_type__company__id=company_id,
+                                                           raised_requisition_for_po__requisition_no__project__project_location__in=self.user_locations,
                                                            status=RFQStatus.PUBLISHED).order_by('-created_at').values('id','rfq_no'))
             return rfqs
         except Exception:
@@ -89,7 +90,8 @@ class QuotationComparisonUtils:
         try:
             data = []
             sq = SupplierQuotation.objects.select_related('supplier').filter(rfq__id=rfq_id,rfq__raised_requisition_for_po__requisition_no__project__project_type__company__id=company_id,
-                                                       quotation_status=SupplierQuotationStatus.SUBMITTED).order_by('-created_at')
+                                                    rfq__raised_requisition_for_po__requisition_no__project__project_location__in=self.user_locations,
+                                                    quotation_status=SupplierQuotationStatus.SUBMITTED).order_by('-created_at')
             for item in sq:
                 data.append({
                     'id':item.pk,

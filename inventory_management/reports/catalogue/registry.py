@@ -29,6 +29,8 @@ GROUPS = [
 
 # Reusable filter descriptors. ``source`` names a key in the utils payload.
 FILTER_DEFINITIONS = {
+    'project': {'key': 'project', 'label': 'Project', 'type': 'select',
+                'source': 'projects', 'placeholder': 'All projects'},
     'warehouse': {'key': 'warehouse', 'label': 'Warehouse', 'type': 'select',
                   'source': 'warehouses', 'placeholder': 'All warehouses'},
     'category': {'key': 'category', 'label': 'Item Category', 'type': 'select',
@@ -131,7 +133,7 @@ REPORTS = [
                         'and adjustments, reconciled to the closing balance for every item.'),
         'icon': 'solar:documents-broken',
         'orientation': 'landscape',
-        'filters': PERIOD + ['warehouse', 'category', 'search'],
+        'filters': PERIOD + ['project', 'warehouse', 'category', 'search'],
     },
     {
         'slug': 'ledger-register',

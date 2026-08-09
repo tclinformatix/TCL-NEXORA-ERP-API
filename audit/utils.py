@@ -1,4 +1,5 @@
 import calendar
+from collections import defaultdict
 from django.contrib.contenttypes.models import ContentType
 from .models import CRUDLog
 from django.utils.timezone import localtime
@@ -556,6 +557,54 @@ def _build_history_entry(log_entry):
     return entry
 
 
+def _group_by_day(log_entries):
+    """Bucket log entries by day-of-month for `expand_all` nesting."""
+    grouped = defaultdict(list)
+    for log_entry in log_entries:
+        grouped[localtime(log_entry.timestamp).day].append(log_entry)
+
+    return [
+        {
+            "date": day,
+            "total_changes": len(entries),
+            "total_instances_affected": len({e.object_id for e in entries}),
+            "history": [_build_history_entry(e) for e in entries],
+        }
+        for day, entries in sorted(grouped.items())
+    ]
+
+
+def _group_by_month(log_entries):
+    """Bucket log entries by month, January -> December, for `expand_all` nesting."""
+    grouped = defaultdict(list)
+    for log_entry in log_entries:
+        grouped[localtime(log_entry.timestamp).month].append(log_entry)
+
+    return [
+        {
+            "month": month,
+            "month_name": calendar.month_name[month],
+            "dates": _group_by_day(entries),
+        }
+        for month, entries in sorted(grouped.items())
+    ]
+
+
+def _group_by_year(log_entries):
+    """Bucket log entries by year, newest first, for `expand_all` nesting."""
+    grouped = defaultdict(list)
+    for log_entry in log_entries:
+        grouped[localtime(log_entry.timestamp).year].append(log_entry)
+
+    return [
+        {
+            "year": str(year),
+            "months": _group_by_month(entries),
+        }
+        for year, entries in sorted(grouped.items(), reverse=True)
+    ]
+
+
 def get_model_class_history(model_class, request):
     """
     Drill-down audit history for ALL instances of a model, navigated one
@@ -572,9 +621,15 @@ def get_model_class_history(model_class, request):
     `search` (optional, any level) filters the underlying log entries by
     object/user/action/operation/ip/changes before the drill-down is applied.
 
+    `expand_all` (optional, truthy: "true"/"1"/"yes") skips the one-level-at-a-time
+    navigation and nests every level below the one reached by `year`/`month`/`date`
+    directly into the response - e.g. with no `year` it returns every year, each
+    with all of its months, each with all of its dates and full log entries.
+
     Args:
         model_class: Django model class (e.g., FiscalYear, CompanyModelSnapShot)
-        request: DRF request supplying query_params (search, year, month, date).
+        request: DRF request supplying query_params (search, year, month, date,
+            expand_all).
 
     Returns:
         Dictionary shaped according to the drill-down level reached, always
@@ -587,6 +642,7 @@ def get_model_class_history(model_class, request):
     year = query_params.get("year")
     month = query_params.get("month")
     date = query_params.get("date")
+    expand_all = str(query_params.get("expand_all", "")).lower() in ("true", "1", "yes")
 
     model_name = model_class._meta.verbose_name.title()
     model_type = model_class._meta.model_name
@@ -622,6 +678,15 @@ def get_model_class_history(model_class, request):
 
     # Level 1: no year given -> years with records, most recent first.
     if not year:
+        if expand_all:
+            return {
+                "model_name": model_name,
+                "model_type": model_type,
+                "level": "year",
+                "expand_all": True,
+                "years": _group_by_year(queryset),
+            }
+
         years = (
             queryset
             .annotate(year=ExtractYear('timestamp'))
@@ -640,6 +705,16 @@ def get_model_class_history(model_class, request):
 
     # Level 2: year given, no month -> months with records, Jan -> Dec.
     if not month:
+        if expand_all:
+            return {
+                "model_name": model_name,
+                "model_type": model_type,
+                "level": "month",
+                "expand_all": True,
+                "year": year,
+                "months": _group_by_month(queryset),
+            }
+
         months = (
             queryset
             .annotate(month=ExtractMonth('timestamp'))
@@ -662,6 +737,18 @@ def get_model_class_history(model_class, request):
 
     # Level 3: year + month given, no date -> dates with records, 1 -> end of month.
     if not date:
+        if expand_all:
+            return {
+                "model_name": model_name,
+                "model_type": model_type,
+                "level": "date",
+                "expand_all": True,
+                "year": year,
+                "month": month,
+                "month_name": calendar.month_name[int(month)],
+                "dates": _group_by_day(queryset),
+            }
+
         dates = (
             queryset
             .annotate(date=ExtractDay('timestamp'))

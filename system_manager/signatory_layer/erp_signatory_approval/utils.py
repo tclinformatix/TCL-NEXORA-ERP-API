@@ -1020,7 +1020,7 @@ class ERPSignatoryApprovalUtils:
             raise serializers.ValidationError(f"Error retrieving signatory history for versions: {str(e)}")
 
     @staticmethod
-    def post_signatory_approval_business_logic(task_content_type: ContentType,task_object_id):
+    def post_signatory_approval_business_logic(task_content_type: ContentType,task_object_id, actor_employee_id=None):
         from hrm_bridge.utils import is_hrm_bridge_content_type, notify_hrm
         if is_hrm_bridge_content_type(task_content_type):
             # All HRM-side effects (status update, business logic, notifying
@@ -1031,7 +1031,7 @@ class ERPSignatoryApprovalUtils:
             if snapshot:
                 notify_hrm(
                     snapshot.task_type.key, snapshot.hrm_object_id,
-                    event='approved', overall_status='Approved',
+                    event='approved', overall_status='Approved', actor=actor_employee_id,
                 )
             return
 

@@ -67,6 +67,7 @@ class GRNLookupUtils:
 
     def __init__(self, request):
         self.request = request
+        self.user_locations = UserAccessServiceUtils(self.request).get_user_location()[1]
 
     # ── request helpers ────────────────────────────────────────────────────
 
@@ -164,7 +165,8 @@ class GRNLookupUtils:
         from requisition_management.models import Requisition, RequisitionLineItem
 
         company_id = self._require_company()
-        base = Requisition.objects.filter(project__project_type__company__id=company_id)
+        base = Requisition.objects.filter(project__project_type__company__id=company_id,
+                                          project__project_location__in=self.user_locations)
         if self._is_filter_context():
             qs = base.filter(Exists(
                 GoodsReceiptNote.objects.filter(requisition_id=OuterRef('pk'))
@@ -172,6 +174,7 @@ class GRNLookupUtils:
         else:
             open_general = RequisitionLineItem.objects.filter(
                 requisition__project__project_type__company__id=company_id,
+                requisition__project__project_location__in=self.user_locations,
                 requisition__requisition_status__in=RECEIVABLE_REQUISITION_STATUSES,
                 requisition_item_type='GENERAL_ITEMS',
             ).filter(received_quantity__lt=models.F('requisition_quantity'))

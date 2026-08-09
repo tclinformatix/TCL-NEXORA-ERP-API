@@ -59,6 +59,7 @@ class MaterialIssueLookupUtils:
 
     def __init__(self, request):
         self.request = request
+        self.user_locations = UserAccessServiceUtils(self.request).get_user_location()[1]
 
     # ── request helpers ────────────────────────────────────────────────────
 
@@ -138,7 +139,8 @@ class MaterialIssueLookupUtils:
         from project_management.models import Project
         company_id = self._require_company()
         qs = self._apply_id(
-            Project.objects.filter(project_type__company__id=company_id), 'project_code')
+            Project.objects.filter(project_type__company__id=company_id,
+                                   project_location__in=self.user_locations), 'project_code')
         search = self._search()
         if search:
             qs = qs.filter(Q(project_name__icontains=search) | Q(project_code__icontains=search))
@@ -151,7 +153,8 @@ class MaterialIssueLookupUtils:
         from inventory_management.warehouse_management.models import Warehouse
         company_id = self._require_company()
         qs = self._apply_id(
-            Warehouse.objects.filter(project__project_type__company__id=company_id))
+            Warehouse.objects.filter(project__project_type__company__id=company_id,
+                                     project__project_location__in=self.user_locations))
         project = self._param('project', 'project_code')
         if project:
             qs = qs.filter(project__project_code=project)
@@ -186,6 +189,7 @@ class MaterialIssueLookupUtils:
         company_id = self._require_company()
         qs = self._apply_id(Requisition.objects.filter(
             project__project_type__company__id=company_id,
+            project__project_location__in=self.user_locations,
             requisition_status__in=['APPROVED', 'RECIEVED'],
         ))
         project = self._param('project', 'project_code')
@@ -245,6 +249,7 @@ class MaterialIssueLookupUtils:
         )
         qs = self._apply_id(GoodsReceiptNote.objects.filter(
             warehouse__project__project_type__company__id=company_id,
+            warehouse__project__project_location__in=self.user_locations,
             status='APPROVED',
             is_reversed=False,
         ).filter(Exists(has_released_line)))

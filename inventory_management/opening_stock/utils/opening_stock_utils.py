@@ -55,6 +55,7 @@ class OpeningStockUtils:
         self._service = OpeningStockService()
         self.audit_logger = AuditLogMixin()
         self.user_company,self.user_companies = self.user_access_service_utils.get_user_company()
+        self.user_location,self.user_locations = self.user_access_service_utils.get_user_location()
 
     @property
     def user_access_service_utils(self):
@@ -94,18 +95,21 @@ class OpeningStockUtils:
                 company__id=company_id
             ).values('id', 'cost_center_name'))
             info['projects'] = list(Project.objects.filter(
-                project_type__company__id=company_id
+                project_type__company__id=company_id,
+                project_location__in=self.user_locations
             ).values('project_code', 'project_name'))
             info['accounts'] = self._get_account_list(company_id)
             if project_code:
                 info['warehouses'] = list(Warehouse.objects.filter(
                     project__project_type__company__id=company_id,
+                    project__project_location__in=self.user_locations,
                     project__project_code=project_code
                 ).values('id', 'code', 'name'))
             if ware_house_id:
                 info['bins'] = list(BinLocation.objects.filter(
                         warehouse__id=ware_house_id,
-                        warehouse__project__project_type__company__id=company_id
+                        warehouse__project__project_type__company__id=company_id,
+                        warehouse__project__project_location__in=self.user_locations
                     ).values('id', 'code', 'name'))
             if item_id:
                 info['batch'] = list(Batch.objects.filter(
@@ -134,7 +138,8 @@ class OpeningStockUtils:
             raise ValidationError('Company ID is required')
         qs = OpeningStock.objects.select_related(
             'company', 'warehouse', 'cost_center', 'equity_account', 'created_by',
-        ).filter(company__id=company_id).order_by('-created_at')
+        ).filter(company__id=company_id,
+                 warehouse__project__project_location__in=self.user_locations).order_by('-created_at')
         if params.get('status'):
             qs = qs.filter(status=params['status'])
         if params.get('project'):

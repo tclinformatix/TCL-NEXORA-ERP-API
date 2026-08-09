@@ -5,12 +5,16 @@ from .excel_export_utils import RequisitionExcelExportUtil
 from project_management.budgeting_and_estimation.utils.utils import BudgetUtils
 from decimal import Decimal, InvalidOperation
 
+# Placeholder for a missing/null value in the export — a multi-dash string reads
+# more clearly in a printed table cell than a single dash or a blank.
+EMPTY = '----'
+
 
 def _accounting(value, decimal_places):
     """Format a number in accounting style: thousands separators, fixed decimals,
-    negatives in parentheses. Blank/None -> ''. Non-numeric -> passed through."""
+    negatives in parentheses. Blank/None -> EMPTY. Non-numeric -> passed through."""
     if value is None or value == '':
-        return ''
+        return EMPTY
     try:
         num = Decimal(str(value))
     except (InvalidOperation, ValueError, TypeError):
@@ -29,7 +33,7 @@ def _fmt_amount(value):
     return _accounting(value, 3)
 
 
-def _attr(obj, *path, default=''):
+def _attr(obj, *path, default=EMPTY):
     """Safely walk a chain of attributes/relations, returning ``default`` as soon
     as any link in the chain is None or missing (e.g. a nullable FK)."""
     for name in path:
@@ -44,14 +48,14 @@ def _fmt_employee(employee):
     document action (created/approved/rejected/submitted by...) to a specific
     person, already used across the codebase (``audit/utils.py``,
     ``requisition_by`` below, purchase order's purchaser/delivery contact,
-    signatory overrides, etc). Blank when there is no employee to credit, not a
+    signatory overrides, etc). Dashed when there is no employee to credit, not a
     bare ``' ()'``.
     """
+    if employee is None:
+        return EMPTY
     name = _attr(employee, 'employee_full_name')
-    if not name:
-        return ''
     emp_id = _attr(employee, 'employee_id')
-    return f'{name} ({emp_id})' if emp_id else name
+    return f'{name} ({emp_id})' if emp_id and emp_id != EMPTY else name
 
 
 class ExportRequisitionUtils:
@@ -87,21 +91,21 @@ class ExportRequisitionUtils:
             for idx,item in enumerate(requisition_line_items,start=1):
                 current_budget = BudgetUtils.get_line_item_current_budget_values(item)
                 available_on_current_date = current_budget['available_quantity_of_budget_on_current_date']
-                budget_unit = _attr(item, 'boq_budgeting_line', 'unit', 'symbol')
-                planned_qty = _fmt_qty(item.boq_budgeting_line.planned_quantity) if item.boq_budgeting_line else ''
-                req_unit = _attr(item, 'unit', 'symbol')
+                budget_unit = _attr(item, 'boq_budgeting_line', 'unit', 'symbol', default='')
+                planned_qty = _fmt_qty(item.boq_budgeting_line.planned_quantity) if item.boq_budgeting_line else None
+                req_unit = _attr(item, 'unit', 'symbol', default='')
                 main_data.append({
                     f'{idx}':{
                         'S/L':idx,
                         'Project Work Name': _attr(item, 'project_work', 'project_work_name'),
                         'BOQ Item': _attr(item, 'boq_budgeting_line', 'boq_budgeting_header', 'boq_header_line', 'item_name'),
                         'Requisition Item': _attr(item, 'requisition_item', 'name'),
-                        'Remarks':item.requisition_remarks or '',
-                        'Planned Budget Quantity': f"{planned_qty} {budget_unit}".strip(),
+                        'Remarks':item.requisition_remarks or EMPTY,
+                        'Planned Budget Quantity': f"{planned_qty} {budget_unit}".strip() if planned_qty is not None else EMPTY,
                         'Requisition Quantity': f"{_fmt_qty(item.requisition_quantity)} {req_unit}".strip(),
                         'Total Committed Requisition Quantity\n(On Requisition Date)': _fmt_qty(item.total_committed_quantity_on_requisition_date),
                         'Remaining Quantity from Budget\n(On Requisition Date)': _fmt_qty(item.remaining_quantity_on_requisition_date),
-                        'Available Quantity from Budget\n(On Current Date)': _fmt_qty(available_on_current_date) if available_on_current_date is not None else '',
+                        'Available Quantity from Budget\n(On Current Date)': _fmt_qty(available_on_current_date) if available_on_current_date is not None else EMPTY,
                         'Unit Price': _fmt_amount(item.unit_price),
                         'Total Amount': _fmt_amount(item.line_total)
                     }
@@ -119,7 +123,7 @@ class ExportRequisitionUtils:
             requested_by = requisition.requested_by
             requisition_by = (
                 f"{requested_by.employee_full_name} ({requested_by.employee_id})"
-                if requested_by else ''
+                if requested_by else EMPTY
             )
             first_table_details = {
                 'table_header':self.first_table_header_name,
@@ -128,10 +132,10 @@ class ExportRequisitionUtils:
                     'requisition_from': _attr(requisition, 'from_store', 'name'),
                     'requisition_to': _attr(requisition, 'to_store', 'name'),
                     'requisition_by': requisition_by,
-                    'requisition_no': requisition.requisition_no or '',
-                    'requisition_date': requisition.created_at.strftime("%d-%m-%y") if requisition.created_at else '',
-                    'remarks': requisition.remarks or '',
-                    'status': (requisition.requisition_status or '').upper()
+                    'requisition_no': requisition.requisition_no or EMPTY,
+                    'requisition_date': requisition.created_at.strftime("%d-%m-%y") if requisition.created_at else EMPTY,
+                    'remarks': requisition.remarks or EMPTY,
+                    'status': (requisition.requisition_status or EMPTY).upper()
                 }
             }
 

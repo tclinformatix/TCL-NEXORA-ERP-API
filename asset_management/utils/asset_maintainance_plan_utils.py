@@ -29,6 +29,7 @@ class AssetMaintenancePlanUtils:
         self.request = request
         self.audit_logger = AuditLogMixin()
         self.user_companies = self.user_access_service_utils.get_user_company()[1]
+        self.user_locations = self.user_access_service_utils.get_user_location()[1]
 
     @property
     def user_access_service_utils(self):
@@ -50,7 +51,8 @@ class AssetMaintenancePlanUtils:
 
     def _get_assets(self, company_id):
         try:
-            assets = Asset.objects.filter(company__id=company_id).order_by('-created_at')
+            assets = Asset.objects.filter(company__id=company_id,
+                                          current_location__in=self.user_locations).order_by('-created_at')
             return AssetListSerializer(assets, many=True).data
         except Exception:
             raise

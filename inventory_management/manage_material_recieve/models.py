@@ -349,6 +349,36 @@ class GoodsReceiptNote(models.Model):
         self.total_load_unload_cost = total_load_unload
         self.total_load_unload_cost_base = total_load_unload_base
 
+    def get_po_requisition_detail(self):
+        """
+        Requisition this GRN's purchase order was itself raised from/for, resolved
+        through whichever creation path the PO took. Mirrors
+        PODetailSerializer.get_requisition_detail. None for REQUISITION_GENERAL
+        receipts (those already carry a direct `requisition` FK) or POs with no
+        requisition lineage (direct/manual POs).
+        """
+        po = self.purchase_order
+        if po is None:
+            return None
+
+        if po.po_creation_mode == 'from_raised_po':
+            if not po.requisition_id or not po.requisition.requisition_no:
+                return None
+            req = po.requisition.requisition_no
+        elif po.po_creation_mode == 'from_requisition':
+            first = po.line_items.filter(tagged_requisition_line__isnull=False).first()
+            if not first:
+                return None
+            req = first.tagged_requisition_line.requisition
+        else:
+            return None
+
+        return {
+            'requisition_id': str(req.id),
+            'requisition_no': req.requisition_no,
+            'requisition_date': req.created_at,
+        }
+
     def __str__(self):
         po_no = self.purchase_order.po_no if self.purchase_order_id else 'N/A'
         return f"GRN: {self.grn_no} | PO: {po_no} | Status: {self.get_status_display()}"

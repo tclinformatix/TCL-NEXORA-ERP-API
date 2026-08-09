@@ -39,8 +39,10 @@ class WarehouseUtils:
             information['warehouse_types'] = dict(Warehouse.WAREHOUSE_TYPES)
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             if company_id:
-                information['projects'] = list(Project.objects.filter(project_type__company__id=company_id).values('project_code','project_name'))
-                information['cost_centers'] = list(CostCenter.objects.filter(company__id=company_id).values('id','cost_center_name'))
+                information['projects'] = list(Project.objects.filter(project_type__company__id=company_id,
+                                                                      project_location__in=self.user_locations).values('project_code','project_name'))
+                information['cost_centers'] = list(CostCenter.objects.filter(company__id=company_id,
+                                                                             cost_center_project__project_location__in=self.user_locations).values('id','cost_center_name'))
             return information
         except Exception:
             raise

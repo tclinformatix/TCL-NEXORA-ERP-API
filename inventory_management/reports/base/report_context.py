@@ -19,6 +19,7 @@ from system_manager.utils.system_manager_utils import SystemManager
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from inventory_management.models import Item, ItemCategory
 from inventory_management.warehouse_management.models import Warehouse
+from project_management.models import Project
 
 from report_engine.formatting import (  # noqa: F401 - re-exported for existing imports
     ZERO, QTY_DECIMALS, MONEY_DECIMALS, slug_part, build_report_filename,
@@ -65,14 +66,37 @@ class InventoryReportContext:
         """
         return scope_to_company(Warehouse.objects.all(), company_id)
 
-    def resolve_warehouse(self, params, company):
+    def resolve_warehouse(self, params, company, project=None):
+        """
+        ``project`` (when given) restricts the warehouse to that project's own
+        warehouses, so a warehouse picked for another project — or the
+        selected company's project-less/cost-centre warehouses — 404s here
+        rather than silently reporting on the wrong site.
+        """
         warehouse_id = params.get('warehouse') or params.get('warehouse_id')
         if not warehouse_id:
             return None
-        warehouse = self.company_warehouses(company.id).filter(pk=warehouse_id).first()
+        queryset = self.company_warehouses(company.id)
+        if project is not None:
+            queryset = queryset.filter(project=project)
+        warehouse = queryset.filter(pk=warehouse_id).first()
         if not warehouse:
-            raise ValidationError('Warehouse not found for the selected company.')
+            message = ('Warehouse not found for the selected project.' if project is not None else
+                       'Warehouse not found for the selected company.')
+            raise ValidationError(message)
         return warehouse
+
+    # ── project (Warehouse.project — nullable; not every warehouse has one) ──
+    @staticmethod
+    def resolve_project(params, company):
+        project_code = params.get('project') or params.get('project_id') or params.get('project_code')
+        if not project_code:
+            return None
+        project = Project.objects.filter(
+            pk=project_code, project_type__company=company).first()
+        if not project:
+            raise ValidationError('Project not found for the selected company.')
+        return project
 
     @staticmethod
     def resolve_item(params, company):

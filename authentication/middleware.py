@@ -133,17 +133,14 @@ class HRMAuthenticationMiddleware(MiddlewareMixin):
         # Step 2: Extract JWT token from Authorization header
         token = self._extract_token(request)
 
-        # If a report_token was present but resolved to nothing, it has expired
+        # If a report_token was present but resolved to nothing, it has expired.
+        # JSON (not HTML) so a PDF-preview proxy/viewer that only inspects
+        # Content-Type before rendering never mistakes this for report bytes.
         if not token and request.GET.get('report_token'):
-            from django.http import HttpResponse
-            return HttpResponse(
-                "<html><body style='font-family:sans-serif;text-align:center;margin-top:80px'>"
-                "<h2>Report Link Expired</h2>"
-                "<p>This report link has expired. Please regenerate the report.</p>"
-                "</body></html>",
-                status=410,
-                content_type='text/html'
-            )
+            return JsonResponse({
+                'error': 'This report link has expired. Please regenerate the report.',
+                'code': 'REPORT_LINK_EXPIRED'
+            }, status=410)
 
         if not token:
             # No token provided - set anonymous user and log

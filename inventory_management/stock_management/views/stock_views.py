@@ -51,7 +51,8 @@ class WarehouseStockBalanceViewSet(viewsets.ViewSet):
             information['stock_statuses'] = dict(StockStatus.choices)     
             information['companies'] = CompanyModelSnapshotListSerializer(user_companies, many=True).data
             if company_id:
-                information['warehouses'] = list(Warehouse.objects.filter(project__project_type__company__id=company_id).values('id','code','name'))
+                information['warehouses'] = list(Warehouse.objects.filter(project__project_type__company__id=company_id,
+                                                                          project__project_location__in=self.user_locations).values('id','code','name'))
                 information['items'] = list(Item.objects.filter(company__id=company_id).values('id','sku','name'))
 
             return Response(information, status=STATUS.HTTP_200_OK)
@@ -65,13 +66,15 @@ class WarehouseStockBalanceViewSet(viewsets.ViewSet):
         Query params: item, warehouse, company, stock_status, has_stock (true/false)
         """
         try:
+            self.user_location,self.user_locations = self.user_access_service_utils.get_user_location()
             company_id = request.query_params.get('company_id')
             if not company_id:
                 return Response({'error': 'Company ID is required'}, status=STATUS.HTTP_400_BAD_REQUEST)
             
             qs = WarehouseStockBalance.objects.select_related(
                 'item__sub_category__category', 'warehouse', 'company',
-            ).filter(company__id=company_id)
+            ).filter(company__id=company_id,
+                     warehouse__project__project_location__in=self.user_locations)
             search = request.query_params.get('search')
             if request.query_params.get('item'):
                 qs = qs.filter(item_id=request.query_params['item'])
@@ -155,9 +158,12 @@ class InventoryStockLedgerViewSet(viewsets.ViewSet):
             information['movement_types'] = dict(StockMovementType.choices) 
             information['companies'] = CompanyModelSnapshotListSerializer(user_companies, many=True).data
             if company_id:
-                information['warehouses'] = list(Warehouse.objects.filter(project__project_type__company__id=company_id).values('id','code','name'))
+                user_locations = self.user_access_service_utils.get_user_location()[1]
+                information['warehouses'] = list(Warehouse.objects.filter(project__project_type__company__id=company_id,
+                                                                          project__project_location__in=user_locations).values('id','code','name'))
                 information['items'] = list(Item.objects.filter(company__id=company_id).values('id','sku','name'))
-                information['grns'] = list(GoodsReceiptNote.objects.filter(purchase_order__requisition__requisition_no__project__project_type__company__id=company_id).values('id','grn_no'))
+                information['grns'] = list(GoodsReceiptNote.objects.filter(purchase_order__requisition__requisition_no__project__project_type__company__id=company_id,
+                                                                           purchase_order__requisition__requisition_no__project__project_location__in=user_locations).values('id','grn_no'))
 
             return Response(information, status=STATUS.HTTP_200_OK)
         except Exception as e:

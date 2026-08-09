@@ -62,6 +62,20 @@ class WorkBreakdownViewSet(viewsets.ViewSet):
             )
 
     @require_hrm_permission(FEATURE_NAME, 'view')
+    @action(detail=False, methods=['GET'], url_path='get-work-breakdown-statistics', permission_classes=[IsAuthenticated])
+    def get_work_breakdown_statistics(self, request):
+        try:
+            data = self.work_breakdown_utils.get_work_breakdown_statistics()
+            return Response(data, status=STATUS.HTTP_200_OK)
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Unexpected error while fetching work breakdown statistics. {message}", exc_info=True)
+            return Response(
+                {'error': f"Unexpected error occurred while fetching work breakdown statistics. {message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+    @require_hrm_permission(FEATURE_NAME, 'view')
     @action(detail=True, methods=['GET'], url_path='get-work-breakdown', permission_classes=[IsAuthenticated])
     def get_work_breakdown_detail(self, request, pk=None):
         try:

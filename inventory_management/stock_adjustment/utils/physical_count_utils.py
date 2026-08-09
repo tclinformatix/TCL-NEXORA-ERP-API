@@ -48,6 +48,7 @@ class PhysicalCountUtils:
         self.request = request
         self.audit_logger = AuditLogMixin()
         self.user_company,self.user_companies = self.user_access_service_utils.get_user_company()
+        self.user_location, self.user_locations = self.user_access_service_utils.get_user_location()
 
     @property
     def user_access_service_utils(self):
@@ -78,10 +79,12 @@ class PhysicalCountUtils:
             information['physical_count_status'] = dict(PhysicalCount.STATUS)
             if company_id:
                 information['warehouses'] = list(Warehouse.objects.filter(
-                    project__project_type__company__id=company_id).values('id', 'code', 'name'))
+                    project__project_type__company__id=company_id,
+                    project__project_location__in=self.user_locations).values('id', 'code', 'name'))
                 information['items'] = list(Item.objects.filter(sub_category__category__company__id=company_id)
                                  .values('id','sku','name'))
-                information['cost_center'] = list(CostCenter.objects.filter(company__id=company_id).values('id','cost_center_name'))
+                information['cost_center'] = list(CostCenter.objects.filter(company__id=company_id,
+                                                                            cost_center_project__project_location__in=self.user_locations).values('id','cost_center_name'))
 
             return information
         except Exception:
@@ -93,7 +96,8 @@ class PhysicalCountUtils:
             raise ValidationError('Company ID is required')
         qs = PhysicalCount.objects.select_related(
             'company', 'warehouse', 'counted_by',
-        ).filter(company__id=company_id).order_by('-created_at')
+        ).filter(company__id=company_id,
+                 warehouse__project__project_location__in=self.user_locations).order_by('-created_at')
         if params.get('status'):
             qs = qs.filter(status=params['status'])
         if params.get('warehouse'):
