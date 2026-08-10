@@ -13,6 +13,7 @@ from audit.utils import get_model_class_history
 
 from accounting.tax_management.models import TaxCode
 from accounting.tax_management.serializers import TaxCodeSerializer
+from permission_manager.decorators import require_hrm_permission
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +27,7 @@ class TaxCodeViewSet(AuditLogMixin, viewsets.ViewSet):
         # access; falls back to the user's own company.
         return UserAccessServiceUtils(self.request).get_scoped_company()
 
+    @require_hrm_permission('accounting-configuration', 'audit-view-model')
     @action(detail=False, methods=['GET'], url_path='model-history', permission_classes=[IsAuthenticated])
     def model_history(self, request):
         """Change log for the TaxCode model (all records)."""
@@ -35,6 +37,7 @@ class TaxCodeViewSet(AuditLogMixin, viewsets.ViewSet):
             logger.error('tax code model history failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @require_hrm_permission('accounting-configuration', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch', permission_classes=[IsAuthenticated])
     def fetch(self, request):
         try:
@@ -48,6 +51,7 @@ class TaxCodeViewSet(AuditLogMixin, viewsets.ViewSet):
             logger.error('tax code fetch failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @require_hrm_permission('accounting-configuration', 'create')
     @action(detail=False, methods=['POST'], url_path='create', permission_classes=[IsAuthenticated])
     def create_code(self, request):
         try:
@@ -63,6 +67,7 @@ class TaxCodeViewSet(AuditLogMixin, viewsets.ViewSet):
             logger.error('tax code create failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @require_hrm_permission('accounting-configuration', 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update', permission_classes=[IsAuthenticated])
     def update_code(self, request, pk=None):
         try:
@@ -84,6 +89,7 @@ class TaxCodeViewSet(AuditLogMixin, viewsets.ViewSet):
             logger.error('tax code update failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @require_hrm_permission('accounting-configuration', 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete', permission_classes=[IsAuthenticated])
     def delete_code(self, request, pk=None):
         try:

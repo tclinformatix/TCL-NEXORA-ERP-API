@@ -8,6 +8,7 @@ from django.db.models import ProtectedError
 from django.db import DatabaseError
 
 from authentication.permissions import IsAuthenticated
+from permission_manager.decorators import require_hrm_permission
 from system_manager.error_flattener import flatten_error
 from procurement.purchase_order.models import RequisitionRaisedForPO
 from procurement.purchase_order.utils.requisition_raised_for_po_utils import (
@@ -72,6 +73,7 @@ class RequisitionRaisedForPOViewSet(viewsets.ViewSet):
         return self._paginator
 
 
+    @require_hrm_permission('raised-requisitions-for-purchase', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch', permission_classes=[IsAuthenticated])
     def fetch_raised_for_po(self, request):
         """
@@ -118,6 +120,7 @@ class RequisitionRaisedForPOViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
+    @require_hrm_permission('raised-requisitions-for-purchase', 'view')
     @action(detail=True, methods=['GET'], url_path='detail', permission_classes=[IsAuthenticated])
     def get_detail(self, request, pk=None):
         """Get full detail of a specific RequisitionRaisedForPO record."""
@@ -137,6 +140,7 @@ class RequisitionRaisedForPOViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
+    @require_hrm_permission('raised-requisitions-for-purchase', 'create')
     @action(detail=False, methods=['POST'], url_path='raise-for-po', permission_classes=[IsAuthenticated])
     def raise_for_po(self, request):
         """
@@ -175,6 +179,7 @@ class RequisitionRaisedForPOViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
+    @require_hrm_permission('raised-requisitions-for-purchase', 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update', permission_classes=[IsAuthenticated])
     def update_raised_for_po(self, request, pk=None):
         """
@@ -212,6 +217,7 @@ class RequisitionRaisedForPOViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
+    @require_hrm_permission('raised-requisitions-for-purchase', 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete', permission_classes=[IsAuthenticated])
     def delete_raised_for_po(self, request, pk=None):
         """
@@ -247,6 +253,7 @@ class RequisitionRaisedForPOViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
+    @require_hrm_permission('raised-requisitions-for-purchase', 'audit-view')
     @action(detail=True, methods=['GET'], url_path='status-history', permission_classes=[IsAuthenticated])
     def get_status_history(self, request, pk=None):
         """
@@ -279,6 +286,7 @@ class RequisitionRaisedForPOViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR,
             )
         
+    @require_hrm_permission('raised-requisitions-for-purchase', 'audit-view-model')
     @action(detail=False,methods=['GET'],url_path='get-requisition-raised-for-po-model-history', permission_classes=[IsAuthenticated])
     def get_requisition_raised_for_po_model_history(self,request):
         try:

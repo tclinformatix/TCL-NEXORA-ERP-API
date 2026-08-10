@@ -23,6 +23,7 @@ from system_manager.utils.user_access_service_utils import UserAccessServiceUtil
 from snapshot.serializers import CompanyModelSnapshotListSerializer
 from audit.mixins import AuditLogMixin
 from audit.utils import get_model_class_history
+from permission_manager.decorators import require_hrm_permission
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +50,7 @@ class EFTInstructionViewSet(viewsets.ViewSet):
     def user_access_service_utils(self):
         return UserAccessServiceUtils(self.request)
     
+    @require_hrm_permission('electronic-banking', 'view')
     @action(detail=False, methods=['GET'], url_path='utils')
     def utils(self, request):
         
@@ -70,6 +72,7 @@ class EFTInstructionViewSet(viewsets.ViewSet):
 
         return Response(informations,status=STATUS.HTTP_200_OK)
 
+    @require_hrm_permission('electronic-banking', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch')
     def fetch(self, request):
         company_id = request.query_params.get('company_id')
@@ -86,6 +89,7 @@ class EFTInstructionViewSet(viewsets.ViewSet):
         page = self.paginator.paginate_queryset(qs, request)
         return self.paginator.get_paginated_response(EFTInstructionListSerializer(page, many=True).data)
 
+    @require_hrm_permission('electronic-banking', 'view')
     @action(detail=True, methods=['GET'], url_path='get')
     def get_one(self, request, pk=None):
         try:
@@ -94,6 +98,7 @@ class EFTInstructionViewSet(viewsets.ViewSet):
         except EFTInstruction.DoesNotExist:
             return Response({'error': 'EFT instruction not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
 
+    @require_hrm_permission('electronic-banking', 'generate')
     @action(detail=False, methods=['POST'], url_path='generate')
     def generate(self, request):
         try:
@@ -108,15 +113,18 @@ class EFTInstructionViewSet(viewsets.ViewSet):
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @require_hrm_permission('electronic-banking', 'update')
     @action(detail=True, methods=['POST'], url_path='transmit')
     def transmit(self, request, pk=None):
         return self._do(request, pk, 'transmit', audit_action='UPDATE')
 
+    @require_hrm_permission('electronic-banking', 'update')
     @action(detail=True, methods=['POST'], url_path='acknowledge')
     def acknowledge(self, request, pk=None):
         return self._do(request, pk, 'acknowledge', audit_action='UPDATE',
                         ref=request.data.get('settlement_ref', ''))
 
+    @require_hrm_permission('electronic-banking', 'update')
     @action(detail=True, methods=['POST'], url_path='settle')
     def settle(self, request, pk=None):
         try:
@@ -138,6 +146,7 @@ class EFTInstructionViewSet(viewsets.ViewSet):
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @require_hrm_permission('electronic-banking', 'reject')
     @action(detail=True, methods=['POST'], url_path='reject')
     def reject(self, request, pk=None):
         return self._do(request, pk, 'reject', audit_action='REJECT',
@@ -163,6 +172,7 @@ class EFTInstructionViewSet(viewsets.ViewSet):
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
     # ── history ──────────────────────────────────────────────────────────────
+    @require_hrm_permission('electronic-banking', 'audit-view')
     @action(detail=True, methods=['GET'], url_path='get-eft-history')
     def get_history(self, request, pk=None):
         """Return CRUDLog audit history for an EFT Instruction."""
@@ -177,6 +187,7 @@ class EFTInstructionViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    @require_hrm_permission('electronic-banking', 'audit-view-model')
     @action(detail=False, methods=['GET'], url_path='get-eft-model-history')
     def get_model_history(self, request):
         try:

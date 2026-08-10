@@ -8,6 +8,7 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 
 from authentication.permissions import IsAuthenticated
 from accounting.asset_management.utils.asset_utils import DepreciationBookUtils
+from permission_manager.decorators import require_hrm_permission
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +38,7 @@ class DepreciationBookViewSet(viewsets.ViewSet):
 
     # ── Books for an asset ────────────────────────────────────────────────────
 
+    @require_hrm_permission('accounting-configuration', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-books', permission_classes=[IsAuthenticated])
     def fetch_books(self, request):
         asset_id = request.query_params.get('asset_id')
@@ -53,6 +55,7 @@ class DepreciationBookViewSet(viewsets.ViewSet):
 
     # ── Book detail ───────────────────────────────────────────────────────────
 
+    @require_hrm_permission('accounting-configuration', 'view')
     @action(detail=True, methods=['GET'], url_path='get-book', permission_classes=[IsAuthenticated])
     def get_book(self, request, pk=None):
         try:
@@ -66,6 +69,7 @@ class DepreciationBookViewSet(viewsets.ViewSet):
 
     # ── Create book ───────────────────────────────────────────────────────────
 
+    @require_hrm_permission('accounting-configuration', 'create')
     @action(detail=False, methods=['POST'], url_path='create-book', permission_classes=[IsAuthenticated])
     def create_book(self, request):
         asset_id = request.data.get('asset_id')
@@ -83,6 +87,7 @@ class DepreciationBookViewSet(viewsets.ViewSet):
 
     # ── Generate schedule ─────────────────────────────────────────────────────
 
+    @require_hrm_permission('accounting-configuration', 'generate')
     @action(detail=True, methods=['POST'], url_path='generate-schedule', permission_classes=[IsAuthenticated])
     def generate_schedule(self, request, pk=None):
         try:
@@ -96,6 +101,7 @@ class DepreciationBookViewSet(viewsets.ViewSet):
 
     # ── Get schedule ──────────────────────────────────────────────────────────
 
+    @require_hrm_permission('accounting-configuration', 'view')
     @action(detail=True, methods=['GET'], url_path='get-schedule', permission_classes=[IsAuthenticated])
     def get_schedule(self, request, pk=None):
         try:
@@ -109,6 +115,7 @@ class DepreciationBookViewSet(viewsets.ViewSet):
 
     # ── Post depreciation period ──────────────────────────────────────────────
 
+    @require_hrm_permission('accounting-configuration', 'post')
     @action(detail=True, methods=['POST'], url_path='post-period', permission_classes=[IsAuthenticated])
     def post_period(self, request, pk=None):
         """
@@ -132,6 +139,7 @@ class DepreciationBookViewSet(viewsets.ViewSet):
 
     # ── Update UOP units for a schedule line ──────────────────────────────────
 
+    @require_hrm_permission('accounting-configuration', 'update')
     @action(detail=True, methods=['POST'], url_path='update-uop-units', permission_classes=[IsAuthenticated])
     def update_uop_units(self, request, pk=None):
         """

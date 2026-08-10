@@ -5,6 +5,7 @@ from rest_framework.response import Response
 from rest_framework.exceptions import ValidationError
 
 from authentication.permissions import IsAuthenticated
+from permission_manager.decorators import require_hrm_permission
 from system_manager.error_flattener import flatten_error
 from procurement.reports.comparative_statement.utils import ExportComparativeStatementUtils
 import logging
@@ -18,6 +19,7 @@ class ComparativeStatementExportViewSet(viewsets.ViewSet):
     def export_comparative_statement_utils(self):
         return ExportComparativeStatementUtils(self.request)
 
+    @require_hrm_permission('comparative-statement', 'export')
     @action(detail=False, methods=['GET'], url_path='pdf', permission_classes=[IsAuthenticated])
     def export_comparative_statement_pdf(self, request):
         try:

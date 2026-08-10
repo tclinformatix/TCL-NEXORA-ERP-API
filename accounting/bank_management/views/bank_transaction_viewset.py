@@ -19,6 +19,7 @@ from accounting.bank_management.serializers.bank_serializers import (
 from accounting.bank_management.utils.bank_transaction_service import BankTransactionService
 from accounting.bank_management.utils.request_context import get_acting_employee
 from accounting.bank_management.utils.history_service import BankHistoryService
+from permission_manager.decorators import require_hrm_permission
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +47,7 @@ class BankTransactionViewSet(viewsets.ViewSet):
         return BankTransactionService()
 
     # ── reads ─────────────────────────────────────────────────────────────────
+    @require_hrm_permission('bank-statements', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch')
     def fetch(self, request):
         qs = BankTransaction.objects.select_related('bank_account', 'currency').order_by('-txn_date', '-created_at')
@@ -65,6 +67,7 @@ class BankTransactionViewSet(viewsets.ViewSet):
         page = self.paginator.paginate_queryset(qs, request)
         return self.paginator.get_paginated_response(BankTransactionListSerializer(page, many=True).data)
 
+    @require_hrm_permission('bank-statements', 'view')
     @action(detail=True, methods=['GET'], url_path='get')
     def get_one(self, request, pk=None):
         try:
@@ -74,6 +77,7 @@ class BankTransactionViewSet(viewsets.ViewSet):
             return Response({'error': 'Transaction not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
 
     # ── lifecycle ─────────────────────────────────────────────────────────────
+    @require_hrm_permission('bank-statements', 'create')
     @action(detail=False, methods=['POST'], url_path='create-draft')
     def create_draft(self, request):
         try:
@@ -88,18 +92,22 @@ class BankTransactionViewSet(viewsets.ViewSet):
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @require_hrm_permission('bank-statements', 'submit')
     @action(detail=True, methods=['POST'], url_path='submit')
     def submit(self, request, pk=None):
         return self._transition(request, pk, 'submit')
 
+    @require_hrm_permission('bank-statements', 'post')
     @action(detail=True, methods=['POST'], url_path='post')
     def post_txn(self, request, pk=None):
         return self._transition(request, pk, 'post')
 
+    @require_hrm_permission('bank-statements', 'cancel')
     @action(detail=True, methods=['POST'], url_path='cancel')
     def cancel(self, request, pk=None):
         return self._transition(request, pk, 'cancel', reason=request.data.get('reason', ''))
 
+    @require_hrm_permission('bank-statements', 'reverse')
     @action(detail=True, methods=['POST'], url_path='reverse')
     def reverse(self, request, pk=None):
         try:
@@ -128,6 +136,7 @@ class BankTransactionViewSet(viewsets.ViewSet):
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @require_hrm_permission('bank-statements', 'create')
     @action(detail=False, methods=['POST'], url_path='create-transfer')
     def create_transfer(self, request):
         try:
@@ -166,6 +175,7 @@ class BankTransactionViewSet(viewsets.ViewSet):
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
     # ── history ──────────────────────────────────────────────────────────────
+    @require_hrm_permission('bank-statements', 'audit-view')
     @action(detail=True, methods=['GET'], url_path='get-bank-transaction-history')
     def get_history(self, request, pk=None):
         """Return CRUDLog audit history for a Bank Transaction."""
@@ -180,6 +190,7 @@ class BankTransactionViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    @require_hrm_permission('bank-statements', 'audit-view-model')
     @action(detail=False, methods=['GET'], url_path='get-bank-transaction-model-history')
     def get_model_history(self, request):
         try:

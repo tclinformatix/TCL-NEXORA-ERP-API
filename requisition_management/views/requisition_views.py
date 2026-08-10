@@ -8,7 +8,7 @@ from django.db.models import ProtectedError
 from django.db import DatabaseError
 
 from authentication.permissions import IsAuthenticated
-from permission_manager.decorators import require_hrm_permission
+from permission_manager.decorators import require_hrm_permission, require_any_permission
 from system_manager.error_flattener import flatten_error
 from requisition_management.models import Requisition
 from requisition_management.utils.requisition_utils import RequisitionUtils
@@ -59,7 +59,7 @@ class RequisitionViewSet(viewsets.ViewSet):
             self._paginator = self.pagination_class()
         return self._paginator
 
-    @require_hrm_permission('requisition-list', 'view')
+    @require_any_permission([('requisition-list', 'view'), ('approved-requisitions', 'view')])
     @action(detail=False, methods=['GET'], url_path='fetch-requisitions', permission_classes=[IsAuthenticated])
     def fetch_requisitions(self, request):
         """

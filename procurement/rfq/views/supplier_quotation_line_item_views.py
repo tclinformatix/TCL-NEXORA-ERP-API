@@ -5,6 +5,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from authentication.permissions import IsAuthenticated
+from permission_manager.decorators import require_hrm_permission
 from procurement.quotation.models import SupplierQuotationLineItems
 from procurement.rfq.utils.supplier_quotation_line_item_utils import SupplierQuotationLineItemUtils
 from audit.utils import get_model_class_history
@@ -31,6 +32,7 @@ class SupplierQuotationLineItemViewSet(viewsets.ViewSet):
 
     # ── List ──────────────────────────────────────────────────────────────────
 
+    @require_hrm_permission('supplier-quotation', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch',
             permission_classes=[IsAuthenticated])
     def fetch_line_items(self, request):
@@ -50,6 +52,7 @@ class SupplierQuotationLineItemViewSet(viewsets.ViewSet):
 
     # ── Create ────────────────────────────────────────────────────────────────
 
+    @require_hrm_permission('supplier-quotation', 'create')
     @action(detail=False, methods=['POST'], url_path='create',
             permission_classes=[IsAuthenticated])
     def create_line_item(self, request):
@@ -75,6 +78,7 @@ class SupplierQuotationLineItemViewSet(viewsets.ViewSet):
 
     # ── Update ────────────────────────────────────────────────────────────────
 
+    @require_hrm_permission('supplier-quotation', 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update',
             permission_classes=[IsAuthenticated])
     def update_line_item(self, request, pk=None):
@@ -93,6 +97,7 @@ class SupplierQuotationLineItemViewSet(viewsets.ViewSet):
 
     # ── Delete ────────────────────────────────────────────────────────────────
 
+    @require_hrm_permission('supplier-quotation', 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete',
             permission_classes=[IsAuthenticated])
     def delete_line_item(self, request, pk=None):
@@ -101,6 +106,7 @@ class SupplierQuotationLineItemViewSet(viewsets.ViewSet):
 
     # ── History ───────────────────────────────────────────────────────────────
 
+    @require_hrm_permission('supplier-quotation', 'audit-view')
     @action(detail=True, methods=['GET'], url_path='get-supplier-quotation-line-item-history',permission_classes=[IsAuthenticated])
     def get_line_item_history(self, request, pk=None):
         """Return CRUDLog audit history for a Supplier Quotation Line Item."""
@@ -115,6 +121,7 @@ class SupplierQuotationLineItemViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
+    @require_hrm_permission('supplier-quotation', 'audit-view-model')
     @action(detail=False,methods=['GET'],url_path='get-supplier-quotation-line-item-model-history', permission_classes=[IsAuthenticated])
     def get_supplier_quotation_line_item_model_history(self,request):
         try:

@@ -14,6 +14,7 @@ from accounting.loan_management.serializers.loan_serializers import (
     LoanListSerializer, LoanDetailSerializer,
 )
 from accounting.loan_management.utils.loan_service import LoanService
+from permission_manager.decorators import require_hrm_permission
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +33,7 @@ class LoanViewSet(viewsets.ViewSet):
     def _service(self):
         return LoanService()
 
+    @require_hrm_permission('bank-management', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch')
     def fetch(self, request):
         qs = LoanAccount.objects.order_by('-created_at')
@@ -42,6 +44,7 @@ class LoanViewSet(viewsets.ViewSet):
         page = self.paginator.paginate_queryset(qs, request)
         return self.paginator.get_paginated_response(LoanListSerializer(page, many=True).data)
 
+    @require_hrm_permission('bank-management', 'view')
     @action(detail=True, methods=['GET'], url_path='get')
     def get_one(self, request, pk=None):
         try:
@@ -50,6 +53,7 @@ class LoanViewSet(viewsets.ViewSet):
         except LoanAccount.DoesNotExist:
             return Response({'error': 'Loan not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
 
+    @require_hrm_permission('bank-management', 'create')
     @action(detail=False, methods=['POST'], url_path='create')
     def create_loan(self, request):
         try:
@@ -58,23 +62,28 @@ class LoanViewSet(viewsets.ViewSet):
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @require_hrm_permission('bank-management', 'approve')
     @action(detail=True, methods=['POST'], url_path='approve')
     def approve(self, request, pk=None):
         return self._do(request, pk, 'approve')
 
+    @require_hrm_permission('bank-management', 'create')
     @action(detail=True, methods=['POST'], url_path='disburse')
     def disburse(self, request, pk=None):
         return self._do(request, pk, 'disburse')
 
+    @require_hrm_permission('bank-management', 'create')
     @action(detail=True, methods=['POST'], url_path='accrue')
     def accrue(self, request, pk=None):
         return self._do(request, pk, 'accrue', as_of=request.data.get('as_of'))
 
+    @require_hrm_permission('bank-management', 'create')
     @action(detail=True, methods=['POST'], url_path='repay')
     def repay(self, request, pk=None):
         return self._do(request, pk, 'repay', amount=request.data.get('amount'),
                         pay_date=request.data.get('pay_date'))
 
+    @require_hrm_permission('bank-management', 'create')
     @action(detail=True, methods=['POST'], url_path='set-rate')
     def set_rate(self, request, pk=None):
         return self._do(request, pk, 'set_floating_rate', new_rate=request.data.get('rate'))

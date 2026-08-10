@@ -12,6 +12,7 @@ from accounting.bank_management.utils.request_context import get_acting_employee
 from accounting.fx_management.models import RevaluationRun
 from accounting.fx_management.serializers.fx_serializers import RevaluationRunSerializer
 from accounting.fx_management.utils.fx_revaluation_service import FXRevaluationService
+from permission_manager.decorators import require_hrm_permission
 
 logger = logging.getLogger(__name__)
 
@@ -23,6 +24,7 @@ class FXRevaluationViewSet(viewsets.ViewSet):
     def _service(self):
         return FXRevaluationService()
 
+    @require_hrm_permission('accounting-configuration', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch')
     def fetch(self, request):
         qs = RevaluationRun.objects.order_by('-created_at')
@@ -30,6 +32,7 @@ class FXRevaluationViewSet(viewsets.ViewSet):
             qs = qs.filter(company_id=request.query_params['company'])
         return Response({'results': RevaluationRunSerializer(qs, many=True).data})
 
+    @require_hrm_permission('accounting-configuration', 'view')
     @action(detail=True, methods=['GET'], url_path='get')
     def get_one(self, request, pk=None):
         try:
@@ -38,6 +41,7 @@ class FXRevaluationViewSet(viewsets.ViewSet):
         except RevaluationRun.DoesNotExist:
             return Response({'error': 'Run not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
 
+    @require_hrm_permission('accounting-configuration', 'create')
     @action(detail=False, methods=['POST'], url_path='create-run')
     def create_run(self, request):
         try:
@@ -49,6 +53,7 @@ class FXRevaluationViewSet(viewsets.ViewSet):
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @require_hrm_permission('accounting-configuration', 'create')
     @action(detail=True, methods=['POST'], url_path='add-line')
     def add_line(self, request, pk=None):
         try:
@@ -60,6 +65,7 @@ class FXRevaluationViewSet(viewsets.ViewSet):
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @require_hrm_permission('accounting-configuration', 'post')
     @action(detail=True, methods=['POST'], url_path='post-run')
     def post_run(self, request, pk=None):
         try:

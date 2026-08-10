@@ -6,6 +6,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from authentication.permissions import IsAuthenticated
+from permission_manager.decorators import require_hrm_permission
 from audit.utils import get_model_class_history
 from system_manager.error_flattener import flatten_error
 
@@ -32,6 +33,7 @@ class RFQLineItemViewSet(viewsets.ViewSet):
 
     # ── List ──────────────────────────────────────────────────────────────────
 
+    @require_hrm_permission('request-for-quotation', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch',permission_classes=[IsAuthenticated])
     def fetch_line_items(self, request):
         """
@@ -50,6 +52,7 @@ class RFQLineItemViewSet(viewsets.ViewSet):
 
     # ── Create ────────────────────────────────────────────────────────────────
 
+    @require_hrm_permission('request-for-quotation', 'create')
     @action(detail=False, methods=['POST'], url_path='create',permission_classes=[IsAuthenticated])
     def create_line_item(self, request):
         """
@@ -72,6 +75,7 @@ class RFQLineItemViewSet(viewsets.ViewSet):
 
     # ── Update ────────────────────────────────────────────────────────────────
 
+    @require_hrm_permission('request-for-quotation', 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update',permission_classes=[IsAuthenticated])
     def update_line_item(self, request, pk=None):
         """
@@ -85,6 +89,7 @@ class RFQLineItemViewSet(viewsets.ViewSet):
 
     # ── Delete ────────────────────────────────────────────────────────────────
 
+    @require_hrm_permission('request-for-quotation', 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete', permission_classes=[IsAuthenticated])
     def delete_line_item(self, request, pk=None):
         """Remove a line item from a DRAFT RFQ (blocked if SQ lines reference it)."""
@@ -92,6 +97,7 @@ class RFQLineItemViewSet(viewsets.ViewSet):
 
     # ── History ───────────────────────────────────────────────────────────────
 
+    @require_hrm_permission('request-for-quotation', 'audit-view')
     @action(detail=True, methods=["GET"], url_path="get-rfq-line-item-history", permission_classes=[IsAuthenticated])
     def get_rfq_line_itemhistory(self, request, pk=None):
         try:
@@ -111,6 +117,7 @@ class RFQLineItemViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    @require_hrm_permission('request-for-quotation', 'audit-view-model')
     @action(detail=False, methods=['GET'], url_path='get-rfq-line-item-model-history', permission_classes=[IsAuthenticated])
     def get_line_item_model_history(self, request):
         """Return model-level CRUDLog history for the RFQLineItem model."""
