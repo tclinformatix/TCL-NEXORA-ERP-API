@@ -78,27 +78,23 @@ def _resolve_task(data):
     """
     task_content_type_id = data.get('task_content_type_id')
     task_object_id = data.get('task_object_id')
-
     task_type = data.get('task_type')
     if not task_content_type_id or not task_object_id or not task_type:
         raise DjangoValidationError("'task_content_type_id' and 'task_object_id' and task_type are required.")
-
     try:
-        content_type = ContentType.objects.get(pk=task_content_type_id)
+        content_type = ContentType.objects.get(id=task_content_type_id)
     except ContentType.DoesNotExist:
         raise DjangoValidationError(f"No content type found with id={task_content_type_id}.")
-
     task_model = content_type.model_class()
     try:
-        task = task_model.objects.get(pk=task_object_id)
+        print(task_object_id)
+        task = task_model.objects.get(hrm_object_id=task_object_id)
     except task_model.DoesNotExist:
         raise DjangoValidationError(f"No {content_type.model} found with pk={task_object_id}.")
-
     if hasattr(task, 'task_type_id') and task.task_type.key != task_type:
         raise DjangoValidationError(
             f"Task type mismatch: expected '{task_type}', found '{task.task_type.key}' for pk={task_object_id}."
         )
-
     return content_type, task
 
 
