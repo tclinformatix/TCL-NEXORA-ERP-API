@@ -9,6 +9,7 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from authentication.permissions import IsAuthenticated
 from asset_management.models import Asset
 from accounting.asset_management.models import AssetDepreciationBook
+from permission_manager.decorators import require_hrm_permission
 
 logger = logging.getLogger(__name__)
 
@@ -71,6 +72,7 @@ class AssetEventViewSet(viewsets.ViewSet):
 
     # ─── Acquisition ──────────────────────────────────────────────────────────
 
+    @require_hrm_permission('accounting-configuration', 'create')
     @action(detail=False, methods=['POST'], url_path='record-acquisition', permission_classes=[IsAuthenticated])
     def record_acquisition(self, request):
         """
@@ -99,6 +101,7 @@ class AssetEventViewSet(viewsets.ViewSet):
             logger.error("Error recording acquisition", exc_info=True)
             return Response({'error': 'Error recording asset acquisition'}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @require_hrm_permission('accounting-configuration', 'view')
     @action(detail=True, methods=['GET'], url_path='get-acquisition', permission_classes=[IsAuthenticated])
     def get_acquisition(self, request, pk=None):
         try:
@@ -116,6 +119,7 @@ class AssetEventViewSet(viewsets.ViewSet):
 
     # ─── Disposal ─────────────────────────────────────────────────────────────
 
+    @require_hrm_permission('accounting-configuration', 'create')
     @action(detail=False, methods=['POST'], url_path='record-disposal', permission_classes=[IsAuthenticated])
     def record_disposal(self, request):
         """
@@ -141,6 +145,7 @@ class AssetEventViewSet(viewsets.ViewSet):
             logger.error("Error recording disposal", exc_info=True)
             return Response({'error': 'Error recording asset disposal'}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @require_hrm_permission('accounting-configuration', 'view')
     @action(detail=True, methods=['GET'], url_path='get-disposal', permission_classes=[IsAuthenticated])
     def get_disposal(self, request, pk=None):
         try:
@@ -158,6 +163,7 @@ class AssetEventViewSet(viewsets.ViewSet):
 
     # ─── Revaluation ──────────────────────────────────────────────────────────
 
+    @require_hrm_permission('accounting-configuration', 'create')
     @action(detail=False, methods=['POST'], url_path='record-revaluation', permission_classes=[IsAuthenticated])
     def record_revaluation(self, request):
         """
@@ -184,6 +190,7 @@ class AssetEventViewSet(viewsets.ViewSet):
             logger.error("Error recording revaluation", exc_info=True)
             return Response({'error': 'Error recording asset revaluation'}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @require_hrm_permission('accounting-configuration', 'view')
     @action(detail=True, methods=['GET'], url_path='get-revaluations', permission_classes=[IsAuthenticated])
     def get_revaluations(self, request, pk=None):
         try:
@@ -199,6 +206,7 @@ class AssetEventViewSet(viewsets.ViewSet):
 
     # ─── Impairment ───────────────────────────────────────────────────────────
 
+    @require_hrm_permission('accounting-configuration', 'create')
     @action(detail=False, methods=['POST'], url_path='record-impairment', permission_classes=[IsAuthenticated])
     def record_impairment(self, request):
         """
@@ -225,6 +233,7 @@ class AssetEventViewSet(viewsets.ViewSet):
             logger.error("Error recording impairment", exc_info=True)
             return Response({'error': 'Error recording asset impairment'}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @require_hrm_permission('accounting-configuration', 'view')
     @action(detail=True, methods=['GET'], url_path='get-impairments', permission_classes=[IsAuthenticated])
     def get_impairments(self, request, pk=None):
         try:
@@ -240,6 +249,7 @@ class AssetEventViewSet(viewsets.ViewSet):
 
     # ─── Transfer ─────────────────────────────────────────────────────────────
 
+    @require_hrm_permission('accounting-configuration', 'create')
     @action(detail=False, methods=['POST'], url_path='record-transfer', permission_classes=[IsAuthenticated])
     def record_transfer(self, request):
         """
@@ -265,6 +275,7 @@ class AssetEventViewSet(viewsets.ViewSet):
             logger.error("Error recording transfer", exc_info=True)
             return Response({'error': 'Error recording asset transfer'}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @require_hrm_permission('accounting-configuration', 'view')
     @action(detail=True, methods=['GET'], url_path='get-transfers', permission_classes=[IsAuthenticated])
     def get_transfers(self, request, pk=None):
         try:
@@ -280,6 +291,7 @@ class AssetEventViewSet(viewsets.ViewSet):
 
     # ─── Depreciation revision ────────────────────────────────────────────────
 
+    @require_hrm_permission('accounting-configuration', 'create')
     @action(detail=False, methods=['POST'], url_path='record-revision', permission_classes=[IsAuthenticated])
     def record_revision(self, request):
         """
@@ -303,6 +315,7 @@ class AssetEventViewSet(viewsets.ViewSet):
             logger.error("Error recording depreciation revision", exc_info=True)
             return Response({'error': 'Error recording depreciation revision'}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @require_hrm_permission('accounting-configuration', 'view')
     @action(detail=True, methods=['GET'], url_path='get-revisions', permission_classes=[IsAuthenticated])
     def get_revisions(self, request, pk=None):
         """pk is book_id here."""
@@ -319,6 +332,7 @@ class AssetEventViewSet(viewsets.ViewSet):
 
     # ─── Batch post for period (company-wide) ─────────────────────────────────
 
+    @require_hrm_permission('accounting-configuration', 'post')
     @action(detail=False, methods=['POST'], url_path='batch-post-period', permission_classes=[IsAuthenticated])
     def batch_post_period(self, request):
         """

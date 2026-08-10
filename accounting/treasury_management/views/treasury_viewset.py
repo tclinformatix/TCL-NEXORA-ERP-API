@@ -14,6 +14,7 @@ from accounting.treasury_management.serializers.treasury_serializers import (
     TreasuryInstrumentListSerializer, TreasuryInstrumentDetailSerializer,
 )
 from accounting.treasury_management.utils.treasury_service import TreasuryService
+from permission_manager.decorators import require_hrm_permission
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +33,7 @@ class TreasuryInstrumentViewSet(viewsets.ViewSet):
     def _service(self):
         return TreasuryService()
 
+    @require_hrm_permission('bank-management', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch')
     def fetch(self, request):
         qs = TreasuryInstrument.objects.order_by('-created_at')
@@ -42,6 +44,7 @@ class TreasuryInstrumentViewSet(viewsets.ViewSet):
         page = self.paginator.paginate_queryset(qs, request)
         return self.paginator.get_paginated_response(TreasuryInstrumentListSerializer(page, many=True).data)
 
+    @require_hrm_permission('bank-management', 'view')
     @action(detail=True, methods=['GET'], url_path='get')
     def get_one(self, request, pk=None):
         try:
@@ -50,6 +53,7 @@ class TreasuryInstrumentViewSet(viewsets.ViewSet):
         except TreasuryInstrument.DoesNotExist:
             return Response({'error': 'Instrument not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
 
+    @require_hrm_permission('bank-management', 'create')
     @action(detail=False, methods=['POST'], url_path='create')
     def create_instrument(self, request):
         try:
@@ -58,14 +62,17 @@ class TreasuryInstrumentViewSet(viewsets.ViewSet):
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @require_hrm_permission('bank-management', 'create')
     @action(detail=True, methods=['POST'], url_path='place')
     def place(self, request, pk=None):
         return self._do(request, pk, 'place')
 
+    @require_hrm_permission('bank-management', 'create')
     @action(detail=True, methods=['POST'], url_path='accrue')
     def accrue(self, request, pk=None):
         return self._do(request, pk, 'accrue', as_of=request.data.get('as_of'))
 
+    @require_hrm_permission('bank-management', 'create')
     @action(detail=True, methods=['POST'], url_path='mature')
     def mature(self, request, pk=None):
         return self._do(request, pk, 'mature')

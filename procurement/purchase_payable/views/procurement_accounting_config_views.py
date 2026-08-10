@@ -39,7 +39,7 @@ class ProcurementAccountingConfigViewSet(viewsets.ViewSet):
             )
 
 
-    # @require_hrm_permission('procurement-accounting-config', 'view')
+    @require_hrm_permission('procurement-accounting-config', 'view')
     @action(detail=False, methods=['GET'], url_path='get-config', permission_classes=[IsAuthenticated])
     def get_config(self, request):
         """Get procurement accounting config for a company. Pass ?company_id=<id>."""
@@ -69,7 +69,7 @@ class ProcurementAccountingConfigViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
-    # @require_hrm_permission('procurement-accounting-config', 'create')
+    @require_hrm_permission('procurement-accounting-config', 'create')
     @action(detail=False, methods=['POST'], url_path='set-config', permission_classes=[IsAuthenticated])
     def set_config(self, request):
         """Create or update the procurement accounting config for a company (one per company). Company cannot be changed on update."""
@@ -107,7 +107,7 @@ class ProcurementAccountingConfigViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
-    # @require_hrm_permission('procurement-accounting-config', 'create')
+    @require_hrm_permission('procurement-accounting-config', 'create')
     @action(detail=False, methods=['POST'], url_path='set-procurement-config', permission_classes=[IsAuthenticated])
     def set_procurement_config(self, request):
         """Create or update the core procurement config: default AP account, GRN/debit-note/vendor-bill
@@ -146,7 +146,7 @@ class ProcurementAccountingConfigViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
-    # @require_hrm_permission('procurement-accounting-config', 'create')
+    @require_hrm_permission('procurement-accounting-config', 'create')
     @action(detail=False, methods=['POST'], url_path='set-inventory-config', permission_classes=[IsAuthenticated])
     def set_inventory_config(self, request):
         """Create or update the inventory config: rejected goods loss account, GRNI AP account.
@@ -185,7 +185,7 @@ class ProcurementAccountingConfigViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
-    # @require_hrm_permission('procurement-accounting-config', 'create')
+    @require_hrm_permission('procurement-accounting-config', 'create')
     @action(detail=False, methods=['POST'], url_path='set-tax-config', permission_classes=[IsAuthenticated])
     def set_tax_config(self, request):
         """Create or update the tax config: input VAT account, AIT payable account.
@@ -224,7 +224,7 @@ class ProcurementAccountingConfigViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
-    # @require_hrm_permission('procurement-accounting-config', 'audit-view')
+    @require_hrm_permission('procurement-accounting-config', 'audit-view')
     @action(detail=True, methods=['GET'], url_path='get-procurement-accounting-config-history', permission_classes=[IsAuthenticated])
     def get_procurement_accounting_config_history(self, request, pk=None):
         try:
@@ -255,7 +255,7 @@ class ProcurementAccountingConfigViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
-    # @require_hrm_permission('procurement-accounting-config', 'audit-view-model')
+    @require_hrm_permission('procurement-accounting-config', 'audit-view-model')
     @action(detail=False, methods=['GET'], url_path='get-procurement-accounting-config-model-history', permission_classes=[IsAuthenticated])
     def get_procurement_accounting_config_model_history(self, request):
         try:

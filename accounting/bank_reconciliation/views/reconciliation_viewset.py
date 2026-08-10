@@ -22,6 +22,7 @@ from system_manager.utils.user_access_service_utils import UserAccessServiceUtil
 from snapshot.serializers import CompanyModelSnapshotListSerializer
 from django.db.models import Q
 from django.db.models import F
+from permission_manager.decorators import require_hrm_permission
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +50,7 @@ class ReconciliationViewSet(viewsets.ViewSet):
     def user_access_service_utils(self):
         return UserAccessServiceUtils(self.request)
     
+    @require_hrm_permission('bank-reconciliation', 'view')
     @action(detail=False, methods=['GET'], url_path='utils')
     def utility_information(self,request):
         try:
@@ -70,6 +72,7 @@ class ReconciliationViewSet(viewsets.ViewSet):
             raise
 
     # ── statements ──────────────────────────────────────────────────────────
+    @require_hrm_permission('bank-reconciliation', 'import')
     @action(detail=False, methods=['POST'], url_path='import-statement')
     def import_statement(self, request):
         try:
@@ -83,6 +86,7 @@ class ReconciliationViewSet(viewsets.ViewSet):
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @require_hrm_permission('bank-reconciliation', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-statements')
     def fetch_statements(self, request):
         company_id = request.query_params.get('company_id')
@@ -101,6 +105,7 @@ class ReconciliationViewSet(viewsets.ViewSet):
         page = self.paginator.paginate_queryset(qs, request)
         return self.paginator.get_paginated_response(BankStatementListSerializer(page, many=True).data)
 
+    @require_hrm_permission('bank-reconciliation', 'view')
     @action(detail=True, methods=['GET'], url_path='get-statement')
     def get_statement(self, request, pk=None):
         try:
@@ -109,6 +114,7 @@ class ReconciliationViewSet(viewsets.ViewSet):
         except BankStatement.DoesNotExist:
             return Response({'error': 'Statement not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
 
+    @require_hrm_permission('bank-reconciliation', 'export')
     @action(detail=True, methods=['GET'], url_path='export-statement')
     def export_statement(self, request, pk=None):
         try:
@@ -123,6 +129,7 @@ class ReconciliationViewSet(viewsets.ViewSet):
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
     # ── matching ──────────────────────────────────────────────────────────────
+    @require_hrm_permission('bank-reconciliation', 'update')
     @action(detail=True, methods=['POST'], url_path='auto-match')
     def auto_match(self, request, pk=None):
         try:
@@ -134,6 +141,7 @@ class ReconciliationViewSet(viewsets.ViewSet):
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @require_hrm_permission('bank-reconciliation', 'view')
     @action(detail=False, methods=['GET'], url_path='suggest-matches')
     def suggest_matches(self, request):
         try:
@@ -144,6 +152,7 @@ class ReconciliationViewSet(viewsets.ViewSet):
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @require_hrm_permission('bank-reconciliation', 'update')
     @action(detail=False, methods=['POST'], url_path='manual-match')
     def manual_match(self, request):
         try:
@@ -154,6 +163,7 @@ class ReconciliationViewSet(viewsets.ViewSet):
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @require_hrm_permission('bank-reconciliation', 'update')
     @action(detail=False, methods=['POST'], url_path='unmatch')
     def unmatch(self, request):
         try:
@@ -162,6 +172,7 @@ class ReconciliationViewSet(viewsets.ViewSet):
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @require_hrm_permission('bank-reconciliation', 'view')
     @action(detail=False, methods=['GET'], url_path='suggest-split')
     def suggest_split(self, request):
         try:
@@ -173,6 +184,7 @@ class ReconciliationViewSet(viewsets.ViewSet):
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @require_hrm_permission('bank-reconciliation', 'update')
     @action(detail=False, methods=['POST'], url_path='split-match')
     def split_match(self, request):
         try:
@@ -183,6 +195,7 @@ class ReconciliationViewSet(viewsets.ViewSet):
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @require_hrm_permission('bank-reconciliation', 'view')
     @action(detail=False, methods=['GET'], url_path='suggest-group')
     def suggest_group(self, request):
         try:
@@ -194,6 +207,7 @@ class ReconciliationViewSet(viewsets.ViewSet):
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @require_hrm_permission('bank-reconciliation', 'update')
     @action(detail=False, methods=['POST'], url_path='group-match')
     def group_match(self, request):
         try:
@@ -204,6 +218,7 @@ class ReconciliationViewSet(viewsets.ViewSet):
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @require_hrm_permission('bank-reconciliation', 'create')
     @action(detail=False, methods=['POST'], url_path='create-adjustment')
     def create_adjustment(self, request):
         try:
@@ -215,6 +230,7 @@ class ReconciliationViewSet(viewsets.ViewSet):
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
     # ── manual / file-less reconciliation (cash-book voucher entry) ────────────
+    @require_hrm_permission('bank-reconciliation', 'view')
     @action(detail=False, methods=['GET'], url_path='load-vouchers')
     def load_vouchers(self, request):
         try:
@@ -235,6 +251,7 @@ class ReconciliationViewSet(viewsets.ViewSet):
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @require_hrm_permission('bank-reconciliation', 'create')
     @action(detail=False, methods=['POST'], url_path='reconcile-vouchers')
     def reconcile_vouchers(self, request):
         try:
@@ -245,6 +262,7 @@ class ReconciliationViewSet(viewsets.ViewSet):
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @require_hrm_permission('bank-reconciliation', 'create')
     @action(detail=False, methods=['POST'], url_path='unreconcile-vouchers')
     def unreconcile_vouchers(self, request):
         try:
@@ -255,6 +273,7 @@ class ReconciliationViewSet(viewsets.ViewSet):
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
     # ── reconciliations ────────────────────────────────────────────────────────
+    @require_hrm_permission('bank-reconciliation', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch')
     def fetch(self, request):
         company_id = request.query_params.get('company_id')
@@ -271,6 +290,7 @@ class ReconciliationViewSet(viewsets.ViewSet):
         page = self.paginator.paginate_queryset(qs, request)
         return self.paginator.get_paginated_response(ReconciliationSerializer(page, many=True).data)
 
+    @require_hrm_permission('bank-reconciliation', 'update')
     @action(detail=True, methods=['POST'], url_path='close')
     def close(self, request, pk=None):
         try:
@@ -281,6 +301,7 @@ class ReconciliationViewSet(viewsets.ViewSet):
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @require_hrm_permission('bank-reconciliation', 'create')
     @action(detail=True, methods=['POST'], url_path='reopen')
     def reopen(self, request, pk=None):
         try:

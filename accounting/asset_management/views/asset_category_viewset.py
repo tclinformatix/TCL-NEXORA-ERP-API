@@ -8,6 +8,7 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 
 from authentication.permissions import IsAuthenticated
 from accounting.asset_management.utils.asset_utils import AssetCategoryGLConfigUtils
+from permission_manager.decorators import require_hrm_permission
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +37,7 @@ class AssetCategoryGLConfigViewSet(viewsets.ViewSet):
 
     # ── List ──────────────────────────────────────────────────────────────────
 
+    @require_hrm_permission('accounting-configuration', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-configs', permission_classes=[IsAuthenticated])
     def fetch_configs(self, request):
         try:
@@ -52,6 +54,7 @@ class AssetCategoryGLConfigViewSet(viewsets.ViewSet):
 
     # ── Detail ────────────────────────────────────────────────────────────────
 
+    @require_hrm_permission('accounting-configuration', 'view')
     @action(detail=True, methods=['GET'], url_path='get-config', permission_classes=[IsAuthenticated])
     def get_config(self, request, pk=None):
         try:
@@ -65,6 +68,7 @@ class AssetCategoryGLConfigViewSet(viewsets.ViewSet):
 
     # ── Get config by category ────────────────────────────────────────────────
 
+    @require_hrm_permission('accounting-configuration', 'view')
     @action(detail=True, methods=['GET'], url_path='get-config-for-category', permission_classes=[IsAuthenticated])
     def get_config_for_category(self, request, pk=None):
         """pk is the asset_management.AssetCategory id."""
@@ -79,6 +83,7 @@ class AssetCategoryGLConfigViewSet(viewsets.ViewSet):
 
     # ── Create ────────────────────────────────────────────────────────────────
 
+    @require_hrm_permission('accounting-configuration', 'create')
     @action(detail=False, methods=['POST'], url_path='create-config', permission_classes=[IsAuthenticated])
     def create_config(self, request):
         try:
@@ -92,6 +97,7 @@ class AssetCategoryGLConfigViewSet(viewsets.ViewSet):
 
     # ── Update ────────────────────────────────────────────────────────────────
 
+    @require_hrm_permission('accounting-configuration', 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-config', permission_classes=[IsAuthenticated])
     def update_config(self, request, pk=None):
         try:
@@ -105,6 +111,7 @@ class AssetCategoryGLConfigViewSet(viewsets.ViewSet):
 
     # ── Enum choices ──────────────────────────────────────────────────────────
 
+    @require_hrm_permission('accounting-configuration', 'view')
     @action(detail=False, methods=['GET'], url_path='depreciation-methods', permission_classes=[IsAuthenticated])
     def depreciation_methods(self, request):
         from accounting.asset_management.models import DepreciationMethod, DepreciationConvention
