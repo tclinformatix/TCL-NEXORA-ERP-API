@@ -5,6 +5,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from authentication.permissions import IsAuthenticated
+from permission_manager.decorators import require_hrm_permission
 from requisition_management.pagination import CustomPageNumberPagination
 
 from procurement.quotation.models import SupplierQuotation
@@ -46,6 +47,7 @@ class SupplierQuotationViewSet(viewsets.ViewSet):
 
     # ── List ──────────────────────────────────────────────────────────────────
 
+    @require_hrm_permission('supplier-quotation', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch',permission_classes=[IsAuthenticated])
     def fetch_quotations(self, request):
         """
@@ -84,6 +86,7 @@ class SupplierQuotationViewSet(viewsets.ViewSet):
 
     # ── Detail ────────────────────────────────────────────────────────────────
 
+    @require_hrm_permission('supplier-quotation', 'view')
     @action(detail=True, methods=['GET'], url_path='detail',permission_classes=[IsAuthenticated])
     def get_detail(self, request, pk=None):
         """Return full quotation detail with line items."""
@@ -101,6 +104,7 @@ class SupplierQuotationViewSet(viewsets.ViewSet):
 
     # ── Mark Viewed ───────────────────────────────────────────────────────────
 
+    @require_hrm_permission('supplier-quotation', 'update')
     @action(detail=True, methods=['POST'], url_path='mark-viewed',permission_classes=[IsAuthenticated])
     def mark_viewed(self, request, pk=None):
         """Transition PENDING → VIEWED."""
@@ -112,6 +116,7 @@ class SupplierQuotationViewSet(viewsets.ViewSet):
 
     # ── Submit ────────────────────────────────────────────────────────────────
 
+    @require_hrm_permission('supplier-quotation', 'submit')
     @action(detail=True, methods=['POST'], url_path='submit',permission_classes=[IsAuthenticated])
     def submit(self, request, pk=None):
         """
@@ -130,6 +135,7 @@ class SupplierQuotationViewSet(viewsets.ViewSet):
 
     # ── Cancel ────────────────────────────────────────────────────────────────
 
+    @require_hrm_permission('supplier-quotation', 'cancel')
     @action(detail=True, methods=['POST'], url_path='cancel',permission_classes=[IsAuthenticated])
     def cancel(self, request, pk=None):
         """Cancel a supplier quotation (blocked if included in active CS)."""
@@ -141,6 +147,7 @@ class SupplierQuotationViewSet(viewsets.ViewSet):
         
     # ── Update ───────────────────────────────────────────────────────────────
 
+    @require_hrm_permission('supplier-quotation', 'update')
     @action(detail=True, methods=['PATCH'], url_path='update',permission_classes=[IsAuthenticated])
     def update_taxes(self, request, pk=None):
         try:
@@ -151,6 +158,7 @@ class SupplierQuotationViewSet(viewsets.ViewSet):
         
     # ── History ───────────────────────────────────────────────────────────────
 
+    @require_hrm_permission('supplier-quotation', 'audit-view')
     @action(detail=True, methods=['GET'], url_path='get-supplier-quotation-history',permission_classes=[IsAuthenticated])
     def get_quotation_history(self, request, pk=None):
         """Return CRUDLog audit history for a Supplier Quotation."""
@@ -165,6 +173,7 @@ class SupplierQuotationViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
+    @require_hrm_permission('supplier-quotation', 'audit-view-model')
     @action(detail=False,methods=['GET'],url_path='get-supplier-quotation-model-history', permission_classes=[IsAuthenticated])
     def get_supplier_quotation_model_history(self,request):
         try:

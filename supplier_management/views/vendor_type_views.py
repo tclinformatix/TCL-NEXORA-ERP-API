@@ -34,7 +34,7 @@ class VendorTypeViewSet(viewsets.ViewSet):
     def type_utils(self):
         return VendorTypeUtils(self.request)
 
-    @require_hrm_permission('vendor-type', 'view')
+    @require_hrm_permission('vendor-types', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-types', permission_classes=[IsAuthenticated])
     def fetch_types(self, request):
         try:
@@ -48,7 +48,7 @@ class VendorTypeViewSet(viewsets.ViewSet):
             logger.error("Error fetching vendor types", exc_info=True)
             return Response({'error': "Error fetching vendor types"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission('vendor-type', 'view')
+    @require_hrm_permission('vendor-types', 'view')
     @action(detail=False, methods=['GET'], url_path='dropdown', permission_classes=[IsAuthenticated])
     def dropdown(self, request):
         try:
@@ -57,7 +57,7 @@ class VendorTypeViewSet(viewsets.ViewSet):
             logger.error("Error fetching vendor type dropdown", exc_info=True)
             return Response({'error': "Error fetching vendor type dropdown"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission('vendor-type', 'view')
+    @require_hrm_permission('vendor-types', 'view')
     @action(detail=True, methods=['GET'], url_path='get-type', permission_classes=[IsAuthenticated])
     def get_type(self, request, pk=None):
         try:
@@ -70,7 +70,7 @@ class VendorTypeViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching vendor type {pk}", exc_info=True)
             return Response({'error': "Error fetching vendor type"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission('vendor-type', 'create')
+    @require_hrm_permission('vendor-types', 'create')
     @action(detail=False, methods=['POST'], url_path='create-type', permission_classes=[IsAuthenticated])
     def create_type(self, request):
         try:
@@ -81,7 +81,7 @@ class VendorTypeViewSet(viewsets.ViewSet):
             logger.error("Error creating vendor type", exc_info=True)
             return Response({'error': "Error creating vendor type"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission('vendor-type', 'update')
+    @require_hrm_permission('vendor-types', 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-type', permission_classes=[IsAuthenticated])
     def update_type(self, request, pk=None):
         try:
@@ -92,7 +92,7 @@ class VendorTypeViewSet(viewsets.ViewSet):
             logger.error(f"Error updating vendor type {pk}", exc_info=True)
             return Response({'error': "Error updating vendor type"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission('vendor-type', 'delete')
+    @require_hrm_permission('vendor-types', 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-type', permission_classes=[IsAuthenticated])
     def delete_type(self, request, pk=None):
         try:
@@ -109,7 +109,7 @@ class VendorTypeViewSet(viewsets.ViewSet):
 
     # ---------------------------------------------------------------- attributes
 
-    @require_hrm_permission('vendor-type', 'update')
+    @require_hrm_permission('vendor-types', 'update')
     @action(detail=True, methods=['POST'], url_path='upsert-attribute', permission_classes=[IsAuthenticated])
     def upsert_attribute(self, request, pk=None):
         try:
@@ -125,7 +125,7 @@ class VendorTypeViewSet(viewsets.ViewSet):
             logger.error(f"Error upserting attribute for vendor type {pk}", exc_info=True)
             return Response({'error': "Error saving attribute"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission('vendor-type', 'update')
+    @require_hrm_permission('vendor-types', 'update')
     @action(detail=True, methods=['POST'], url_path='delete-attribute', permission_classes=[IsAuthenticated])
     def delete_attribute(self, request, pk=None):
         try:
@@ -140,7 +140,7 @@ class VendorTypeViewSet(viewsets.ViewSet):
 
     # -------------------------------------------------------------- audit logs
 
-    @require_hrm_permission('vendor-type', 'view')
+    @require_hrm_permission('vendor-types', 'view')
     @action(detail=True, methods=['GET'], url_path='get-vendor-type-history', permission_classes=[IsAuthenticated])
     def get_vendor_type_history(self, request, pk=None):
         try:
@@ -156,7 +156,7 @@ class VendorTypeViewSet(viewsets.ViewSet):
             return Response({'error': f"An unexpected error occurred. {flatten_error(e)}"},
                             status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission('vendor-type', 'view')
+    @require_hrm_permission('vendor-types', 'view')
     @action(detail=False, methods=['GET'], url_path='get-vendor-type-model-history', permission_classes=[IsAuthenticated])
     def get_vendor_type_model_history(self, request):
         try:

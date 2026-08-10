@@ -17,6 +17,7 @@ from system_manager.error_flattener import flatten_error
 from accounting.models import JournalLine
 from accounting.bank_management.models import BankAccount
 from accounting.bank_management.utils.bank_account_service import BankAccountService
+from permission_manager.decorators import require_hrm_permission
 
 logger = logging.getLogger(__name__)
 ZERO = Decimal("0")
@@ -27,6 +28,7 @@ class BankTreasuryReportViewSet(viewsets.ViewSet):
     permission_classes = [IsAuthenticated]
 
     # ── Operational ────────────────────────────────────────────────────────────
+    @require_hrm_permission('accounting-reports', 'view')
     @action(detail=False, methods=['GET'], url_path='bank-book')
     def bank_book(self, request):
         """Ledger movement on a bank account with running balance."""
@@ -51,6 +53,7 @@ class BankTreasuryReportViewSet(viewsets.ViewSet):
         return Response({'bank_account': str(acc.pk), 'account_number': acc.account_number,
                          'closing_balance': str(running), 'rows': rows})
 
+    @require_hrm_permission('accounting-reports', 'view')
     @action(detail=False, methods=['GET'], url_path='bank-balance-summary')
     def bank_balance_summary(self, request):
         svc = BankAccountService()
@@ -63,6 +66,7 @@ class BankTreasuryReportViewSet(viewsets.ViewSet):
         return Response({'total': str(total), 'accounts': rows})
 
     # ── Reconciliation ─────────────────────────────────────────────────────────
+    @require_hrm_permission('accounting-reports', 'view')
     @action(detail=False, methods=['GET'], url_path='outstanding-cheques')
     def outstanding_cheques(self, request):
         from accounting.cheque_management.models import Cheque, ChequeDirection, ChequeStatus
@@ -75,6 +79,7 @@ class BankTreasuryReportViewSet(viewsets.ViewSet):
         return Response({'count': len(rows), 'total': str(sum((Decimal(r['amount']) for r in rows), ZERO)),
                          'rows': rows})
 
+    @require_hrm_permission('accounting-reports', 'view')
     @action(detail=False, methods=['GET'], url_path='deposits-in-transit')
     def deposits_in_transit(self, request):
         from accounting.cheque_management.models import Cheque, ChequeDirection, ChequeStatus
@@ -88,6 +93,7 @@ class BankTreasuryReportViewSet(viewsets.ViewSet):
                          'rows': rows})
 
     # ── Loans ──────────────────────────────────────────────────────────────────
+    @require_hrm_permission('accounting-reports', 'view')
     @action(detail=False, methods=['GET'], url_path='outstanding-loans')
     def outstanding_loans(self, request):
         from accounting.loan_management.models import LoanAccount, LoanStatus
@@ -100,6 +106,7 @@ class BankTreasuryReportViewSet(viewsets.ViewSet):
         return Response({'count': len(rows), 'rows': rows})
 
     # ── Trade finance ──────────────────────────────────────────────────────────
+    @require_hrm_permission('accounting-reports', 'view')
     @action(detail=False, methods=['GET'], url_path='open-lc-register')
     def open_lc_register(self, request):
         from accounting.trade_finance.models import LetterOfCredit, LCStatus
@@ -112,6 +119,7 @@ class BankTreasuryReportViewSet(viewsets.ViewSet):
         liability = sum((Decimal(r['amount']) - Decimal(r['margin_amount']) for r in rows), ZERO)
         return Response({'count': len(rows), 'lc_liability': str(liability), 'rows': rows})
 
+    @require_hrm_permission('accounting-reports', 'view')
     @action(detail=False, methods=['GET'], url_path='active-guarantees')
     def active_guarantees(self, request):
         from accounting.trade_finance.models import BankGuarantee, BGStatus

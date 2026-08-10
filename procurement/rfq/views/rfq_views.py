@@ -5,6 +5,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from authentication.permissions import IsAuthenticated
+from permission_manager.decorators import require_hrm_permission
 from requisition_management.pagination import CustomPageNumberPagination
 
 from procurement.quotation.models import RequestForQuotation
@@ -48,6 +49,7 @@ class RFQViewSet(viewsets.ViewSet):
 
     # ── List ──────────────────────────────────────────────────────────────────
 
+    @require_hrm_permission('request-for-quotation', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch',permission_classes=[IsAuthenticated])
     def fetch_rfqs(self, request):
         """
@@ -89,6 +91,7 @@ class RFQViewSet(viewsets.ViewSet):
 
     # ── Detail ────────────────────────────────────────────────────────────────
 
+    @require_hrm_permission('request-for-quotation', 'view')
     @action(detail=True, methods=['GET'], url_path='detail',permission_classes=[IsAuthenticated])
     def get_detail(self, request, pk=None):
         """Return full RFQ detail including line items, suppliers, and comparison status."""
@@ -115,6 +118,7 @@ class RFQViewSet(viewsets.ViewSet):
 
     # ── Create (Flow 2) ───────────────────────────────────────────────────────
 
+    @require_hrm_permission('request-for-quotation', 'create')
     @action(detail=False, methods=['POST'], url_path='raise-from-requisition',permission_classes=[IsAuthenticated])
     def raise_from_requisition(self, request):
         """
@@ -134,6 +138,7 @@ class RFQViewSet(viewsets.ViewSet):
 
     # ── Create (Flow 3) ───────────────────────────────────────────────────────
 
+    @require_hrm_permission('request-for-quotation', 'create')
     @action(detail=False, methods=['POST'], url_path='raise-from-po',permission_classes=[IsAuthenticated])
     def raise_from_po(self, request):
         """
@@ -153,6 +158,7 @@ class RFQViewSet(viewsets.ViewSet):
 
     # ── Publish ───────────────────────────────────────────────────────────────
 
+    @require_hrm_permission('request-for-quotation', 'publish')
     @action(detail=True, methods=['POST'], url_path='publish',permission_classes=[IsAuthenticated])
     def publish(self, request, pk=None):
         """Transition DRAFT → PUBLISHED (requires ≥1 RFQ line item, ≥1 supplier, deadline ≥ today)."""
@@ -168,6 +174,7 @@ class RFQViewSet(viewsets.ViewSet):
 
     # ── Cancel ────────────────────────────────────────────────────────────────
 
+    @require_hrm_permission('request-for-quotation', 'cancel')
     @action(detail=True, methods=['POST'], url_path='cancel',permission_classes=[IsAuthenticated])
     def cancel(self, request, pk=None):
         """Cancel an RFQ. Reverts raised_for_po.status → PENDING if no other active RFQs remain."""
@@ -181,6 +188,7 @@ class RFQViewSet(viewsets.ViewSet):
 
     # ── Update ────────────────────────────────────────────────────────────────
 
+    @require_hrm_permission('request-for-quotation', 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update',permission_classes=[IsAuthenticated])
     def update_rfq(self, request, pk=None):
         """
@@ -203,11 +211,13 @@ class RFQViewSet(viewsets.ViewSet):
 
     # ── Status History ────────────────────────────────────────────────────────
 
+    @require_hrm_permission('request-for-quotation', 'audit-view')
     @action(detail=True, methods=['GET'], url_path='status-history',permission_classes=[IsAuthenticated])
     def status_history(self, request, pk=None):
         """Return CRUDLog + TransactionLog history for this RFQ."""
         return self.utils.get_rfq_status_history(pk)
     
+    @require_hrm_permission('request-for-quotation', 'audit-view')
     @action(detail=True, methods=["GET"], url_path="get-rfq-history", permission_classes=[IsAuthenticated])
     def get_rfq_history(self, request, pk=None):
         try:
@@ -228,6 +238,7 @@ class RFQViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
+    @require_hrm_permission('request-for-quotation', 'audit-view-model')
     @action(detail=False,methods=['GET'],url_path='get-rfq-model-history', permission_classes=[IsAuthenticated])
     def get_rfq_model_history(self,request):
         try:

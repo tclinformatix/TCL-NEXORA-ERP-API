@@ -14,6 +14,7 @@ from accounting.trade_finance.serializers.trade_finance_serializers import (
     LCListSerializer, LCDetailSerializer, BGListSerializer, BGDetailSerializer,
 )
 from accounting.trade_finance.utils.trade_finance_service import LCService, BGService
+from permission_manager.decorators import require_hrm_permission
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +36,7 @@ class LetterOfCreditViewSet(_Pager, viewsets.ViewSet):
     def _service(self):
         return LCService()
 
+    @require_hrm_permission('bank-management', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch')
     def fetch(self, request):
         qs = LetterOfCredit.objects.order_by('-created_at')
@@ -45,6 +47,7 @@ class LetterOfCreditViewSet(_Pager, viewsets.ViewSet):
         page = self.paginator.paginate_queryset(qs, request)
         return self.paginator.get_paginated_response(LCListSerializer(page, many=True).data)
 
+    @require_hrm_permission('bank-management', 'view')
     @action(detail=True, methods=['GET'], url_path='get')
     def get_one(self, request, pk=None):
         try:
@@ -53,6 +56,7 @@ class LetterOfCreditViewSet(_Pager, viewsets.ViewSet):
         except LetterOfCredit.DoesNotExist:
             return Response({'error': 'LC not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
 
+    @require_hrm_permission('bank-management', 'create')
     @action(detail=False, methods=['POST'], url_path='create')
     def create_lc(self, request):
         try:
@@ -61,26 +65,32 @@ class LetterOfCreditViewSet(_Pager, viewsets.ViewSet):
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @require_hrm_permission('bank-management', 'approve')
     @action(detail=True, methods=['POST'], url_path='approve')
     def approve(self, request, pk=None):
         return self._do(request, pk, 'approve')
 
+    @require_hrm_permission('bank-management', 'create')
     @action(detail=True, methods=['POST'], url_path='issue')
     def issue(self, request, pk=None):
         return self._do(request, pk, 'issue', issue_date=request.data.get('issue_date'))
 
+    @require_hrm_permission('bank-management', 'update')
     @action(detail=True, methods=['POST'], url_path='amend')
     def amend(self, request, pk=None):
         return self._do(request, pk, 'amend', payload=request.data.copy())
 
+    @require_hrm_permission('bank-management', 'create')
     @action(detail=True, methods=['POST'], url_path='ship')
     def ship(self, request, pk=None):
         return self._do(request, pk, 'ship', payload=request.data.copy())
 
+    @require_hrm_permission('bank-management', 'update')
     @action(detail=True, methods=['POST'], url_path='settle')
     def settle(self, request, pk=None):
         return self._do(request, pk, 'settle', settle_date=request.data.get('settle_date'))
 
+    @require_hrm_permission('bank-management', 'update')
     @action(detail=True, methods=['POST'], url_path='close')
     def close(self, request, pk=None):
         return self._do(request, pk, 'close')
@@ -103,6 +113,7 @@ class BankGuaranteeViewSet(_Pager, viewsets.ViewSet):
     def _service(self):
         return BGService()
 
+    @require_hrm_permission('bank-management', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch')
     def fetch(self, request):
         qs = BankGuarantee.objects.order_by('-created_at')
@@ -115,6 +126,7 @@ class BankGuaranteeViewSet(_Pager, viewsets.ViewSet):
         page = self.paginator.paginate_queryset(qs, request)
         return self.paginator.get_paginated_response(BGListSerializer(page, many=True).data)
 
+    @require_hrm_permission('bank-management', 'view')
     @action(detail=True, methods=['GET'], url_path='get')
     def get_one(self, request, pk=None):
         try:
@@ -123,6 +135,7 @@ class BankGuaranteeViewSet(_Pager, viewsets.ViewSet):
         except BankGuarantee.DoesNotExist:
             return Response({'error': 'Guarantee not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
 
+    @require_hrm_permission('bank-management', 'create')
     @action(detail=False, methods=['POST'], url_path='create')
     def create_bg(self, request):
         try:
@@ -131,14 +144,17 @@ class BankGuaranteeViewSet(_Pager, viewsets.ViewSet):
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @require_hrm_permission('bank-management', 'create')
     @action(detail=True, methods=['POST'], url_path='issue')
     def issue(self, request, pk=None):
         return self._do(request, pk, 'issue', issue_date=request.data.get('issue_date'))
 
+    @require_hrm_permission('bank-management', 'update')
     @action(detail=True, methods=['POST'], url_path='claim')
     def claim(self, request, pk=None):
         return self._do(request, pk, 'claim', payload=request.data.copy())
 
+    @require_hrm_permission('bank-management', 'release')
     @action(detail=True, methods=['POST'], url_path='release')
     def release(self, request, pk=None):
         return self._do(request, pk, 'release', release_date=request.data.get('release_date'))

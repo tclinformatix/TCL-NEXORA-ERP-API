@@ -5,6 +5,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from authentication.permissions import IsAuthenticated
+from permission_manager.decorators import require_hrm_permission
 from requisition_management.pagination import CustomPageNumberPagination
 
 from procurement.quotation.models import SupplierQuotationComparison
@@ -62,6 +63,7 @@ class QuotationComparisonViewSet(viewsets.ViewSet):
 
     # ── List ──────────────────────────────────────────────────────────────────
 
+    @require_hrm_permission('comparative-statement', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch',permission_classes=[IsAuthenticated])
     def fetch_comparisons(self, request):
         """
@@ -97,6 +99,7 @@ class QuotationComparisonViewSet(viewsets.ViewSet):
 
     # ── Detail ────────────────────────────────────────────────────────────────
 
+    @require_hrm_permission('comparative-statement', 'view')
     @action(detail=True, methods=['GET'], url_path='detail',
             permission_classes=[IsAuthenticated])
     def get_detail(self, request, pk=None):
@@ -114,6 +117,7 @@ class QuotationComparisonViewSet(viewsets.ViewSet):
 
     # ── Create ────────────────────────────────────────────────────────────────
 
+    @require_hrm_permission('comparative-statement', 'create')
     @action(detail=False, methods=['POST'], url_path='create',
             permission_classes=[IsAuthenticated])
     def create_comparison(self, request):
@@ -130,6 +134,7 @@ class QuotationComparisonViewSet(viewsets.ViewSet):
 
     # ── Award Line ────────────────────────────────────────────────────────────
 
+    @require_hrm_permission('comparative-statement', 'update')
     @action(detail=True, methods=['POST'], url_path='award-line',
             permission_classes=[IsAuthenticated])
     def award_line(self, request, pk=None):
@@ -149,6 +154,7 @@ class QuotationComparisonViewSet(viewsets.ViewSet):
 
     # ── Award All to Supplier ─────────────────────────────────────────────────
 
+    @require_hrm_permission('comparative-statement', 'update')
     @action(detail=True, methods=['POST'], url_path='award-all-to-supplier',
             permission_classes=[IsAuthenticated])
     def award_all_to_supplier(self, request, pk=None):
@@ -167,6 +173,7 @@ class QuotationComparisonViewSet(viewsets.ViewSet):
 
     # ── Submit ────────────────────────────────────────────────────────────────
 
+    @require_hrm_permission('comparative-statement', 'submit')
     @action(detail=True, methods=['POST'], url_path='submit',
             permission_classes=[IsAuthenticated])
     def submit(self, request, pk=None):
@@ -178,6 +185,7 @@ class QuotationComparisonViewSet(viewsets.ViewSet):
 
     # ── Approve ───────────────────────────────────────────────────────────────
 
+    @require_hrm_permission('comparative-statement', 'approve')
     @action(detail=True, methods=['POST'], url_path='approve',
             permission_classes=[IsAuthenticated])
     def approve(self, request, pk=None):
@@ -192,6 +200,7 @@ class QuotationComparisonViewSet(viewsets.ViewSet):
 
     # ── Reject ────────────────────────────────────────────────────────────────
 
+    @require_hrm_permission('comparative-statement', 'reject')
     @action(detail=True, methods=['POST'], url_path='reject',
             permission_classes=[IsAuthenticated])
     def reject(self, request, pk=None):
@@ -209,6 +218,7 @@ class QuotationComparisonViewSet(viewsets.ViewSet):
 
     # ── Re-draft ──────────────────────────────────────────────────────────────
 
+    @require_hrm_permission('comparative-statement', 'create')
     @action(detail=True, methods=['POST'], url_path='re-draft',
             permission_classes=[IsAuthenticated])
     def re_draft(self, request, pk=None):
@@ -220,6 +230,7 @@ class QuotationComparisonViewSet(viewsets.ViewSet):
 
     # ── Cancel ────────────────────────────────────────────────────────────────
 
+    @require_hrm_permission('comparative-statement', 'cancel')
     @action(detail=True, methods=['POST'], url_path='cancel',
             permission_classes=[IsAuthenticated])
     def cancel(self, request, pk=None):
@@ -229,6 +240,7 @@ class QuotationComparisonViewSet(viewsets.ViewSet):
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
         return self.utils.cancel_comparison(cs)
     
+    @require_hrm_permission('comparative-statement', 'audit-view')
     @action(detail=True, methods=["GET"], url_path="get-comparision-history", permission_classes=[IsAuthenticated])
     def get_comparision_history(self, request, pk=None):
         try:
@@ -249,6 +261,7 @@ class QuotationComparisonViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
+    @require_hrm_permission('comparative-statement', 'audit-view-model')
     @action(detail=False,methods=['GET'],url_path='get-comparision-model-history', permission_classes=[IsAuthenticated])
     def get_comparision_model_history(self,request):
         try:

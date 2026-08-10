@@ -385,7 +385,7 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
-   # @require_hrm_permission('budget-management', 'analysis')
+    @require_hrm_permission('budget-management', 'analysis')
     @action(detail=True,methods=['GET'],url_path='analysis', permission_classes=[IsAuthenticated])
     def get_analysis(self,request,pk=None):
         try:

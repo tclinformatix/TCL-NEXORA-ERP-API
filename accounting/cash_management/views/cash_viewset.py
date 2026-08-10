@@ -19,6 +19,7 @@ from django.db import DatabaseError
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from snapshot.serializers import CompanyModelSnapshotListSerializer
 from django.db.models import Q,F
+from permission_manager.decorators import require_hrm_permission
 
 logger = logging.getLogger(__name__)
 
@@ -45,6 +46,7 @@ class CashManagementViewSet(viewsets.ViewSet):
     def user_access_service_utils(self):
         return UserAccessServiceUtils(self.request)
     
+    @require_hrm_permission('cash-management', 'view')
     @action(detail=False, methods=['GET'], url_path='utils')
     def utils(self, request):
         informations = {}
@@ -59,6 +61,7 @@ class CashManagementViewSet(viewsets.ViewSet):
                 )   
         return Response(informations,status=STATUS.HTTP_200_OK)
 
+    @require_hrm_permission('cash-management', 'view')
     @action(detail=False, methods=['GET'], url_path='bank-position')
     def bank_position(self, request):
         try:
@@ -69,6 +72,7 @@ class CashManagementViewSet(viewsets.ViewSet):
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @require_hrm_permission('cash-management', 'view')
     @action(detail=False, methods=['GET'], url_path='company-position')
     def company_position(self, request):
         try:
@@ -90,6 +94,7 @@ class CashManagementViewSet(viewsets.ViewSet):
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @require_hrm_permission('cash-management', 'view')
     @action(detail=False, methods=['GET'], url_path='group-position')
     def group_position(self, request):
         ids = [x for x in request.query_params.get('companies', '').split(',') if x]
@@ -97,6 +102,7 @@ class CashManagementViewSet(viewsets.ViewSet):
             else list(CompanyModelSnapShot.objects.all())
         return Response(self._service.group_position(companies, request.query_params.get('as_of')))
 
+    @require_hrm_permission('cash-management', 'view')
     @action(detail=False, methods=['GET'], url_path='concentration')
     def concentration(self, request):
         try:
@@ -105,6 +111,7 @@ class CashManagementViewSet(viewsets.ViewSet):
         except CompanyModelSnapShot.DoesNotExist:
             return Response({'error': 'Company not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
 
+    @require_hrm_permission('cash-management', 'update')
     @action(detail=False, methods=['POST'], url_path='restrict')
     def restrict(self, request):
         try:
@@ -130,6 +137,7 @@ class CashManagementViewSet(viewsets.ViewSet):
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @require_hrm_permission('cash-management', 'release')
     @action(detail=True, methods=['POST'], url_path='release-restriction')
     def release_restriction(self, request, pk=None):
         try:
@@ -148,6 +156,7 @@ class CashManagementViewSet(viewsets.ViewSet):
             return Response({'error': 'Tag not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
 
     # ── history ──────────────────────────────────────────────────────────────
+    @require_hrm_permission('cash-management', 'audit-view')
     @action(detail=True, methods=['GET'], url_path='get-cash-history')
     def get_history(self, request, pk=None):
         """Return CRUDLog audit history for a Restricted Cash Tag."""
@@ -162,6 +171,7 @@ class CashManagementViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    @require_hrm_permission('cash-management', 'audit-view-model')
     @action(detail=False, methods=['GET'], url_path='get-cash-model-history')
     def get_model_history(self, request):
         try:

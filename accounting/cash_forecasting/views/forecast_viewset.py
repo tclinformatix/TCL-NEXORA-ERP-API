@@ -11,6 +11,7 @@ from snapshot.models import CompanyModelSnapShot
 from accounting.bank_management.utils.request_context import get_acting_employee
 from accounting.cash_forecasting.models import CashForecast
 from accounting.cash_forecasting.utils.forecast_service import CashForecastService
+from permission_manager.decorators import require_hrm_permission
 
 logger = logging.getLogger(__name__)
 
@@ -22,6 +23,7 @@ class CashForecastViewSet(viewsets.ViewSet):
     def _service(self):
         return CashForecastService()
 
+    @require_hrm_permission('cash-management', 'generate')
     @action(detail=False, methods=['POST'], url_path='generate')
     def generate(self, request):
         try:
@@ -36,6 +38,7 @@ class CashForecastViewSet(viewsets.ViewSet):
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @require_hrm_permission('cash-management', 'view')
     @action(detail=True, methods=['GET'], url_path='summary')
     def summary(self, request, pk=None):
         try:

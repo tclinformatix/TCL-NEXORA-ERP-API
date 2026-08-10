@@ -24,6 +24,7 @@ from accounting.bank_management.utils.bank_account_service import BankAccountSer
 from accounting.bank_management.utils.request_context import get_acting_employee
 from accounting.bank_management.utils.history_service import BankHistoryService
 from snapshot.serializers import CompanyModelSnapshotListSerializer
+from permission_manager.decorators import require_hrm_permission
 logger = logging.getLogger(__name__)
 
 
@@ -45,6 +46,7 @@ class BankViewSet(viewsets.ViewSet):
     def user_access_service_utils(self):
         return UserAccessServiceUtils(self.request)
     
+    @require_hrm_permission('bank-management', 'view')
     @action(detail=False, methods=['GET'], url_path='utils')
     def utils(self,request):
         information = {}
@@ -57,6 +59,7 @@ class BankViewSet(viewsets.ViewSet):
 
         return Response(information,status=STATUS.HTTP_200_OK)
 
+    @require_hrm_permission('bank-management', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch')
     def fetch(self, request):
         qs = Bank.objects.select_related('company').order_by('-created_at')
@@ -76,6 +79,7 @@ class BankViewSet(viewsets.ViewSet):
         page = self.paginator.paginate_queryset(qs, request)
         return self.paginator.get_paginated_response(BankSerializer(page, many=True).data)
 
+    @require_hrm_permission('bank-management', 'view')
     @action(detail=True, methods=['GET'], url_path='get')
     def get_one(self, request, pk=None):
         try:
@@ -83,6 +87,7 @@ class BankViewSet(viewsets.ViewSet):
         except Bank.DoesNotExist:
             return Response({'error': 'Bank not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
 
+    @require_hrm_permission('bank-management', 'create')
     @action(detail=False, methods=['POST'], url_path='create')
     def create_bank(self, request):
         try:
@@ -103,6 +108,7 @@ class BankViewSet(viewsets.ViewSet):
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @require_hrm_permission('bank-management', 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update')
     def update_bank(self, request, pk=None):
         try:
@@ -127,6 +133,7 @@ class BankViewSet(viewsets.ViewSet):
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
     # ── history ──────────────────────────────────────────────────────────────
+    @require_hrm_permission('bank-management', 'audit-view')
     @action(detail=True, methods=['GET'], url_path='get-bank-history')
     def get_history(self, request, pk=None):
         """Return CRUDLog audit history for a Bank."""
@@ -141,6 +148,7 @@ class BankViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    @require_hrm_permission('bank-management', 'audit-view-model')
     @action(detail=False, methods=['GET'], url_path='get-bank-model-history')
     def get_model_history(self, request):
         try:
@@ -173,6 +181,7 @@ class BankBranchViewSet(viewsets.ViewSet):
     def user_access_service_utils(self):
         return UserAccessServiceUtils(self.request)
 
+    @require_hrm_permission('bank-management', 'view')
     @action(detail=False, methods=['GET'], url_path='utils')
     def utils(self,request):
         information = {}
@@ -183,6 +192,7 @@ class BankBranchViewSet(viewsets.ViewSet):
 
         return Response(information,status=STATUS.HTTP_200_OK)
 
+    @require_hrm_permission('bank-management', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch')
     def fetch(self, request):
         company = request.query_params.get('company_id')
@@ -198,6 +208,7 @@ class BankBranchViewSet(viewsets.ViewSet):
                            Q(bank_routing__icontains=search))
         return Response({'results': BankBranchSerializer(qs, many=True).data})
 
+    @require_hrm_permission('bank-management', 'create')
     @action(detail=False, methods=['POST'], url_path='create')
     def create_branch(self, request):
         try:
@@ -215,6 +226,7 @@ class BankBranchViewSet(viewsets.ViewSet):
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
     # ── history ──────────────────────────────────────────────────────────────
+    @require_hrm_permission('bank-management', 'audit-view')
     @action(detail=True, methods=['GET'], url_path='get-bank-branch-history')
     def get_history(self, request, pk=None):
         """Return CRUDLog audit history for a Bank Branch."""
@@ -229,6 +241,7 @@ class BankBranchViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    @require_hrm_permission('bank-management', 'audit-view-model')
     @action(detail=False, methods=['GET'], url_path='get-bank-branch-model-history')
     def get_model_history(self, request):
         try:
@@ -272,6 +285,7 @@ class BankAccountViewSet(viewsets.ViewSet):
     def _service(self):
         return BankAccountService()
     
+    @require_hrm_permission('bank-accounts', 'view')
     @action(detail=False, methods=['GET'], url_path='utils')
     def utils(self,request):
         information = {}
@@ -283,6 +297,7 @@ class BankAccountViewSet(viewsets.ViewSet):
 
         return Response(information,status=STATUS.HTTP_200_OK)
 
+    @require_hrm_permission('bank-accounts', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch')
     def fetch(self, request):
         company = request.query_params.get('company_id')
@@ -301,6 +316,7 @@ class BankAccountViewSet(viewsets.ViewSet):
         page = self.paginator.paginate_queryset(qs, request)
         return self.paginator.get_paginated_response(BankAccountListSerializer(page, many=True).data)
 
+    @require_hrm_permission('bank-accounts', 'view')
     @action(detail=True, methods=['GET'], url_path='get')
     def get_one(self, request, pk=None):
         try:
@@ -310,6 +326,7 @@ class BankAccountViewSet(viewsets.ViewSet):
         except BankAccount.DoesNotExist:
             return Response({'error': 'Bank account not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
 
+    @require_hrm_permission('bank-accounts', 'create')
     @action(detail=False, methods=['POST'], url_path='create')
     def create_account(self, request):
         try:
@@ -330,6 +347,7 @@ class BankAccountViewSet(viewsets.ViewSet):
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @require_hrm_permission('bank-accounts', 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update')
     def update_account(self, request, pk=None):
         try:
@@ -353,6 +371,7 @@ class BankAccountViewSet(viewsets.ViewSet):
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @require_hrm_permission('bank-accounts', 'update')
     @action(detail=True, methods=['POST'], url_path='change-status')
     def change_status(self, request, pk=None):
         try:
@@ -376,6 +395,7 @@ class BankAccountViewSet(viewsets.ViewSet):
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @require_hrm_permission('bank-accounts', 'view')
     @action(detail=True, methods=['GET'], url_path='gl-balance')
     def gl_balance(self, request, pk=None):
         try:
@@ -402,12 +422,14 @@ class BankAccountViewSet(viewsets.ViewSet):
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @require_hrm_permission('bank-accounts', 'audit-view')
     @action(detail=True, methods=['GET'], url_path='status-history')
     def status_history(self, request, pk=None):
         qs = BankAccount.objects.get(pk=pk).status_history.all()
         return Response({'results': BankAccountStatusHistorySerializer(qs, many=True).data})
 
     # ── history ──────────────────────────────────────────────────────────────
+    @require_hrm_permission('bank-accounts', 'audit-view')
     @action(detail=True, methods=['GET'], url_path='get-bank-account-history')
     def get_history(self, request, pk=None):
         """Return CRUDLog audit history for a Bank Account."""
@@ -422,6 +444,7 @@ class BankAccountViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    @require_hrm_permission('bank-accounts', 'audit-view-model')
     @action(detail=False, methods=['GET'], url_path='get-bank-account-model-history')
     def get_model_history(self, request):
         try:
@@ -454,6 +477,7 @@ class TreasuryConfigViewSet(viewsets.ViewSet):
     def user_access_service_utils(self):
         return UserAccessServiceUtils(self.request)
 
+    @require_hrm_permission('bank-management', 'view')
     @action(detail=False, methods=['GET'], url_path='get')
     def get_config(self, request):
         company_id = request.query_params.get('company')
@@ -463,6 +487,7 @@ class TreasuryConfigViewSet(viewsets.ViewSet):
                             status=STATUS.HTTP_404_NOT_FOUND)
         return Response(TreasuryAccountingConfigSerializer(cfg).data)
 
+    @require_hrm_permission('bank-management', 'create')
     @action(detail=False, methods=['POST'], url_path='create')
     def create_config(self, request):
         try:
@@ -479,6 +504,7 @@ class TreasuryConfigViewSet(viewsets.ViewSet):
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @require_hrm_permission('bank-management', 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update')
     def update_config(self, request, pk=None):
         try:
@@ -501,6 +527,7 @@ class TreasuryConfigViewSet(viewsets.ViewSet):
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
     # ── history ──────────────────────────────────────────────────────────────
+    @require_hrm_permission('bank-management', 'audit-view')
     @action(detail=True, methods=['GET'], url_path='get-treasury-config-history')
     def get_history(self, request, pk=None):
         """Return CRUDLog audit history for a Treasury Accounting Config."""
@@ -515,6 +542,7 @@ class TreasuryConfigViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    @require_hrm_permission('bank-management', 'audit-view-model')
     @action(detail=False, methods=['GET'], url_path='get-treasury-config-model-history')
     def get_model_history(self, request):
         try:

@@ -36,6 +36,7 @@ from cost_center.models import CostCenter
 from project_management.models import Project
 from accounting.subsidiary_ledger_management.models import SubsidiaryEntity
 from django.db.models import F
+from permission_manager.decorators import require_hrm_permission
 
 logger = logging.getLogger(__name__)
 
@@ -72,6 +73,7 @@ class ChequeBookViewSet(viewsets.ViewSet):
     def user_access_service_utils(self):
         return UserAccessServiceUtils(self.request)
     
+    @require_hrm_permission('cheque-book', 'view')
     @action(detail=False,methods=['GET'],url_name='utils')
     def utils(self,request):
         try:
@@ -91,6 +93,7 @@ class ChequeBookViewSet(viewsets.ViewSet):
         except Exception as e:
             return Response({'error':flatten_error(e)},status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @require_hrm_permission('cheque-book', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch')
     def fetch(self, request):
         company_id = request.query_params.get('company_id')
@@ -109,6 +112,7 @@ class ChequeBookViewSet(viewsets.ViewSet):
         page = self.paginator.paginate_queryset(qs, request)
         return self.paginator.get_paginated_response(ChequeBookSerializer(page, many=True).data)
 
+    @require_hrm_permission('cheque-book', 'view')
     @action(detail=True, methods=['GET'], url_path='get')
     def get_one(self, request, pk=None):
         try:
@@ -116,11 +120,13 @@ class ChequeBookViewSet(viewsets.ViewSet):
         except ChequeBook.DoesNotExist:
             return Response({'error': 'Cheque book not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
 
+    @require_hrm_permission('cheque-book', 'view')
     @action(detail=True, methods=['GET'], url_path='leaves')
     def leaves(self, request, pk=None):
         book = ChequeBook.objects.get(pk=pk)
         return Response({'results': ChequeLeafSerializer(book.leaves.all(), many=True).data})
 
+    @require_hrm_permission('cheque-book', 'create')
     @action(detail=False, methods=['POST'], url_path='create')
     def create_book(self, request):
         try:
@@ -135,6 +141,7 @@ class ChequeBookViewSet(viewsets.ViewSet):
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @require_hrm_permission('cheque-book', 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update')
     def update_book(self, request, pk=None):
         """Edit a cheque book's descriptive fields. Page range / bank account are
@@ -162,6 +169,7 @@ class ChequeBookViewSet(viewsets.ViewSet):
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @require_hrm_permission('cheque-book', 'update')
     @action(detail=True, methods=['POST'], url_path='close')
     def close_book(self, request, pk=None):
         try:
@@ -179,6 +187,7 @@ class ChequeBookViewSet(viewsets.ViewSet):
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
     # ── history ──────────────────────────────────────────────────────────────
+    @require_hrm_permission('cheque-book', 'audit-view')
     @action(detail=True, methods=['GET'], url_path='get-cheque-book-history')
     def get_history(self, request, pk=None):
         """Return CRUDLog audit history for a Cheque Book."""
@@ -193,6 +202,7 @@ class ChequeBookViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    @require_hrm_permission('cheque-book', 'audit-view-model')
     @action(detail=False, methods=['GET'], url_path='get-cheque-book-model-history')
     def get_model_history(self, request):
         try:
@@ -239,6 +249,7 @@ class ChequeViewSet(viewsets.ViewSet):
     def _ctx(self, request):
         return {'user': request.user, 'user_name': get_user_display_name(request)}
     
+    @require_hrm_permission('cheque-management', 'view')
     @action(detail=False,methods=['GET'],url_name='utils')
     def utils(self,request):
         try:
@@ -275,6 +286,7 @@ class ChequeViewSet(viewsets.ViewSet):
             return Response({'error':flatten_error(e)},status=STATUS.HTTP_400_BAD_REQUEST)
 
     # reads
+    @require_hrm_permission('cheque-management', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch')
     def fetch(self, request):
         p = request.query_params
@@ -299,6 +311,7 @@ class ChequeViewSet(viewsets.ViewSet):
         page = self.paginator.paginate_queryset(qs, request)
         return self.paginator.get_paginated_response(ChequeListSerializer(page, many=True).data)
 
+    @require_hrm_permission('cheque-management', 'view')
     @action(detail=True, methods=['GET'], url_path='get')
     def get_one(self, request, pk=None):
         try:
@@ -307,6 +320,7 @@ class ChequeViewSet(viewsets.ViewSet):
         except Cheque.DoesNotExist:
             return Response({'error': 'Cheque not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
 
+    @require_hrm_permission('cheque-management', 'view')
     @action(detail=False, methods=['GET'], url_path='pdc-register')
     def pdc_register(self, request):
         company = request.query_params.get('company_id')
@@ -329,10 +343,12 @@ class ChequeViewSet(viewsets.ViewSet):
         return self.paginator.get_paginated_response(ChequeListSerializer(page, many=True).data)
 
     # create
+    @require_hrm_permission('cheque-management', 'create')
     @action(detail=False, methods=['POST'], url_path='create-issued')
     def create_issued(self, request):
         return self._create(request, ChequeDirection.ISSUED)
 
+    @require_hrm_permission('cheque-management', 'create')
     @action(detail=False, methods=['POST'], url_path='create-received')
     def create_received(self, request):
         return self._create(request, ChequeDirection.RECEIVED)
@@ -354,6 +370,7 @@ class ChequeViewSet(viewsets.ViewSet):
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
     # update (unposted only)
+    @require_hrm_permission('cheque-management', 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update')
     def update_cheque(self, request, pk=None):
         try:
@@ -375,39 +392,48 @@ class ChequeViewSet(viewsets.ViewSet):
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
     # outgoing transitions
+    @require_hrm_permission('cheque-management', 'create')
     @action(detail=True, methods=['POST'], url_path='issue')
     def issue(self, request, pk=None):
         return self._do(request, pk, 'issue')
 
+    @require_hrm_permission('cheque-management', 'update')
     @action(detail=True, methods=['POST'], url_path='present')
     def present(self, request, pk=None):
         return self._do(request, pk, 'present')
 
+    @require_hrm_permission('cheque-management', 'post')
     @action(detail=True, methods=['POST'], url_path='post-due-pdc')
     def post_due_pdc(self, request, pk=None):
         return self._do(request, pk, 'post_due_pdc')
 
+    @require_hrm_permission('cheque-management', 'update')
     @action(detail=True, methods=['POST'], url_path='stop')
     def stop(self, request, pk=None):
         return self._do(request, pk, 'stop', reason=request.data.get('reason', ''))
 
+    @require_hrm_permission('cheque-management', 'cancel')
     @action(detail=True, methods=['POST'], url_path='cancel')
     def cancel(self, request, pk=None):
         return self._do(request, pk, 'cancel', reason=request.data.get('reason', ''))
 
+    @require_hrm_permission('cheque-management', 'post')
     @action(detail=True, methods=['POST'], url_path='receive-post')
     def receive_post(self, request, pk=None):
         return self._do(request, pk, 'receive_post')
 
     # shared
+    @require_hrm_permission('cheque-management', 'update')
     @action(detail=True, methods=['POST'], url_path='clear')
     def clear(self, request, pk=None):
         return self._do(request, pk, 'clear', clear_date=request.data.get('clear_date'))
 
+    @require_hrm_permission('cheque-management', 'create')
     @action(detail=True, methods=['POST'], url_path='unclear')
     def unclear(self, request, pk=None):
         return self._do(request, pk, 'unclear', reason=request.data.get('reason', ''))
 
+    @require_hrm_permission('cheque-management', 'update')
     @action(detail=True, methods=['POST'], url_path='bounce')
     def bounce(self, request, pk=None):
         return self._do(
@@ -435,6 +461,7 @@ class ChequeViewSet(viewsets.ViewSet):
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
     # ── printing ───────────────────────────────────────────────────────────────
+    @require_hrm_permission('cheque-management', 'view')
     @action(detail=True, methods=['GET'], url_path='print-preview')
     def print_preview(self, request, pk=None):
         """Positioned field payload for the on-screen preview — no count increment."""
@@ -448,6 +475,7 @@ class ChequeViewSet(viewsets.ViewSet):
                             status=STATUS.HTTP_400_BAD_REQUEST)
         return Response(ChequePrintService().preview_payload(cheque, template))
 
+    @require_hrm_permission('cheque-management', 'create')
     @action(detail=True, methods=['GET', 'POST'], url_path='print')
     def print_cheque(self, request, pk=None):
         """First print → returns the overlay PDF, increments print_count, logs it."""
@@ -474,6 +502,7 @@ class ChequeViewSet(viewsets.ViewSet):
             logger.error('cheque print failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @require_hrm_permission('cheque-management', 'create')
     @action(detail=True, methods=['POST'], url_path='reprint')
     def reprint_cheque(self, request, pk=None):
         """Reprint → requires a reason; increments print_count and logs is_reprint."""
@@ -500,6 +529,7 @@ class ChequeViewSet(viewsets.ViewSet):
             logger.error('cheque reprint failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @require_hrm_permission('cheque-management', 'view')
     @action(detail=True, methods=['GET'], url_path='print-log')
     def print_log(self, request, pk=None):
         try:
@@ -510,6 +540,7 @@ class ChequeViewSet(viewsets.ViewSet):
         return Response({'results': ChequePrintLogSerializer(logs, many=True).data})
 
     # ── history ──────────────────────────────────────────────────────────────
+    @require_hrm_permission('cheque-management', 'audit-view')
     @action(detail=True, methods=['GET'], url_path='get-cheque-history')
     def get_history(self, request, pk=None):
         """Return CRUDLog audit history for a Cheque."""
@@ -524,6 +555,7 @@ class ChequeViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    @require_hrm_permission('cheque-management', 'audit-view-model')
     @action(detail=False, methods=['GET'], url_path='get-cheque-model-history')
     def get_model_history(self, request):
         try:
@@ -563,6 +595,7 @@ class DepositSlipViewSet(viewsets.ViewSet):
     def user_access_service_utils(self):
         return UserAccessServiceUtils(self.request)
 
+    @require_hrm_permission('deposit-slip', 'view')
     @action(detail=False,methods=['GET'],url_name='utils')
     def utils(self,request):
         try:
@@ -575,6 +608,7 @@ class DepositSlipViewSet(viewsets.ViewSet):
         except Exception as e:
             return Response({'error':flatten_error(e)},status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @require_hrm_permission('deposit-slip', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch')
     def fetch(self, request):
         company_id = request.query_params.get('company_id')
@@ -587,6 +621,7 @@ class DepositSlipViewSet(viewsets.ViewSet):
         page = self.paginator.paginate_queryset(qs, request)
         return self.paginator.get_paginated_response(DepositSlipSerializer(page, many=True).data)
 
+    @require_hrm_permission('deposit-slip', 'view')
     @action(detail=True, methods=['GET'], url_path='get')
     def get_one(self, request, pk=None):
         try:
@@ -594,6 +629,7 @@ class DepositSlipViewSet(viewsets.ViewSet):
         except DepositSlip.DoesNotExist:
             return Response({'error': 'Deposit slip not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
 
+    @require_hrm_permission('deposit-slip', 'create')
     @action(detail=False, methods=['POST'], url_path='create')
     def create_slip(self, request):
         try:
@@ -609,6 +645,7 @@ class DepositSlipViewSet(viewsets.ViewSet):
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @require_hrm_permission('deposit-slip', 'update')
     @action(detail=True, methods=['POST'], url_path='add-cheques')
     def add_cheques(self, request, pk=None):
         try:
@@ -630,6 +667,7 @@ class DepositSlipViewSet(viewsets.ViewSet):
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
     # ── history ──────────────────────────────────────────────────────────────
+    @require_hrm_permission('deposit-slip', 'audit-view')
     @action(detail=True, methods=['GET'], url_path='get-deposit-slip-history')
     def get_history(self, request, pk=None):
         """Return CRUDLog audit history for a Deposit Slip."""
@@ -644,6 +682,7 @@ class DepositSlipViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    @require_hrm_permission('deposit-slip', 'audit-view-model')
     @action(detail=False, methods=['GET'], url_path='get-deposit-slip-model-history')
     def get_model_history(self, request):
         try:

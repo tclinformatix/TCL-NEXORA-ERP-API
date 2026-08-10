@@ -21,6 +21,7 @@ from snapshot.serializers import CompanyModelSnapshotListSerializer
 from django.db.models import Q
 from requisition_management.pagination import CustomPageNumberPagination
 from ..models import Bank
+from permission_manager.decorators import require_hrm_permission
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +49,7 @@ class ChequePrintTemplateViewSet(viewsets.ViewSet):
     def user_access_service_utils(self):
         return UserAccessServiceUtils(self.request)
     
+    @require_hrm_permission('print-templates', 'view')
     @action(detail=False,methods=['GET'],url_name='utils')
     def utils(self,request):
         try:
@@ -61,6 +63,7 @@ class ChequePrintTemplateViewSet(viewsets.ViewSet):
         except Exception as e:
             return Response({'error':flatten_error(e)},status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @require_hrm_permission('print-templates', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch')
     def fetch(self, request):
         try:
@@ -81,6 +84,7 @@ class ChequePrintTemplateViewSet(viewsets.ViewSet):
             logger.error('cheque print template fetch failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @require_hrm_permission('print-templates', 'view')
     @action(detail=True, methods=['GET'], url_path='get')
     def get_one(self, request, pk=None):
         try:
@@ -89,6 +93,7 @@ class ChequePrintTemplateViewSet(viewsets.ViewSet):
         except ChequePrintTemplate.DoesNotExist:
             return Response({'error': 'Template not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
 
+    @require_hrm_permission('print-templates', 'create')
     @action(detail=False, methods=['POST'], url_path='create')
     def create_template(self, request):
         try:
@@ -107,6 +112,7 @@ class ChequePrintTemplateViewSet(viewsets.ViewSet):
             logger.error('cheque print template create failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @require_hrm_permission('print-templates', 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update')
     def update_template(self, request, pk=None):
         try:
@@ -131,6 +137,7 @@ class ChequePrintTemplateViewSet(viewsets.ViewSet):
             logger.error('cheque print template update failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @require_hrm_permission('print-templates', 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete')
     def delete_template(self, request, pk=None):
         try:
@@ -150,6 +157,7 @@ class ChequePrintTemplateViewSet(viewsets.ViewSet):
             return Response({'error': 'Template is in use and cannot be deleted; deactivate it instead.'},
                             status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @require_hrm_permission('print-templates', 'create')
     @action(detail=True, methods=['POST'], url_path='set-default')
     def set_default(self, request, pk=None):
         try:
@@ -167,6 +175,7 @@ class ChequePrintTemplateViewSet(viewsets.ViewSet):
         except ChequePrintTemplate.DoesNotExist:
             return Response({'error': 'Template not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
 
+    @require_hrm_permission('print-templates', 'view')
     @action(detail=True, methods=['GET'], url_path='test-print')
     def test_print(self, request, pk=None):
         try:
@@ -183,6 +192,7 @@ class ChequePrintTemplateViewSet(viewsets.ViewSet):
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
     # ── history ──────────────────────────────────────────────────────────────
+    @require_hrm_permission('print-templates', 'audit-view')
     @action(detail=True, methods=['GET'], url_path='get-cheque-print-template-history')
     def get_history(self, request, pk=None):
         """Return CRUDLog audit history for a Cheque Print Template."""
@@ -197,6 +207,7 @@ class ChequePrintTemplateViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    @require_hrm_permission('print-templates', 'audit-view-model')
     @action(detail=False, methods=['GET'], url_path='get-cheque-print-template-model-history')
     def get_model_history(self, request):
         try:
