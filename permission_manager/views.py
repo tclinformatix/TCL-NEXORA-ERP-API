@@ -41,6 +41,14 @@ class PermissionRegistryView(APIView):
     authentication_classes = [ServiceAuthentication]
     permission_classes = [AllowAny]  # the signature is the authorisation
 
+    # The default throttles read the Redis cache in `initial()`, before this
+    # view runs at all. A cache outage therefore raised ConnectionInterrupted —
+    # not an APIException, so DRF re-raised it and the error middleware turned
+    # it into an opaque 500, which HRM reported as an unreachable source. Rate
+    # limiting buys nothing here: the caller is a signed sibling service, not
+    # the public, and the request count is one per reconcile.
+    throttle_classes = []
+
     def get(self, request):
         return self._registry()
 

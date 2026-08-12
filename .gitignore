@@ -144,3 +144,6 @@ GitHub.sublime-settings
 mappings/
 
 Media_Files/
+# Logs
+logs/
+*.log

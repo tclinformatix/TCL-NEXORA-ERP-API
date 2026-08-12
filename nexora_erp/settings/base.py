@@ -7,6 +7,7 @@ import sys
 import json
 from pathlib import Path
 from dotenv import load_dotenv
+from django.core.exceptions import ImproperlyConfigured
 
 # True only while `manage.py test` is running. Deployed environments share
 # infrastructure (Redis, in particular) with the test runner, so a few settings must be
@@ -467,6 +468,14 @@ ALLOWED_SERVICES = [h for h in _raw_services if h]
 
 SERVICE_AUTH_SECRET = os.environ.get('SERVICE_AUTH_SECRET')
 
+# Service-to-service auth is signed with these two values, so a missing one only
+# surfaces as an opaque 403 from HRM at request time. Fail at startup instead.
+if not SERVICE_NAME or not SERVICE_AUTH_SECRET:
+    raise ImproperlyConfigured(
+        "SERVICE_NAME and SERVICE_AUTH_SECRET must be set; they must match "
+        "HRM's ALLOWED_SERVICES entry and SERVICE_AUTH_SECRET respectively."
+    )
+
 # CACHE TTLs and Timeouts (Seconds)
 AUTH_CACHE_TTL = int(os.environ.get('AUTH_CACHE_TTL'))
 AUTH_REQUEST_TIMEOUT = int(os.environ.get('AUTH_REQUEST_TIMEOUT'))
@@ -477,4 +486,4 @@ PERMISSION_CACHE_FALLBACK_TTL = 3600
 
 SYNC_NOTIFICATION_EMAIL = os.environ.get('SYNC_NOTIFICATION_EMAIL')
 FIXER_API_KEY=os.environ.get('FIXER_API_KEY')
-SERVICE_SECRET_HRM_TO_ERP=os.environ.get('SERVICE_SECRET_HRM_SERIVCE_TO_ERP')
+SERVICE_SECRET_HRM_TO_ERP=os.environ.get('SERVICE_SECRET_HRM_TO_ERP')

@@ -9,10 +9,64 @@ logger = logging.getLogger(__name__)
 
 CACHE_TIMEOUT = 60 * 30 # 30 minutes
 
+# Bumped whenever the cached payload shape changes, so entries written by an
+# older revision are ignored instead of misread.
+CACHE_VERSION = 'v2'
+
 class UserAccessServiceUtils:
     def __init__(self,request):
         self.request=request
-    
+
+    # ── Cache (de)serialization ────────────────────────────────────────────────
+    # The Redis cache is configured with a JSON serializer, so only plain data
+    # can be stored — model instances raise
+    # "Object of type CompanyModelSnapShot is not JSON serializable" on set().
+    # Cache primary keys instead and re-hydrate them on read.
+
+    @staticmethod
+    def _dump_access(result):
+        '''Turn a (own_object, [objects]) tuple into a JSON-safe payload.'''
+        own, allowed = result
+        return {
+            'own': str(own.pk) if own is not None else None,
+            'allowed': [str(obj.pk) for obj in allowed],
+        }
+
+    @staticmethod
+    def _load_access(model, payload):
+        '''
+        Rebuild a (own_object, [objects]) tuple from a cached payload.
+
+        Returns None when the payload is malformed or refers to rows that no
+        longer exist, so the caller recomputes instead of serving stale data.
+        '''
+        if not isinstance(payload, dict) or 'allowed' not in payload:
+            return None
+
+        own_pk = payload.get('own')
+        allowed_pks = payload.get('allowed') or []
+        if not isinstance(allowed_pks, list):
+            return None
+
+        wanted = set(allowed_pks)
+        if own_pk:
+            wanted.add(own_pk)
+
+        try:
+            objects = {str(obj.pk): obj for obj in model.objects.filter(pk__in=wanted)}
+        except (ValueError, TypeError, ValidationError):
+            # Unusable pk in the payload — treat the whole entry as a miss.
+            return None
+
+        if own_pk and own_pk not in objects:
+            return None
+        if any(pk not in objects for pk in allowed_pks):
+            return None
+
+        own = objects[own_pk] if own_pk else None
+        # Preserve the order the entries were cached in.
+        return (own, [objects[pk] for pk in allowed_pks])
+
     def get_user_company(self):
         '''
         Cached for better performance
@@ -32,11 +86,14 @@ class UserAccessServiceUtils:
         '''
         try:
             user = self.request.user
-            cache_key = f"user_company_{user.id}"
+            cache_key = f"user_company_{CACHE_VERSION}_{user.id}"
 
             cached = cache.get(cache_key)
             if cached is not None:
-                return cached
+                hydrated = self._load_access(CompanyModelSnapShot, cached)
+                if hydrated is not None:
+                    return hydrated
+                cache.delete(cache_key)
 
             all_companies = list(CompanyModelSnapShot.objects.all())
 
@@ -52,7 +109,7 @@ class UserAccessServiceUtils:
             else:
                 result = (None, all_companies)
 
-            cache.set(cache_key, result, CACHE_TIMEOUT)
+            cache.set(cache_key, self._dump_access(result), CACHE_TIMEOUT)
             return result
 
         except Exception as e:
@@ -118,11 +175,14 @@ class UserAccessServiceUtils:
         '''
         try:
             user = self.request.user
-            cache_key = f"user_location_{user.id}"
+            cache_key = f"user_location_{CACHE_VERSION}_{user.id}"
 
             cached = cache.get(cache_key)
             if cached is not None:
-                return cached
+                hydrated = self._load_access(LocationModelSnapshot, cached)
+                if hydrated is not None:
+                    return hydrated
+                cache.delete(cache_key)
 
             all_locations = list(LocationModelSnapshot.objects.all())
 
@@ -136,7 +196,7 @@ class UserAccessServiceUtils:
             else:
                 result = (None, all_locations)
 
-            cache.set(cache_key, result, CACHE_TIMEOUT)
+            cache.set(cache_key, self._dump_access(result), CACHE_TIMEOUT)
             return result
 
         except Exception as e:
