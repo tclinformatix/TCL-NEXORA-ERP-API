@@ -45,8 +45,8 @@ class ERPSignatoryLayerViewSet(viewsets.ViewSet):
     def user_handler(self):
         return UserHandler(self.request)
 
-    @require_hrm_permission('signatory-layers', 'view')
-    @action(detail=False, methods=['GET'], url_path='fetch-erp-signatory-layers', permission_classes=[IsAuthenticated])
+    @require_hrm_permission('erp-signatory-layers', 'view')
+    @action(detail=False, methods=['GET'], url_path='fetch-erp-erp-signatory-layers', permission_classes=[IsAuthenticated])
     def fetch_erp_signatory_layers(self, request):
         """Fetch all layers for a specific engine"""
         try:
@@ -73,7 +73,7 @@ class ERPSignatoryLayerViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    @require_hrm_permission('signatory-layers', 'view')
+    @require_hrm_permission('erp-signatory-layers', 'view')
     @action(detail=False, methods=['GET'], url_path='get-effective-layers', permission_classes=[IsAuthenticated])
     def get_effective_layers(self, request):
         """Preview of the merged layer chain (project signatory layers + engine layers)"""
@@ -98,7 +98,7 @@ class ERPSignatoryLayerViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    @require_hrm_permission('signatory-layers', 'view')
+    @require_hrm_permission('erp-signatory-layers', 'view')
     @action(detail=True, methods=['GET'], url_path='get-erp-signatory-layer', permission_classes=[IsAuthenticated])
     def get_erp_signatory_layer_detail(self, request, pk=None):
         """Get detailed information about a specific layer"""
@@ -117,7 +117,7 @@ class ERPSignatoryLayerViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    @require_hrm_permission('signatory-layers', 'create')
+    @require_hrm_permission('erp-signatory-layers', 'create')
     @action(detail=False, methods=['POST'], url_path='create-erp-signatory-layer', permission_classes=[IsAuthenticated])
     def create_erp_signatory_layer(self, request):
         """Create a new layer for an engine"""
@@ -144,7 +144,7 @@ class ERPSignatoryLayerViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    @require_hrm_permission('signatory-layers', 'update')
+    @require_hrm_permission('erp-signatory-layers', 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-erp-signatory-layer', permission_classes=[IsAuthenticated])
     def update_erp_signatory_layer(self, request, pk=None):
         """Update an existing layer"""
@@ -181,7 +181,7 @@ class ERPSignatoryLayerViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    @require_hrm_permission('signatory-layers', 'delete')
+    @require_hrm_permission('erp-signatory-layers', 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-erp-signatory-layer', permission_classes=[IsAuthenticated])
     def delete_erp_signatory_layer(self, request, pk=None):
         """Delete a layer"""
@@ -212,7 +212,7 @@ class ERPSignatoryLayerViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    @require_hrm_permission('signatory-layers', 'update')
+    @require_hrm_permission('erp-signatory-layers', 'update')
     @action(detail=True, methods=['POST'], url_path='add-signatories', permission_classes=[IsAuthenticated])
     def add_signatories(self, request, pk=None):
         """Add signatories to a layer"""
@@ -254,7 +254,7 @@ class ERPSignatoryLayerViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    @require_hrm_permission('signatory-layers', 'update')
+    @require_hrm_permission('erp-signatory-layers', 'update')
     @action(detail=True, methods=['POST'], url_path='remove-signatories', permission_classes=[IsAuthenticated])
     def remove_signatories(self, request, pk=None):
         """Remove signatories from a layer"""
@@ -290,7 +290,7 @@ class ERPSignatoryLayerViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    @require_hrm_permission('signatory-layers', 'audit-view')
+    @require_hrm_permission('erp-signatory-layers', 'audit-view')
     @action(detail=True, methods=['GET'], url_path='get-erp-signatory-layer-history', permission_classes=[IsAuthenticated])
     def get_erp_signatory_layer_history(self, request, pk=None):
         try:
@@ -317,7 +317,7 @@ class ERPSignatoryLayerViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    @require_hrm_permission('signatory-layers', 'audit-view-model')
+    @require_hrm_permission('erp-signatory-layers', 'audit-view-model')
     @action(detail=False, methods=['GET'], url_path='get-erp-signatory-layer-model-history', permission_classes=[IsAuthenticated])
     def get_erp_signatory_layer_model_history(self, request):
         try:
