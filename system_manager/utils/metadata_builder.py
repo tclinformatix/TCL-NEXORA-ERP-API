@@ -31,10 +31,13 @@ class MetadataBuilder:
         limit=20,
     ):
         if search and search_fields:
-            q = Q()
-            for field in search_fields:
-                q |= Q(**{f"{field}__icontains": search})
-            queryset = queryset.filter(q)
+            combined = Q()
+            for word in search.split():
+                word_q = Q()
+                for field in search_fields:
+                    word_q |= Q(**{f"{field}__icontains": word})
+                combined &= word_q
+            queryset = queryset.filter(combined)
 
         page_param = f"{key}_page"
         try:
