@@ -6,7 +6,7 @@ from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, 
 from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
 from io import BytesIO
 from system_manager.export.pdf.pdf_header_footer.pdf_header_footer_utils import HeaderFooterCanvas
-import os, requests
+import base64, os, requests
 from reportlab.platypus import Image
 from sync_consumer.utils import HRMServiceClient
 from django.core.exceptions import ValidationError
@@ -18,7 +18,11 @@ from django.utils.timezone import localtime
 # The logo is fetched from the HRM microservice (up to a 30s timeout) plus a
 # second image download (10s) on every render — caching the resolved bytes turns
 # a ~40s worst-case network round trip per PDF into one per company per day.
-COMPANY_LOGO_CACHE_PREFIX = 'pdf_company_logo:'
+# The bytes are stored base64-encoded: the production Redis cache uses a JSON
+# serializer, which cannot round-trip raw bytes. The `_b64` suffix keeps any
+# legacy raw-bytes entries (written under a pickle serializer) from being
+# decoded as base64.
+COMPANY_LOGO_CACHE_PREFIX = 'pdf_company_logo_b64:'
 COMPANY_LOGO_CACHE_TIMEOUT = 60 * 60 * 24  # 24h — logos change rarely
 # Short TTL for "this company has no logo" so that case doesn't retry the full
 # HRM round trip on every single render either, but recovers reasonably fast if
@@ -244,22 +248,28 @@ class RequisitionPDFExportUtil:
         # never worth failing (or even slowing down beyond the direct fetch) the
         # whole PDF render over.
         try:
-            cached_bytes = cache.get(cache_key)
+            cached_value = cache.get(cache_key)
         except Exception:
-            cached_bytes = None
+            cached_value = None
 
-        if cached_bytes is not None:
-            if not cached_bytes:
+        if cached_value is not None:
+            if not cached_value:
                 return ''
-            logo = Image(BytesIO(cached_bytes), width=width, height=height)
-            logo.hAlign = 'LEFT'
-            return logo
+            try:
+                cached_bytes = base64.b64decode(cached_value)
+            except Exception:
+                # Undecodable entry — fall through and re-fetch.
+                cached_bytes = None
+            if cached_bytes:
+                logo = Image(BytesIO(cached_bytes), width=width, height=height)
+                logo.hAlign = 'LEFT'
+                return logo
 
         image_bytes = self._fetch_company_logo_bytes(company_reference_id)
         try:
             cache.set(
                 cache_key,
-                image_bytes or b'',
+                base64.b64encode(image_bytes).decode('ascii') if image_bytes else '',
                 COMPANY_LOGO_CACHE_TIMEOUT if image_bytes else COMPANY_LOGO_NEGATIVE_CACHE_TIMEOUT,
             )
         except Exception:
