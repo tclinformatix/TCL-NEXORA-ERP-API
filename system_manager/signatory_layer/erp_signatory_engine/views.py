@@ -187,7 +187,7 @@ class ERPSignatoryEngineViewSet(viewsets.ViewSet):
             )
 
         
-    @require_hrm_permission('erp-signatory-engine', 'view')
+    @require_hrm_permission('erp-signatory-engine', 'audit-view')
     @action(detail=True,methods=['GET'],url_path='get-erp-signatory-engine-history', permission_classes=[IsAuthenticated])
     def get_erp_signatory_engine_history(self, request, pk=None):
         try:
@@ -214,7 +214,7 @@ class ERPSignatoryEngineViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    @require_hrm_permission('erp-signatory-engine', 'view')  
+    @require_hrm_permission('erp-signatory-engine', 'audit-view-model')  
     @action(detail=False,methods=['GET'],url_path='get-erp-signatory-engine-model-history', permission_classes=[IsAuthenticated])
     def get_erp_signatory_engine_model_history(self,request):
         try:
