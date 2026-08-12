@@ -46,7 +46,7 @@ class ERPSignatoryLayerViewSet(viewsets.ViewSet):
         return UserHandler(self.request)
 
     @require_hrm_permission('erp-signatory-layers', 'view')
-    @action(detail=False, methods=['GET'], url_path='fetch-erp-erp-signatory-layers', permission_classes=[IsAuthenticated])
+    @action(detail=False, methods=['GET'], url_path='fetch-erp-signatory-layers', permission_classes=[IsAuthenticated])
     def fetch_erp_signatory_layers(self, request):
         """Fetch all layers for a specific engine"""
         try:
