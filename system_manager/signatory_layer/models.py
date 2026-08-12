@@ -792,12 +792,35 @@ class ERPSignatoryApproval(models.Model):
         
         '''
         from django.utils import timezone
+        from hrm_bridge.utils import is_hrm_bridge_content_type
         try:
             content_type = ContentType.objects.get_for_model(task)
             approvals = []
             context = context or {}
 
             sequence = 0
+
+            # HRM tasks want the Project Manager layer placed after Department
+            # Head; every native ERP task_type keeps the original ordering
+            # (Project Manager first). This only reorders where the block
+            # runs below — it does not change engine.allow_project_manager_first_signatory
+            # gating or its "who" resolution.
+            is_hrm_task = is_hrm_bridge_content_type(content_type)
+
+            def _create_project_manager_layer():
+                nonlocal sequence
+                created = False
+                if engine.allow_project_manager_first_signatory and context.get('project_managers'):
+                    sequence += 1
+                    for pm in context['project_managers']:
+                        approval = ERPSignatoryApproval._make_approval_row(
+                            content_type, task, None, 'project_manager', sequence, pm
+                        )
+                        approvals.append(approval)
+                        created = True
+                return created
+
+            project_manager_layer_created = False
 
             # Submitter — auto-approved, sequence 1. Opt-in per call site.
             if auto_approve_by_submitter:
@@ -833,14 +856,10 @@ class ERPSignatoryApproval(models.Model):
                 approval.save()
                 approvals.append(approval)
 
-            # Project Manager
-            if engine.allow_project_manager_first_signatory and context.get('project_managers'):
-                sequence += 1
-                for pm in context['project_managers']:
-                    approval = ERPSignatoryApproval._make_approval_row(
-                        content_type, task, None, 'project_manager', sequence, pm
-                    )
-                    approvals.append(approval)
+            # Project Manager — native ERP task_types keep it here, first,
+            # ahead of Line Manager/Department Head (unchanged behavior).
+            if not is_hrm_task:
+                project_manager_layer_created = _create_project_manager_layer()
 
             # Line Manager — the caller resolves who the current line
             # manager(s) are itself (e.g. HRM reading its own reporting
@@ -869,6 +888,11 @@ class ERPSignatoryApproval(models.Model):
                     approvals.append(approval)
                     department_head_layer_created = True
 
+            # Project Manager — for HRM task_types only, placed after
+            # Department Head instead of first.
+            if is_hrm_task:
+                project_manager_layer_created = _create_project_manager_layer()
+
             # Project Signatory — the project's own layer chain, inserted before this
             # engine's own layers. Requires the caller to resolve and pass the Project.
             project_layers_created = False
@@ -893,13 +917,14 @@ class ERPSignatoryApproval(models.Model):
                         project_layers_created = True
 
             # Engine's own layers — required unless the project signatory,
-            # line manager, or department head sections above already
-            # supplied at least one layer.
+            # line manager, department head, or project manager sections
+            # above already supplied at least one layer.
             if (
                 not engine.layers.exists()
                 and not project_layers_created
                 and not line_manager_layer_created
                 and not department_head_layer_created
+                and not project_manager_layer_created
             ):
                 raise ValidationError("No signatory layers created")
 

@@ -166,14 +166,19 @@ class HRMSignatoryCreateApprovalsView(HRMSignatoryBaseView):
         task_type, hrm_object_id,
         submitter_employee_id?, auto_approve_by_submitter?,
         line_manager_employee_ids?: [str, ...],
-        department_head_employee_ids?: [str, ...]
+        department_head_employee_ids?: [str, ...],
+        project_manager_employee_ids?: [str, ...]
     }
 
-    line_manager_employee_ids / department_head_employee_ids let HRM supply
-    who it resolved as the current line manager(s) / department head(s) for
+    line_manager_employee_ids / department_head_employee_ids /
+    project_manager_employee_ids let HRM supply who it resolved as the
+    current line manager(s) / department head(s) / project manager(s) for
     this task (something the engine can't compute itself) — only used if the
     engine has allow_line_manager_first_signatory / allow_department_head_
-    first_signatory enabled, same gating as allow_project_manager_first_signatory.
+    first_signatory / allow_project_manager_first_signatory enabled
+    respectively. For HRM tasks, create_approvals_for_task places the
+    project manager layer after department head (unlike native ERP
+    task_types, where it runs first).
     """
 
     @staticmethod
@@ -219,6 +224,8 @@ class HRMSignatoryCreateApprovalsView(HRMSignatoryBaseView):
                 context['line_managers'] = self._resolve_employees(data.get('line_manager_employee_ids'))
             if data.get('department_head_employee_ids'):
                 context['department_heads'] = self._resolve_employees(data.get('department_head_employee_ids'))
+            if data.get('project_manager_employee_ids'):
+                context['project_managers'] = self._resolve_employees(data.get('project_manager_employee_ids'))
 
             approvals = ERPSignatoryApproval.create_approvals_for_task(
                 snapshot, engine, context, auto_approve_by_submitter=auto_approve_by_submitter
