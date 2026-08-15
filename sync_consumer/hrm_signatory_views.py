@@ -88,8 +88,7 @@ def _resolve_task(data):
         raise DjangoValidationError(f"No content type found with id={task_content_type_id}.")
     task_model = content_type.model_class()
     try:
-        print(task_object_id)
-        task = task_model.objects.get(hrm_object_id=task_object_id)
+        task = task_model.objects.get(hrm_object_id=task_object_id,task_type__key=task_type)
     except task_model.DoesNotExist:
         raise DjangoValidationError(f"No {content_type.model} found with pk={task_object_id}.")
     if hasattr(task, 'task_type_id') and task.task_type.key != task_type:
