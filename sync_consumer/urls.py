@@ -13,7 +13,8 @@ from .hrm_signatory_views import (
     HRMSignatoryDeleteApprovalsView,
     HRMSignatoryImportApprovalsView,
     HRMSignatoryResetApprovalsView,
-    HRMSignatoryCheckExistingLayersView
+    HRMSignatoryCheckExistingLayersView,
+    HRMSignatoryEmployeeTasksView,
 )
 from .hrm_payroll_views import (
     HRMPayrollPostAccrualView,
@@ -40,6 +41,7 @@ urlpatterns = [
     path('hrm-signatory/signatory-details/', HRMSignatoryDetailsView.as_view(), name='hrm-signatory-details'),
     path('hrm-signatory/signatory-history/', HRMSignatoryHistoryView.as_view(), name='hrm-signatory-history'),
     path('hrm-signatory/can-employee-action/', HRMSignatoryCanActView.as_view(), name='hrm-signatory-can-act'),
+    path('hrm-signatory/employee-tasks/', HRMSignatoryEmployeeTasksView.as_view(), name='hrm-signatory-employee-tasks'),
     path('hrm-signatory/delete-approvals/', HRMSignatoryDeleteApprovalsView.as_view(), name='hrm-signatory-delete-approvals'),
 
     # Payroll accounting — HRM pays people, ERP records the movement. Writes are idempotent
