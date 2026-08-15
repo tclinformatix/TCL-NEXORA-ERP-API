@@ -1,0 +1,446 @@
+"""
+Payroll / Loan / Advance accounting configuration.
+
+HRM owns the payroll calculation; ERP owns the ledger. These models are the contract
+between them — they say which GL account each payroll component lands in, which journal
+carries the voucher, and which cost center the expense is charged to.
+
+Three models:
+
+* ``PayrollAccountingConfig``  — one per company. The account roles every posting needs,
+  plus the fallbacks used when nothing more specific is mapped.
+* ``PayrollComponentAccountMap`` — per-allowance-type / per-deduction-type account override,
+  keyed on the HRM type id. Falls back to the config's ``*_default`` accounts.
+* ``PayrollLocationCostCenterMap`` — per-working-location cost center override. Needed only
+  where a location carries more than one cost center (see the class docstring).
+
+Nothing here posts. The posting services in ``utils/`` read this configuration and the
+resolvers in ``utils/config_resolver.py`` turn a missing value into a ValidationError that
+names the field an admin has to fill in.
+"""
+
+import uuid
+
+from django.db import models
+
+from snapshot.models import CompanyModelSnapShot
+
+
+# =============================================================================
+# ENUMS
+# =============================================================================
+
+class PayrollComponentKind(models.TextChoices):
+    """The HRM-side catalogues a component account can be mapped from."""
+    ALLOWANCE = 'ALLOWANCE', 'Allowance'
+    DEDUCTION = 'DEDUCTION', 'Deduction'
+    TAX = 'TAX', 'Tax'
+    BONUS = 'BONUS', 'Bonus'
+    OVERTIME = 'OVERTIME', 'Overtime'
+
+
+# =============================================================================
+# COMPANY CONFIGURATION
+# =============================================================================
+
+class PayrollAccountingConfig(models.Model):
+    """
+    One-per-company GL account + journal mapping for payroll, loan and advance postings.
+
+    Two vouchers make up a payroll cycle:
+
+      * **ACCRUAL** (on payroll approval) debits the expense accounts and credits
+        ``salary_payable`` per employee, plus the tax / deduction / loan / advance
+        control accounts. Posted to ``payroll_journal``.
+      * **DISBURSEMENT** (on payment) debits ``salary_payable`` per employee and credits
+        the bank or cash ledger. Posted to ``disbursement_journal``.
+
+    Loan and advance disbursements debit ``employee_loan_receivable`` / ``employee_advance``
+    and credit the same payment sources; their recovery is a credit inside the next ACCRUAL,
+    not a separate voucher.
+
+    Every account field is nullable so a company can be configured incrementally. A field
+    that is still null when a posting needs it raises a ValidationError naming it — see
+    ``utils/config_resolver.py``. Nothing is ever silently skipped.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    company = models.OneToOneField(
+        CompanyModelSnapShot, null=False, blank=False,
+        on_delete=models.PROTECT,
+        related_name='payroll_accounting_config',
+    )
+
+    # ── Journals ─────────────────────────────────────────────────────────────
+    payroll_journal = models.ForeignKey(
+        'accounting.Journal', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='payroll_accrual_journal_config',
+        help_text='PAYROLL category journal carrying the monthly salary ACCRUAL voucher.',
+    )
+    disbursement_journal = models.ForeignKey(
+        'accounting.Journal', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='payroll_disbursement_journal_config',
+        help_text=(
+            'BANK / CASH category journal carrying salary, loan and advance DISBURSEMENT '
+            'vouchers. Falls back to payroll_journal when unset.'
+        ),
+    )
+
+    # ── Expense (debit side of the accrual) ──────────────────────────────────
+    basic_salary_expense = models.ForeignKey(
+        'accounting.Account', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='payroll_basic_salary_expense_config',
+        help_text='ROLE = BASIC SALARY, an EXPENSE. Debited with the sum of employee base salary.',
+    )
+    allowance_expense_default = models.ForeignKey(
+        'accounting.Account', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='payroll_allowance_expense_config',
+        help_text=(
+            'ROLE = ALLOWANCE EXPENSE, an EXPENSE. Fallback for any allowance type with no '
+            'PayrollComponentAccountMap row of its own.'
+        ),
+    )
+    overtime_expense = models.ForeignKey(
+        'accounting.Account', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='payroll_overtime_expense_config',
+        help_text='ROLE = OVERTIME, an EXPENSE. Debited with the overtime portion of gross pay.',
+    )
+    bonus_expense = models.ForeignKey(
+        'accounting.Account', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='payroll_bonus_expense_config',
+        help_text='ROLE = BONUS, an EXPENSE. Debited with the bonus portion of gross pay.',
+    )
+
+    # ── Liability / control (credit side of the accrual) ─────────────────────
+    salary_payable = models.ForeignKey(
+        'accounting.Account', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='payroll_salary_payable_config',
+        help_text=(
+            'ROLE = SALARY PAYABLE, a LIABILITY. Credited per employee on accrual and debited '
+            'per employee on disbursement, so it nets to zero once a run is fully paid. '
+            'Carry a REQUIRED employee sub-ledger policy on this account.'
+        ),
+    )
+    tax_payable = models.ForeignKey(
+        'accounting.Account', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='payroll_tax_payable_config',
+        help_text='ROLE = PAYROLL TAX WITHHELD, a LIABILITY. Credited with employee tax deductions.',
+    )
+    other_deductions_payable_default = models.ForeignKey(
+        'accounting.Account', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='payroll_other_deductions_payable_config',
+        help_text=(
+            'ROLE = OTHER PAYROLL DEDUCTIONS, a LIABILITY. Fallback for any deduction type '
+            'with no PayrollComponentAccountMap row of its own.'
+        ),
+    )
+
+    # ── Employee control accounts (subsidiary-tagged) ────────────────────────
+    employee_loan_receivable = models.ForeignKey(
+        'accounting.Account', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='payroll_employee_loan_config',
+        help_text=(
+            'ROLE = EMPLOYEE LOAN RECEIVABLE, an ASSET. Debited per employee on loan '
+            'disbursement, credited per employee as payroll recovers the principal. '
+            'Carry a REQUIRED employee sub-ledger policy on this account.'
+        ),
+    )
+    employee_advance = models.ForeignKey(
+        'accounting.Account', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='payroll_employee_advance_config',
+        help_text=(
+            'ROLE = EMPLOYEE SALARY ADVANCE, an ASSET. Debited per employee on advance '
+            'disbursement, credited per employee as payroll recovers it. '
+            'Carry a REQUIRED employee sub-ledger policy on this account.'
+        ),
+    )
+
+    # ── Income ───────────────────────────────────────────────────────────────
+    loan_interest_income = models.ForeignKey(
+        'accounting.Account', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='payroll_loan_interest_income_config',
+        help_text=(
+            'ROLE = EMPLOYEE LOAN INTEREST, an INCOME. Credited with the interest portion of a '
+            'loan recovery. Only used once HRM loan interest is enabled; a zero-interest loan '
+            'never touches it.'
+        ),
+    )
+
+    # ── Payment sources (credit side of a disbursement) ──────────────────────
+    default_payroll_bank_account = models.ForeignKey(
+        'bank_management.BankAccount', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='payroll_default_bank_config',
+        help_text=(
+            'Bank account salaries are paid from when a disbursement does not name one. '
+            'Its tagged_ledger_account is the GL account actually credited.'
+        ),
+    )
+    default_cash_account = models.ForeignKey(
+        'accounting.Account', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='payroll_default_cash_config',
+        help_text=(
+            'ROLE = CASH ON HAND, an ASSET. Credited for employees whose payment method is '
+            'CASH. Required only if any employee is paid in cash.'
+        ),
+    )
+
+    # ── Dimensions ───────────────────────────────────────────────────────────
+    # There is deliberately NO company-wide default cost center. A catch-all would absorb
+    # exactly the employees who need a human decision, and absorb them silently — the run
+    # would post, and nobody would learn that a month of salary went somewhere arbitrary.
+    # Unresolved employees are flagged instead, and assigned once, via
+    # PayrollEmployeeCostCenter.
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'Payroll Accounting Config'
+        verbose_name_plural = 'Payroll Accounting Configs'
+
+    def __str__(self):
+        return f"Payroll Config: {getattr(self.company, 'company_name', 'N/A')}"
+
+
+# =============================================================================
+# COMPONENT → ACCOUNT MAPPING
+# =============================================================================
+
+class PayrollComponentAccountMap(models.Model):
+    """
+    Per-component GL account override, keyed on the HRM type id.
+
+    ``PayrollLineItem`` in HRM carries real ``allowance_type`` / ``deduction_type`` foreign
+    keys, so the accrual payload can send stable ids rather than the label-keyed JSON dicts
+    on ``PayrollRecord``. That is what makes this table safe to key on ``component_ref_id``:
+    renaming an allowance in HRM does not break its account mapping.
+
+    Unmapped components fall back to ``PayrollAccountingConfig.allowance_expense_default`` /
+    ``other_deductions_payable_default``, so this table is an optimisation for companies that
+    want a granular chart of accounts, never a prerequisite for posting.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    company = models.ForeignKey(
+        CompanyModelSnapShot, null=False, blank=False,
+        on_delete=models.PROTECT,
+        related_name='payroll_component_maps',
+    )
+
+    component_kind = models.CharField(
+        max_length=20, null=False, blank=False,
+        choices=PayrollComponentKind.choices,
+    )
+    component_ref_id = models.CharField(
+        max_length=64, null=False, blank=False,
+        help_text='HRM AllowanceType / DeductionType primary key, as a string.',
+    )
+    component_label = models.CharField(
+        max_length=255, null=True, blank=True,
+        help_text='Denormalised HRM label, for the configuration UI only. Never matched on.',
+    )
+
+    account = models.ForeignKey(
+        'accounting.Account', null=False, blank=False,
+        on_delete=models.PROTECT,
+        related_name='payroll_component_maps',
+        help_text=(
+            'EXPENSE account for ALLOWANCE / BONUS / OVERTIME kinds; LIABILITY account for '
+            'DEDUCTION / TAX kinds.'
+        ),
+    )
+    is_active = models.BooleanField(default=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'Payroll Component Account Map'
+        verbose_name_plural = 'Payroll Component Account Maps'
+        ordering = ['company', 'component_kind', 'component_label']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['company', 'component_kind', 'component_ref_id'],
+                name='uniq_payroll_component_map',
+            ),
+        ]
+        indexes = [
+            models.Index(fields=['company', 'component_kind']),
+        ]
+
+    def __str__(self):
+        label = self.component_label or self.component_ref_id
+        return f"{self.get_component_kind_display()}: {label} → {getattr(self.account, 'code', 'N/A')}"
+
+
+# =============================================================================
+# LOCATION → COST CENTER MAPPING
+# =============================================================================
+
+class PayrollLocationCostCenterMap(models.Model):
+    """
+    Per-working-location cost center override.
+
+    ``JournalLine.cost_center`` is not nullable, so every payroll expense line needs one, and
+    the dimension chosen is the employee's working location. Resolution order is:
+
+      1. this table, if a row exists for the location;
+      2. a ``CostCenter`` at that location — the only one if there is one, else the first by
+         id (stable across months, since names can be edited but ids cannot);
+      3. ``PayrollAccountingConfig.default_cost_center``;
+      4. ValidationError naming the employee and the location.
+
+    Step 2 is why this table is usually empty and entirely optional. Where a location carries
+    several cost centers the payroll data cannot say which is meant — an employee record has
+    a working location, not a cost center — so one is picked rather than blocking the run,
+    and the location stays traceable from whichever is charged. This table exists for the
+    case where a *specific* center should be charged instead of the one picked.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    company = models.ForeignKey(
+        CompanyModelSnapShot, null=False, blank=False,
+        on_delete=models.PROTECT,
+        related_name='payroll_location_cost_center_maps',
+    )
+
+    location_reference_id = models.CharField(
+        max_length=50, null=False, blank=False,
+        help_text=(
+            'HRM location id, matching EmployeeModelSnapshot.working_location_id and '
+            'LocationModelSnapshot.reference_id.'
+        ),
+    )
+    location_label = models.CharField(
+        max_length=255, null=True, blank=True,
+        help_text='Denormalised location name, for the configuration UI only.',
+    )
+
+    cost_center = models.ForeignKey(
+        'cost_center.CostCenter', null=False, blank=False,
+        on_delete=models.PROTECT,
+        related_name='payroll_location_maps',
+    )
+    is_active = models.BooleanField(default=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'Payroll Location Cost Center Map'
+        verbose_name_plural = 'Payroll Location Cost Center Maps'
+        ordering = ['company', 'location_label']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['company', 'location_reference_id'],
+                name='uniq_payroll_location_cost_center_map',
+            ),
+        ]
+        indexes = [
+            models.Index(fields=['company', 'location_reference_id']),
+        ]
+
+    def __str__(self):
+        label = self.location_label or self.location_reference_id
+        return f"Location {label} → {getattr(self.cost_center, 'cost_center_name', 'N/A')}"
+
+
+# =============================================================================
+# EMPLOYEE → COST CENTER ASSIGNMENT
+# =============================================================================
+
+class PayrollEmployeeCostCenter(models.Model):
+    """
+    The cost center an individual employee's payroll is charged to.
+
+    Highest-priority answer in the resolution chain, and the one a human actually decided.
+    It exists because location alone does not always produce an answer: an employee may work
+    at a location with no cost center, at a location that has not synced, or at none at all.
+    Those employees are **flagged when a payroll run is created** rather than absorbed by a
+    default, because a default would hide the very case that needs deciding.
+
+    The workflow this supports:
+
+      1. Payroll run is created → ERP reports which employees have no cost center.
+      2. The user assigns one to each (individually or in bulk).
+      3. The assignment persists, so the same employee is never asked about again.
+      4. It stays editable — a transfer or a reorganisation changes where someone is charged.
+
+    Because step 3 is the point, an assignment is not scoped to a pay period or a run. It is
+    a standing fact about the employee until someone changes it. Historical vouchers are
+    unaffected by a later edit: a JournalLine stores its cost center at posting time.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    company = models.ForeignKey(
+        CompanyModelSnapShot, null=False, blank=False,
+        on_delete=models.PROTECT,
+        related_name='payroll_employee_cost_centers',
+    )
+    employee = models.ForeignKey(
+        'snapshot.EmployeeModelSnapshot', null=False, blank=False,
+        on_delete=models.PROTECT,
+        related_name='payroll_cost_center_assignments',
+    )
+    cost_center = models.ForeignKey(
+        'cost_center.CostCenter', null=False, blank=False,
+        on_delete=models.PROTECT,
+        related_name='payroll_employee_assignments',
+    )
+
+    # Why the assignment was needed, captured when it was created. Purely informational,
+    # but it is what lets someone later ask "why does this person have an override?".
+    ASSIGNMENT_REASONS = (
+        ('NO_COST_CENTER', 'Working location has no cost center'),
+        ('LOCATION_NOT_SYNCED', 'Working location not synced to ERP'),
+        ('NO_LOCATION', 'Employee has no working location'),
+        ('MANUAL_OVERRIDE', 'Manually overridden'),
+    )
+    assignment_reason = models.CharField(
+        max_length=30, choices=ASSIGNMENT_REASONS, default='MANUAL_OVERRIDE',
+    )
+
+    is_active = models.BooleanField(
+        default=True,
+        help_text=(
+            'Deactivate to fall back to location-based resolution. The employee will be '
+            'flagged again if the location still resolves to nothing.'
+        ),
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'Payroll Employee Cost Center'
+        verbose_name_plural = 'Payroll Employee Cost Centers'
+        ordering = ['company', 'employee']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['company', 'employee'],
+                name='uniq_payroll_employee_cost_center',
+            ),
+        ]
+        indexes = [
+            models.Index(fields=['company', 'is_active']),
+        ]
+
+    def __str__(self):
+        return (
+            f"{getattr(self.employee, 'employee_full_name', self.employee_id)} → "
+            f"{getattr(self.cost_center, 'cost_center_name', 'N/A')}"
+        )

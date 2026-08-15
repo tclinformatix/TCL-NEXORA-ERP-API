@@ -24,11 +24,14 @@ flowchart LR
     COA --> ASSET[AssetCategoryGLConfig\n1 / category]
     COA --> TREAS[TreasuryAccountingConfig\n1 / company]
     COA --> TAX[TaxCode.gl_account\n1 / code]
+    COA --> PAY[PayrollAccountingConfig\n1 / company]
     PROC --> PE[PostingEngine]
     INV --> PE
     ASSET --> PE
     TREAS --> PE
     TAX --> PE
+    PAY --> PE
+    HRM[HRM payroll / loans / advances] -->|signed HTTP| PAY
 ```
 
 ---
@@ -171,6 +174,7 @@ The two most common cross-module resolutions:
 | Fixed assets | `AssetCategoryGLConfig` | accounting admin | first depreciation run |
 | Bank & treasury | `TreasuryAccountingConfig` | `treasury-config/` | first bank txn / payment / receipt |
 | Tax | `TaxCode` | `tax-codes/` | first taxed PO/bill |
+| Payroll (HRM) | `PayrollAccountingConfig` + `PayrollEmployeeCostCenter` | `payroll-accounting-config/`, `payroll-employee-cost-center/` | first payroll **approval** — the accrual posts then, not at payment |
 
 ---
 

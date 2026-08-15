@@ -8,6 +8,7 @@ from decimal import Decimal
 from django.db.models import Sum, DecimalField
 from django.db.models.functions import Coalesce
 
+from accounting.constants import BALANCE_STATUSES
 from accounting.models import JournalLine
 from procurement.purchase_payable.models import PayableStatus
 from accounting.payment_management.models import PaymentType, PaymentMethod, PaymentStatus
@@ -18,7 +19,7 @@ from tests.bank_treasury.base import BankTreasuryBase, TODAY
 
 
 def _account_balance(account, subsidiary_entity=None):
-    qs = JournalLine.objects.filter(entry__status='POSTED', account=account)
+    qs = JournalLine.objects.filter(entry__status__in=BALANCE_STATUSES, account=account)
     if subsidiary_entity is not None:
         qs = qs.filter(subsidiary_entity=subsidiary_entity)
     agg = qs.aggregate(

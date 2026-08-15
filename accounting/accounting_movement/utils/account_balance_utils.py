@@ -5,6 +5,7 @@ from typing import Dict, Any, Set
 from django.db.models import Sum, DecimalField
 from django.db.models.functions import Coalesce
 from django.core.exceptions import ValidationError
+from accounting.constants import BALANCE_STATUSES
 from accounting.models import Account
 from accounting.models import (JournalLine,JournalEntry, JournalEntryDraftUpdateInfo,
                                JournalEntrySubmittedBy)
@@ -21,14 +22,17 @@ class AccountBalanceUtils:
     Utils to calculate hierarchical account balances.
     
     Calculation Logic:
-    - Opening Balance: Sum of (debit - credit) for POSTED entries before start_date
-    - Period Debit: Sum of debits within date range for POSTED entries
-    - Period Credit: Sum of credits within date range for POSTED entries
+    - Opening Balance: Sum of (debit - credit) for balance-bearing entries before start_date
+    - Period Debit: Sum of debits within date range for balance-bearing entries
+    - Period Credit: Sum of credits within date range for balance-bearing entries
     - Closing Balance: Opening Balance + Total Debit - Total Credit
-    
+
     Balance Aggregation:
     - Each account's balance includes transactions from itself AND all descendants
-    - Only POSTED journal entries are considered
+    - Balance-bearing entries are POSTED and REVERSED (accounting.constants.BALANCE_STATUSES).
+      REVERSED is included so a reversal nets to zero: the mirror voucher is POSTED while the
+      original is flipped to REVERSED, so counting POSTED alone would include the mirror,
+      drop the original, and report a phantom balance of the reversed amount.
 
     Logic Flow for separate methods:
     -> Account Selected -> Will return Child Accounts and total balances (loops until an account has no children) for the date range
@@ -36,7 +40,9 @@ class AccountBalanceUtils:
     -> Journal Entry Selected -> Wil return full journal lines of that journal entry
     """
     
+    # Retained for any caller that still reads it; balance queries use BALANCE_STATUSES.
     POSTED_STATUS = 'POSTED'
+    BALANCE_STATUSES = BALANCE_STATUSES
 
     @staticmethod
     def _parse_date(value):
@@ -135,12 +141,16 @@ class AccountBalanceUtils:
     
     def _get_posted_journal_line_querysets(self, account_ids: Set[int]):
         """
-        Get base queryset for posted journal lines for given accounts.
+        Get base queryset for balance-bearing journal lines for given accounts.
+
+        POSTED **and** REVERSED — see accounting.constants.BALANCE_STATUSES. A reversal
+        posts a mirror as POSTED and flips the original to REVERSED, so both sides have to
+        be summed for the pair to cancel out.
         """
-        
+
         return JournalLine.objects.select_related('entry','subsidiary_entity').filter(
             entry__company=self.company,
-            entry__status=self.POSTED_STATUS,
+            entry__status__in=self.BALANCE_STATUSES,
             account_id__in=account_ids,
         )
     

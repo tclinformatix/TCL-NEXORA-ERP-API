@@ -43,6 +43,12 @@ def get_entity_type_for_model(model_name: str) -> str | None:
         'vendor': SubsidiaryEntityType.SUPPLIER,
         'customer': SubsidiaryEntityType.CUSTOMER,
         'employee': SubsidiaryEntityType.EMPLOYEE,
+        # HRM employees live in ERP as `snapshot.EmployeeModelSnapshot`, which is
+        # what `auto_register_signals()` actually connects. Without this key the
+        # lookup below missed, the post_save handler returned at its
+        # `if not entity_type` guard, and no EMPLOYEE SubsidiaryEntity was ever
+        # created. 'employee' is kept above for any directly-named sender.
+        'employeemodelsnapshot': SubsidiaryEntityType.EMPLOYEE,
         'project': SubsidiaryEntityType.PROJECT,
         'equipment': SubsidiaryEntityType.EQUIPMENT,
     }
@@ -112,8 +118,11 @@ def get_company_from_instance(instance):
     company_ref_id = getattr(instance, 'company_reference_id', None)
     if company_ref_id:
         try:
+            # The snapshot model holds the HRM company id in `reference_id`;
+            # filtering on `company_reference_id` raised FieldError, which the
+            # bare except below swallowed, so this branch always returned None.
             company = CompanyModelSnapShot.objects.filter(
-                company_reference_id=company_ref_id
+                reference_id=company_ref_id
             ).first()
             if company:
                 return company

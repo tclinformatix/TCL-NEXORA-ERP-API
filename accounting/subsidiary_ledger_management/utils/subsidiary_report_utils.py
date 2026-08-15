@@ -3,6 +3,7 @@ from decimal import Decimal
 from rest_framework.exceptions import ValidationError
 from django.db.models import Sum,Count
 
+from accounting.constants import BALANCE_STATUSES
 from accounting.models import JournalLine,Account
 from snapshot.models import CompanyModelSnapShot
 
@@ -67,10 +68,13 @@ class SubsidiaryLedgerReportUtils:
             except SubsidiaryEntity.DoesNotExist:
                 raise ValidationError(f"Subsidiary entity with ID {subsidiary_entity_id} not found.")
 
-            # Base query - only POSTED journal entries
+            # Base query - balance-bearing journal entries (POSTED + REVERSED, see
+            # accounting.constants.BALANCE_STATUSES). REVERSED is included so a reversed
+            # voucher and its mirror cancel out in the statement instead of leaving a
+            # phantom movement of the reversed amount against the entity.
             lines_query = JournalLine.objects.filter(
                 subsidiary_entity=entity,
-                entry__status='POSTED',
+                entry__status__in=BALANCE_STATUSES,
                 entry__company=company
             ).select_related(
                 'entry', 'entry__journal', 'account'
@@ -91,7 +95,7 @@ class SubsidiaryLedgerReportUtils:
             if date_from:
                 opening_lines = JournalLine.objects.filter(
                     subsidiary_entity=entity,
-                    entry__status='POSTED',
+                    entry__status__in=BALANCE_STATUSES,
                     entry__company=company,
                     entry__date__lt=date_from
                 )
@@ -205,10 +209,12 @@ class SubsidiaryLedgerReportUtils:
             except Account.DoesNotExist:
                 raise ValidationError(f"Account with ID {account_id} not found.")
 
-            # Base query - only POSTED journal entries with subsidiary entity
+            # Base query - balance-bearing journal entries with a subsidiary entity. Must
+            # match the control account's own balance (AccountBalanceUtils), or the
+            # per-entity breakdown would not sum to it whenever a voucher was reversed.
             lines_query = JournalLine.objects.filter(
                 account=account,
-                entry__status='POSTED',
+                entry__status__in=BALANCE_STATUSES,
                 entry__company=company,
                 subsidiary_entity__isnull=False
             ).select_related('subsidiary_entity')

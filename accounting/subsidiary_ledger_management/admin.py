@@ -4,6 +4,8 @@ from django.db.models import Sum
 from django.utils.safestring import mark_safe
 from django.http import HttpResponse
 
+from accounting.constants import BALANCE_STATUSES
+
 from .models import (
     SubsidiaryEntity,
     AccountSubLedgerPolicy,
@@ -254,8 +256,10 @@ class SubsidiaryEntityAdmin(admin.ModelAdmin):
         posted_lines = obj.journal_lines.filter(entry__status='POSTED').count()
         draft_lines = obj.journal_lines.filter(entry__status='DRAFT').count()
         
-        # Calculate totals
-        totals = obj.journal_lines.filter(entry__status='POSTED').aggregate(
+        # Calculate totals. Balance-bearing statuses (POSTED + REVERSED) rather than the
+        # POSTED count above: the counts describe entry states, this is a balance, and a
+        # reversal only nets to zero when both sides are summed.
+        totals = obj.journal_lines.filter(entry__status__in=BALANCE_STATUSES).aggregate(
             total_debit=Sum('debit'),
             total_credit=Sum('credit')
         )

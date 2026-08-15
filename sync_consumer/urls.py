@@ -15,6 +15,15 @@ from .hrm_signatory_views import (
     HRMSignatoryResetApprovalsView,
     HRMSignatoryCheckExistingLayersView
 )
+from .hrm_payroll_views import (
+    HRMPayrollPostAccrualView,
+    HRMPayrollPostDisbursementView,
+    HRMPayrollPostLoanDisbursementView,
+    HRMPayrollPostAdvanceDisbursementView,
+    HRMPayrollReverseVoucherView,
+    HRMPayrollBankAccountsView,
+    HRMPayrollConfigStatusView,
+)
 
 urlpatterns = [
     path('webhook/', WebhookReceiverView.as_view(), name='sync-webhook'),
@@ -32,4 +41,14 @@ urlpatterns = [
     path('hrm-signatory/signatory-history/', HRMSignatoryHistoryView.as_view(), name='hrm-signatory-history'),
     path('hrm-signatory/can-employee-action/', HRMSignatoryCanActView.as_view(), name='hrm-signatory-can-act'),
     path('hrm-signatory/delete-approvals/', HRMSignatoryDeleteApprovalsView.as_view(), name='hrm-signatory-delete-approvals'),
+
+    # Payroll accounting — HRM pays people, ERP records the movement. Writes are idempotent
+    # on the HRM object id; the two GETs are HRM's preflight before it lets anyone press pay.
+    path('hrm-payroll/post-accrual/', HRMPayrollPostAccrualView.as_view(), name='hrm-payroll-post-accrual'),
+    path('hrm-payroll/post-disbursement/', HRMPayrollPostDisbursementView.as_view(), name='hrm-payroll-post-disbursement'),
+    path('hrm-payroll/post-loan-disbursement/', HRMPayrollPostLoanDisbursementView.as_view(), name='hrm-payroll-post-loan-disbursement'),
+    path('hrm-payroll/post-advance-disbursement/', HRMPayrollPostAdvanceDisbursementView.as_view(), name='hrm-payroll-post-advance-disbursement'),
+    path('hrm-payroll/reverse-voucher/', HRMPayrollReverseVoucherView.as_view(), name='hrm-payroll-reverse-voucher'),
+    path('hrm-payroll/bank-accounts/', HRMPayrollBankAccountsView.as_view(), name='hrm-payroll-bank-accounts'),
+    path('hrm-payroll/config-status/', HRMPayrollConfigStatusView.as_view(), name='hrm-payroll-config-status'),
 ]

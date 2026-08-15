@@ -85,7 +85,8 @@ INSTALLED_APPS = [
     'accounting.trade_finance',
     'accounting.cash_forecasting',
     'accounting.fx_management',
-    
+    'accounting.payroll_accounting',
+
     'business_company',
     'sync_consumer',
     
