@@ -1,5 +1,7 @@
 import json
+import logging
 from django.contrib.contenttypes.models import ContentType
+from django.db import transaction
 from django.utils import timezone
 from django_countries.fields import Country
 from decimal import Decimal
@@ -8,6 +10,8 @@ from uuid import UUID
 from django.core.files.base import File
 from django.core.files.uploadedfile import InMemoryUploadedFile, TemporaryUploadedFile
 from django.db import models
+
+logger = logging.getLogger(__name__)
 
 
 class AuditLogMixin:
@@ -28,6 +32,16 @@ class AuditLogMixin:
             changes: Dictionary of changes made (for CREATE/UPDATE/DELETE)
             operation: Optional description of the operation performed
             additional_context: Any additional context to store (dict)
+
+        Never raises: audit logging must not fail the operation it is recording.
+
+        The ``atomic`` block below is what makes that promise true. Almost every caller runs
+        inside a transaction, and on PostgreSQL a failed statement aborts the whole
+        transaction — so catching the exception here was not enough. The INSERT had already
+        poisoned the transaction, and the *next* query, somewhere in the caller, died with a
+        confusing ``TransactionManagementError`` that pointed nowhere near the audit log.
+        Wrapping the INSERT in its own savepoint means a failure rolls back only the INSERT
+        and the caller's transaction survives intact.
         """
         try:
             from audit.models import CRUDLog
@@ -59,26 +73,31 @@ class AuditLogMixin:
             if additional_context:
                 additional_context = self.make_json_serializable(additional_context)
             
-            # Create audit log entry
-            CRUDLog.objects.create(
-                user_type=user_data['user_type'],
-                user_content_type=user_data['user_content_type'],
-                user_id=user_data['user_id'],
-                user_display_name=user_data['user_display_name'],
-                content_type=content_type,
-                object_id=object_id,
-                object_display_name=object_display_name,
-                action=action,
-                timestamp=timezone.now(),
-                ip_address=ip_address,
-                user_agent=user_agent,
-                changes=changes,
-                operation=operation,
-                additional_context=additional_context
-            )
+            # Savepoint: see the docstring. Without it a failed INSERT takes the caller's
+            # transaction down with it.
+            with transaction.atomic():
+                CRUDLog.objects.create(
+                    user_type=user_data['user_type'],
+                    user_content_type=user_data['user_content_type'],
+                    user_id=user_data['user_id'],
+                    user_display_name=user_data['user_display_name'],
+                    content_type=content_type,
+                    object_id=object_id,
+                    object_display_name=object_display_name,
+                    action=action,
+                    timestamp=timezone.now(),
+                    ip_address=ip_address,
+                    user_agent=user_agent,
+                    changes=changes,
+                    operation=operation,
+                    additional_context=additional_context
+                )
         except Exception as e:
             # Log the error but don't fail the main operation
-            print(f"Failed to create audit log: {str(e)}")
+            logger.warning(
+                "Failed to create audit log for %s on %s: %s",
+                action, getattr(instance, 'pk', instance), e,
+            )
     
     def _get_client_ip(self, request):
         """

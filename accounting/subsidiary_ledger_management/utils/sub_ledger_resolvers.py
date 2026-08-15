@@ -76,6 +76,31 @@ class ResolversAndValidators:
         except Exception:
             return None
 
+    def resolve_employee_subsidiary(self, company, employee) -> Optional[SubsidiaryEntity]:
+        """
+        Return the EMPLOYEE SubsidiaryEntity for an employee snapshot (create-or-get), so payroll,
+        loan and advance vouchers can break the salary-payable / loan-receivable / advance control
+        accounts down per employee. Best-effort: returns None on any failure, matching the project
+        and warehouse resolvers above.
+
+        NOTE for payroll callers: the employee control accounts carry a REQUIRED sub-ledger policy,
+        so a None here becomes an untagged line that fails opaquely inside PostingEngine. Payroll
+        posting goes through payroll_accounting.utils.employee_subsidiary_resolver, which turns a
+        None into a ValidationError naming the employee. `company` comes from the document.
+        """
+        if not company or not employee:
+            return None
+        try:
+            return self.resolve_subsidiary_entity(
+                company=company,
+                entity_type=SubsidiaryEntityType.EMPLOYEE,
+                obj=employee,
+                code=getattr(employee, "employee_id", "") or "",
+                display_name=getattr(employee, "employee_full_name", "") or str(employee),
+            )
+        except Exception:
+            return None
+
     def get_account_subledger_policy(self,company, account) -> Optional[AccountSubLedgerPolicy]:
         return AccountSubLedgerPolicy.objects.filter(
             company=company,
@@ -99,12 +124,15 @@ class ResolversAndValidators:
             if not policy:
                 continue
 
-            if policy.strictness == SubLedgerStrictness.REQUIRED and not line.subsidiary_entity.id:
+            # `subsidiary_entity` is nullable — reading `.id` off it raised
+            # AttributeError instead of the ValidationError this is meant to
+            # produce. Use the FK id column, which is None when untagged.
+            if policy.strictness == SubLedgerStrictness.REQUIRED and not line.subsidiary_entity_id:
                 raise ValidationError(
                     f"Line {line.line_no}: account {line.account.id} requires a subsidiary entity."
                 )
 
-            if line.subsidiary_entity.id:
+            if line.subsidiary_entity_id:
                 policy.validate_entity(line.subsidiary_entity)
                 if not line.subsidiary_entity.is_active:
                     raise ValidationError(f"Line {line.line_no}: subsidiary entity is inactive.")

@@ -11,6 +11,7 @@ import logging
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
+from django.db.models import Q
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_exempt
 from rest_framework import status as STATUS
@@ -87,8 +88,7 @@ def _resolve_task(data):
         raise DjangoValidationError(f"No content type found with id={task_content_type_id}.")
     task_model = content_type.model_class()
     try:
-        print(task_object_id)
-        task = task_model.objects.get(hrm_object_id=task_object_id)
+        task = task_model.objects.get(hrm_object_id=task_object_id,task_type__key=task_type)
     except task_model.DoesNotExist:
         raise DjangoValidationError(f"No {content_type.model} found with pk={task_object_id}.")
     if hasattr(task, 'task_type_id') and task.task_type.key != task_type:
@@ -493,6 +493,21 @@ class HRMSignatoryCanActView(HRMSignatoryBaseView):
             can_action, message = ERPSignatoryApproval.can_employee_action_now(
                 employee, snapshot, allow_time=True
             )
+            # Last-layer signatories can always override-approve/override-reject
+            # the whole task (see ERPSignatoryApproval.override_approve /
+            # override_reject) regardless of engine.allow_roles_to_override and
+            # regardless of whether earlier layers are still pending —
+            # can_employee_action_now alone doesn't grant that (its override
+            # branch is gated behind allow_roles_to_override), so without this
+            # a last-layer signatory would be told "not your turn" even though
+            # override_approve would succeed for them right now. Same pattern
+            # already used by accounting/journal/serializers.py and
+            # boq_budgeting_line_serializer.py for their own can-edit checks.
+            if not can_action:
+                content_type = ContentType.objects.get_for_model(snapshot)
+                if ERPSignatoryApproval._is_last_layer_signatory(employee, content_type, str(snapshot.pk)):
+                    can_action = True
+                    message = "Authorized via last-layer override permission."
             return Response(
                 {'success': True, 'can_action': can_action, 'message': message},
                 status=STATUS.HTTP_200_OK,
@@ -501,6 +516,55 @@ class HRMSignatoryCanActView(HRMSignatoryBaseView):
             return self._error(e)
         except Exception as e:
             logger.error("HRM can-employee-action failed: %s", e, exc_info=True)
+            return self._error(e, STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class HRMSignatoryEmployeeTasksView(HRMSignatoryBaseView):
+    """
+    GET ?task_type=&employee_id=&company_id=
+
+    Bulk membership lookup: which HRM tasks of this task_type is the employee
+    a signatory on, at any layer (any sequence, current round), regardless of
+    whether it's currently their turn — as opposed to can-employee-action,
+    which answers "can they act right now" for a single task. Exists so HRM
+    list views can filter a whole queryset to "records I'm a signatory on"
+    with one ERP call instead of one per candidate record.
+    """
+
+    def get(self, request):
+        try:
+            task_type_key = request.query_params.get('task_type')
+            employee_id = request.query_params.get('employee_id')
+            company_ref = request.query_params.get('company_id')
+            if not task_type_key or not employee_id:
+                raise DjangoValidationError("'task_type' and 'employee_id' are required.")
+
+            snapshot_content_type = ContentType.objects.get_for_model(HRMTaskSnapshot)
+
+            snapshots = HRMTaskSnapshot.objects.filter(task_type__key=task_type_key)
+            if company_ref:
+                snapshots = snapshots.filter(company__reference_id=str(company_ref), company__reference_source='hrm')
+
+            snapshots_by_id = {str(pk): hrm_object_id for pk, hrm_object_id in snapshots.values_list('pk', 'hrm_object_id')}
+
+            approvals = ERPSignatoryApproval.objects.filter(
+                task_content_type=snapshot_content_type,
+                task_object_id__in=list(snapshots_by_id.keys()),
+            ).filter(
+                Q(role_approvers__employee_id=employee_id) |
+                Q(approver_employee_id=employee_id)
+            ).values_list('task_object_id', flat=True).distinct()
+
+            hrm_object_ids = [snapshots_by_id[task_object_id] for task_object_id in approvals if task_object_id in snapshots_by_id]
+
+            return Response(
+                {'success': True, 'hrm_object_ids': hrm_object_ids},
+                status=STATUS.HTTP_200_OK,
+            )
+        except DjangoValidationError as e:
+            return self._error(e)
+        except Exception as e:
+            logger.error("HRM signatory-employee-tasks failed: %s", e, exc_info=True)
             return self._error(e, STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
 

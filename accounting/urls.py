@@ -13,6 +13,7 @@ from .loan_management.urls import router as loan_router
 from .trade_finance.urls import router as trade_finance_router
 from .cash_forecasting.urls import router as forecast_router
 from .fx_management.urls import router as fx_router
+from .payroll_accounting.urls import router as payroll_accounting_router
 from .reports.bank_treasury.urls import router as bt_report_router
 from cost_center.urls import router as cost_center_router
 from .configuration.views.currency_viewset import CurrencyViewSet
@@ -209,6 +210,10 @@ urlpatterns = [
     path('', include(trade_finance_router.urls)),
     path('', include(forecast_router.urls)),
     path('', include(fx_router.urls)),
+    # Mandatory: registry.load_all_permission_modules() resolves the root URLConf to
+    # trigger @require_hrm_permission at import time. An unmounted viewset silently
+    # vanishes from the permission registry and every non-superuser gets a permanent 403.
+    path('', include(payroll_accounting_router.urls)),
     path('', include(bt_report_router.urls)),
     path('', include(cost_center_router.urls)),
 ]
