@@ -9,15 +9,23 @@ from accounting.bank_management.models import (
 # ── Bank ─────────────────────────────────────────────────────────────────────
 class BankSerializer(serializers.ModelSerializer):
     company_name = serializers.CharField(source='company.company_name', read_only=True)
+    # Annotated by the list endpoint only, so this reads it defensively: the
+    # single-object and write paths reuse this serializer and never carry the
+    # annotation, and they must not blow up looking for it. Branches stay
+    # optional by design — the count only lets the UI point out a bank with none.
+    branch_count = serializers.SerializerMethodField()
 
     class Meta:
         model = Bank
         fields = [
             'id', 'company', 'company_name', 'name', 'short_name',
             'swift_code', 'country', 'address',
-            'contact_information', 'status', 'is_active', 'created_at',
+            'contact_information', 'status', 'is_active', 'branch_count', 'created_at',
         ]
         read_only_fields = ['id', 'created_at']
+
+    def get_branch_count(self, obj):
+        return getattr(obj, 'branch_count', None)
 
 
 class BankBranchSerializer(serializers.ModelSerializer):

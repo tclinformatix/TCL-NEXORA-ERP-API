@@ -16,6 +16,7 @@ from ..base import (
     breakdown_section, card, cards_section, chart, column,
     fmt_date, fmt_int, fmt_number, info_section,
 )
+from ..catalogue.registry import window_days
 
 ITEM_TYPE_LABELS = {'BUDGETED_BOQ_ITEMS': 'Budgeted BOQ', 'GENERAL_ITEMS': 'General'}
 
@@ -33,7 +34,7 @@ class SpendAnalysisReport(BaseRequisitionReport):
         cost_center = ctx.resolve_cost_center(params, company)
         statuses = ctx.status_filter(params)
         basis = ctx.date_basis(params)
-        date_from, date_to = ctx.date_range(params, default_days=90)
+        date_from, date_to = ctx.date_range(params, default_days=window_days('spend-analysis'))
 
         requisitions = ctx.base_queryset(company).filter(requisition_status__in=statuses)
         if project:
