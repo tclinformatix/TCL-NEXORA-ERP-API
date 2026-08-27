@@ -142,6 +142,13 @@ GitHub.sublime-settings
 
 # Custom data migrator mapping files
 mappings/
+# The per-module exports (instruction 7 puts them in each module's own folder).
+# They are exports, not the source of truth - the MigrationMap table is - and
+# they carry one target database's UUIDs, so they are meaningless anywhere else.
+# Any run rewrites them.
+data_migrator/**/*mappings.json
+data_migrator/**/*_report.json
+data_migrator/**/*_payload.json
 
 Media_Files/
 # Logs

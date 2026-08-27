@@ -13,6 +13,7 @@ from ..base import (
     breakdown_section, card, cards_section, chart, column,
     fmt_date, fmt_int, fmt_number, info_section, table_section,
 )
+from ..catalogue.registry import window_days
 
 TRUNC_FUNCS = {'day': TruncDay, 'week': TruncWeek, 'month': TruncMonth}
 
@@ -37,7 +38,7 @@ class TrendReport(BaseRequisitionReport):
         project = ctx.resolve_project(params, company)
         period = (params.get('period') or 'month').strip().lower()
         trunc = TRUNC_FUNCS.get(period, TruncMonth)
-        date_from, date_to = ctx.date_range(params, default_days=365)
+        date_from, date_to = ctx.date_range(params, default_days=window_days('trend'))
 
         requisitions = ctx.base_queryset(company).filter(
             created_at__date__gte=date_from, created_at__date__lte=date_to)

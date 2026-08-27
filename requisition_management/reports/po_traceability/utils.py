@@ -16,6 +16,7 @@ from ..base import (
     breakdown_section, card, cards_section, chart, column,
     fmt_date, fmt_int, fmt_number, info_section, table_section,
 )
+from ..catalogue.registry import window_days
 from ..base.domain import scope_to_company
 
 DETAIL_COLUMNS = [
@@ -42,7 +43,7 @@ class POTraceabilityReport(BaseRequisitionReport):
         ctx = self.ctx
         company = ctx.resolve_company(params)
         project = ctx.resolve_project(params, company)
-        date_from, date_to = ctx.date_range(params, default_days=90)
+        date_from, date_to = ctx.date_range(params, default_days=window_days('po-traceability'))
         po_status = params.get('po_status')
         vendor_id = params.get('vendor')
 

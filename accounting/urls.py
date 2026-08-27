@@ -216,4 +216,10 @@ urlpatterns = [
     path('', include(payroll_accounting_router.urls)),
     path('', include(bt_report_router.urls)),
     path('', include(cost_center_router.urls)),
+
+    # The reports hub. Its own router (accounting/reports/urls.py) is mounted under a
+    # prefix rather than flat, so every report lives at
+    # /api/accounting/reports/<slug>/{preview,pdf,excel}/ and the frontend needs one
+    # base path. The mandatory-mount note above applies to it too.
+    path('reports/', include('accounting.reports.urls')),
 ]

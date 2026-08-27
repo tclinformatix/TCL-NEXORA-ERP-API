@@ -179,8 +179,10 @@ def chart(kind, label_column, value_column, title=None, series=None, size=None):
     """
     Chart descriptor attached to a breakdown.
 
-    ``kind``    'donut' | 'pie' | 'bar' | 'stacked_bar' | 'line' | 'pareto'
-    ``series``  for stacked_bar / pareto: list of ``(column_key, label)`` pairs.
+    ``kind``    'donut' | 'pie' | 'bar' | 'stacked_bar' | 'grouped_bar' | 'line'
+                | 'pareto'
+    ``series``  for stacked_bar / grouped_bar: list of ``(column_key, label)``
+                pairs, with ``value_column`` left as ``None``.
     """
     return {
         'kind': kind, 'label_column': label_column, 'value_column': value_column,

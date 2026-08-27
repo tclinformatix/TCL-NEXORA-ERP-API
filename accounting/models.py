@@ -1226,6 +1226,10 @@ class JournalEntry(models.Model):
             models.Index(fields=['company', 'doc_no']),
             models.Index(fields=['company', 'external_id']),
             models.Index(fields=['company', 'coa_entity_type', 'coa_entity_id']),
+            # Every balance in the reporting subsystem filters company + status + date before
+            # aggregating (accounting.reports.base.gl.GLQuery). Without this the trial balance
+            # scans the whole voucher table once per opening/movement query.
+            models.Index(fields=['company', 'status', 'date'], name='je_company_status_date_idx'),
         ]
         ordering=['-date','-doc_no']
     
@@ -1348,6 +1352,10 @@ class JournalLine(models.Model):
             models.Index(fields=['entry', 'line_no']),
             models.Index(fields=['account']),
             models.Index(fields=['cost_center']),
+            # The trial balance and every statement group by account over a date-filtered join
+            # to the voucher. A lone `account` index still forces a row lookup per line to reach
+            # `entry`; this one covers the join key too.
+            models.Index(fields=['account', 'entry'], name='jl_account_entry_idx'),
         ]
         ordering = ['line_no']
     
