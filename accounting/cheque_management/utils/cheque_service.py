@@ -140,6 +140,35 @@ class ChequeService:
         return cheque
 
     @transaction.atomic
+    def issue_against_external_entry(self, cheque, entry, note="", user=None, user_name=""):
+        """Issue a cheque whose accounting is already carried by someone else's voucher.
+
+        ``issue()`` posts a stage-1 entry for any cheque with no linked Payment — Dr the
+        cheque's account, Cr bank. Payroll writes exactly those two lines itself, on the
+        disbursement voucher, for the whole batch at once. Routing payroll through
+        ``issue()`` would therefore post the same money twice.
+
+        So this does the parts that are still true — consume the leaf, move to ISSUED,
+        record the history — and links the cheque to the caller's entry instead of raising
+        one, which is what ``PaymentPostingService`` already does for cheque payments.
+
+        ``posted_at`` is deliberately left unset: the linked entry may itself be waiting to
+        be posted, and stamping a time here would claim the cheque had hit the ledger before
+        it had."""
+        if cheque.direction != ChequeDirection.ISSUED:
+            raise ValidationError("Only outgoing cheques can be issued.")
+        if cheque.status != ChequeStatus.DRAFT:
+            raise ValidationError("Only DRAFT cheques can be issued.")
+        if cheque.cheque_leaf and cheque.cheque_leaf.status == 'AVAILABLE':
+            self._books.consume_leaf(cheque.cheque_leaf)
+        cheque.status = ChequeStatus.ISSUED
+        cheque.posted_journal_id = entry
+        cheque.save(update_fields=['status', 'posted_journal_id'])
+        self._history(cheque, ChequeStatus.DRAFT, ChequeStatus.ISSUED,
+                      note or "Issued against an external voucher", user, user_name)
+        return cheque
+
+    @transaction.atomic
     def post_due_pdc(self, cheque, user=None, user_name=""):
         if not cheque.is_post_dated:
             raise ValidationError("Cheque is not post-dated.")

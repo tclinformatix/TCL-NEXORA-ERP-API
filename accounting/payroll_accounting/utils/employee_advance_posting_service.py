@@ -16,7 +16,9 @@ No ``@transaction.atomic`` — the caller owns the transaction.
 
 from accounting.payroll_accounting.utils.posting_support import (
     SOURCE_EMP_ADV_DISB,
+    SOURCE_EMP_ADV_OPENING,
     post_employee_control_disbursement,
+    post_employee_control_opening,
 )
 
 
@@ -46,4 +48,39 @@ def post_employee_advance_disbursement(*, company, payload):
         control_purpose='employee salary advance',
         document_label='Salary advance disbursement',
         id_field='advance_disbursement_id',
+    )
+
+
+def post_employee_advance_opening_balance(*, company, payload):
+    """
+    Bring one legacy advance's unrecovered balance onto the ledger.
+
+        Dr  Employee Advance  [EMP]   unrecovered balance
+            Cr  Opening balance / suspense
+
+    Advances carry a second legacy shape as well as the pre-integration one: HRM's
+    ``SalaryAdvance.PAID_STATUSES`` counts ``PAID`` alongside ``DISBURSED``, and a ``PAID``
+    row has no ``AdvanceDisbursement`` behind it at all, so no receivable was ever raised for
+    it however recently it was entered. Both are the same problem and take the same voucher.
+
+    ``payload``:
+
+        {
+          'advance_id':  str,           # HRM SalaryAdvance pk — the idempotency key
+          'employee_id': str,
+          'amount':      Decimal-ish,   # still to recover, not the original advance
+          'as_of_date':  'YYYY-MM-DD',
+          'reference':   str,           # optional
+        }
+
+    Returns ``(JournalEntry, amount)``.
+    """
+    return post_employee_control_opening(
+        company=company,
+        payload=payload,
+        source=SOURCE_EMP_ADV_OPENING,
+        control_account_field='employee_advance',
+        control_purpose='employee salary advance',
+        document_label='Salary advance opening balance',
+        id_field='advance_id',
     )

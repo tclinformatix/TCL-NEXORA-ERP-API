@@ -10,9 +10,16 @@ employee sub-ledger nets back to zero rather than being left with a dangling tag
 and flips the original to REVERSED. Both vouchers stay in the ledger, which is what an audit
 trail means.
 
-The one exception is an entry still SUBMITTED or DRAFT: ``reverse_entry`` requires a POSTED
-original, and an unposted entry has not hit the GL, so it is unlinked and deleted instead.
-That is the same branch ``grn_approval_service`` takes.
+The one exception is an entry still SUBMITTED or DRAFT. ``reverse_entry`` requires a POSTED
+original, and an unposted entry never hit the GL, so there is no mirror worth posting — it is
+**archived** instead: status ARCHIVED, idempotency key released, lines left intact.
+
+Archived rather than deleted, which is what this used to do. Payroll vouchers are now raised
+SUBMITTED and posted by hand (see ``posting_common``), so "cancel something that was never
+posted" went from a rare edge case to the ordinary path — and deleting the ordinary path
+means a payroll run can be approved, produce a voucher, be cancelled, and leave ERP with no
+record that any of it happened. ARCHIVED is outside ``accounting.constants.BALANCE_STATUSES``,
+so it is exactly as balance-neutral as deletion was, while still being readable afterwards.
 """
 
 import logging
@@ -23,9 +30,13 @@ from django.utils import timezone
 from accounting.bank_management.utils.posting_common import to_date
 from accounting.journal.posting_engine import PostingEngine
 
+from accounting.payroll_accounting.utils.payment_mechanism import unwind_linked_documents
+from accounting.payroll_accounting.utils.voucher_approval import withdraw_approvals
 from accounting.payroll_accounting.utils.posting_support import (
     SOURCE_EMP_ADV_DISB,
+    SOURCE_EMP_ADV_OPENING,
     SOURCE_EMP_LOAN_DISB,
+    SOURCE_EMP_LOAN_OPENING,
     SOURCE_PAYROLL_ACCRUAL,
     SOURCE_PAYROLL_DISB,
     build_external_id,
@@ -42,7 +53,26 @@ SOURCE_TYPES = {
     SOURCE_PAYROLL_DISB,
     SOURCE_EMP_LOAN_DISB,
     SOURCE_EMP_ADV_DISB,
+    # A backfill posted against the wrong contra account, or for a balance that turned out
+    # to be wrong, has to be undoable like anything else. Reversing one simply takes the
+    # brought-forward receivable back off, which is what it should do.
+    SOURCE_EMP_LOAN_OPENING,
+    SOURCE_EMP_ADV_OPENING,
 }
+
+
+def _cancellation_narration(entry, reason, source_type, hrm_object_id):
+    """
+    Stamp why an unposted voucher was cancelled onto the voucher itself.
+
+    An ARCHIVED entry has no mirror to carry the explanation, and the HRM record that
+    prompted it may no longer exist by the time someone reads this. The original narration
+    is kept in front, because what the voucher *was* is still the first thing worth knowing.
+    """
+    note = (reason or f"cancelled by HRM ({source_type} {hrm_object_id})").strip()
+    original = (entry.narration or '').strip()
+    stamped = f"[CANCELLED — {note}]"
+    return f"{original} {stamped}".strip()[:2000] if original else stamped[:2000]
 
 
 def reverse_payroll_voucher(*, company, source_type, hrm_object_id, reversal_date=None,
@@ -59,8 +89,11 @@ def reverse_payroll_voucher(*, company, source_type, hrm_object_id, reversal_dat
     because the common case (a cancellation) should keep the key occupied so a stray retry
     finds the reversed voucher instead of silently posting a fresh one.
 
-    Returns ``(reversal_entry_or_None, original_entry, outcome)`` where outcome is one of
-    ``'REVERSED'``, ``'DELETED'`` or ``'ALREADY_REVERSED'``.
+    Returns ``(reversal_entry_or_None, original_entry, outcome)`` where outcome is one of:
+
+    ``'REVERSED'``        the original was POSTED; a mirror voucher now offsets it;
+    ``'CANCELLED'``       the original was never posted and is now ARCHIVED, key released;
+    ``'ALREADY_REVERSED'`` a retry of something already undone — not an error.
     """
     if source_type not in SOURCE_TYPES:
         raise ValidationError(
@@ -94,29 +127,48 @@ def reverse_payroll_voucher(*, company, source_type, hrm_object_id, reversal_dat
         existing_reversal = entry.reversals.order_by('-created_at').first()
         return existing_reversal, entry, 'ALREADY_REVERSED'
 
-    if entry.status in ('DRAFT', 'SUBMITTED'):
+    if entry.status == 'ARCHIVED':
+        # Already cancelled on an earlier attempt. Same idempotency argument: a retry that
+        # finds the work done should confirm it, not refuse.
+        return None, entry, 'ALREADY_REVERSED'
+
+    if entry.status in ('DRAFT', 'SUBMITTED', 'RESUBMITTED'):
         # Never reached the GL. reverse_entry would refuse it, and a mirror of an unposted
-        # voucher would be noise in the ledger.
+        # voucher would be noise in the ledger — so archive it and free the key.
         logger.info(
-            "Deleting unposted payroll voucher %s (%s) for %s %s",
+            "Archiving unposted payroll voucher %s (%s) for %s %s",
             entry.doc_no, entry.status, source_type, hrm_object_id,
         )
-        entry.external_id = None
-        entry.save(update_fields=['external_id'])
-        entry.lines.all().delete()
-        entry.delete()
-        return None, None, 'DELETED'
+        unwound = unwind_linked_documents(entry, reason=reason or 'Payroll cancelled')
+        # Take it out of every approver's queue. Left behind, approving it later would post
+        # a voucher for a payroll run that no longer exists.
+        withdraw_approvals(entry, reason=reason or 'Payroll cancelled')
+        entry.status = 'ARCHIVED'
+        entry.narration = _cancellation_narration(entry, reason, source_type, hrm_object_id)
+        # Always released, unlike the POSTED path's opt-in `release_key`. A voucher that
+        # never hit the GL leaves nothing behind for a stray retry to find, so holding its
+        # key would only block the corrected run that is about to be posted.
+        entry.external_id = f"{external_id}:CANCELLED:{entry.pk}"[:120]
+        entry.save(update_fields=['status', 'narration', 'external_id'])
+        entry._payroll_unwound = unwound
+        return None, entry, 'CANCELLED'
 
     if entry.status != 'POSTED':
         raise ValidationError(
             f"Voucher {entry.doc_no} is {entry.status} and cannot be reversed."
         )
 
+    # Before the mirror, not after: a cheque that is still ISSUED against a voucher being
+    # reversed is money someone can still walk into a bank with, and the reversal is not
+    # finished until it has been stopped.
+    unwound = unwind_linked_documents(entry, reason=reason or 'Payroll reversed')
+
     reversal = PostingEngine().reverse_entry(
         entry,
         to_date(reversal_date) or timezone.localdate(),
         reason or f"Reversal of {source_type} {hrm_object_id}",
     )
+    reversal._payroll_unwound = unwound
 
     if release_key:
         # Free the idempotency key so a corrected version of the same source object can be

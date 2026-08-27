@@ -19,7 +19,9 @@ No ``@transaction.atomic`` — the caller owns the transaction.
 
 from accounting.payroll_accounting.utils.posting_support import (
     SOURCE_EMP_LOAN_DISB,
+    SOURCE_EMP_LOAN_OPENING,
     post_employee_control_disbursement,
+    post_employee_control_opening,
 )
 
 
@@ -49,4 +51,38 @@ def post_employee_loan_disbursement(*, company, payload):
         control_purpose='employee loan receivable',
         document_label='Employee loan disbursement',
         id_field='loan_disbursement_id',
+    )
+
+
+def post_employee_loan_opening_balance(*, company, payload):
+    """
+    Bring one legacy loan's outstanding principal onto the ledger.
+
+        Dr  Employee Loan Receivable  [EMP]   outstanding principal
+            Cr  Opening balance / suspense
+
+    For loans paid out before this module existed, where no disbursement voucher was ever
+    written. Without it payroll's monthly recovery credits a receivable that was never
+    debited. See ``posting_support.post_employee_control_opening``.
+
+    ``payload``:
+
+        {
+          'loan_id':      str,           # HRM EmployeeLoan pk — the idempotency key
+          'employee_id':  str,
+          'amount':       Decimal-ish,   # outstanding principal, not the original loan
+          'as_of_date':   'YYYY-MM-DD',
+          'reference':    str,           # optional
+        }
+
+    Returns ``(JournalEntry, amount)``.
+    """
+    return post_employee_control_opening(
+        company=company,
+        payload=payload,
+        source=SOURCE_EMP_LOAN_OPENING,
+        control_account_field='employee_loan_receivable',
+        control_purpose='employee loan receivable',
+        document_label='Employee loan opening balance',
+        id_field='loan_id',
     )

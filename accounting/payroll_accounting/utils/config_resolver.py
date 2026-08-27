@@ -16,7 +16,7 @@ from decimal import Decimal, ROUND_HALF_UP
 
 from django.core.exceptions import ValidationError
 
-from accounting.models import Journal
+from accounting.models import Account, Journal
 from accounting.bank_management.models import BankAccount
 from cost_center.models import CostCenter
 from snapshot.models import LocationModelSnapshot
@@ -44,6 +44,7 @@ _ACCOUNT_SELECT_RELATED = (
     'basic_salary_expense', 'allowance_expense_default', 'overtime_expense', 'bonus_expense',
     'salary_payable', 'tax_payable', 'other_deductions_payable_default',
     'employee_loan_receivable', 'employee_advance', 'loan_interest_income',
+    'employee_control_opening_balance',
     'default_payroll_bank_account', 'default_payroll_bank_account__tagged_ledger_account',
     'default_cash_account',
 )
@@ -569,13 +570,39 @@ def resolve_bank_ledger(company, config, erp_bank_account_id=None):
     return bank_account.tagged_ledger_account, bank_account
 
 
-def resolve_cash_ledger(company, config):
-    """GL account credited for employees paid in cash."""
+def resolve_cash_ledger(company, config, erp_cash_account_id=None):
+    """
+    GL account credited for a cash payout.
+
+    ``erp_cash_account_id`` names a specific cash-on-hand account, for a company that keeps
+    more than one — a site office paying its own workers is not drawing on the same physical
+    cash as head office, and posting both to one account makes neither countable. Falls back
+    to the configured default, which is the common case and stays a one-click choice.
+
+    Scoped by company for the same reason ``resolve_bank_ledger`` is: an account id that
+    arrives over the wire must never be able to reach another company's ledger.
+    """
+    if erp_cash_account_id:
+        account = (
+            Account.objects
+            .filter(id=erp_cash_account_id, company=company, is_active=True,
+                    is_header=False)
+            .first()
+        )
+        if not account:
+            raise ValidationError(
+                f"Cash account {erp_cash_account_id} was not found for this company, or is "
+                "a header account that cannot be posted to. Pick one of the accounts "
+                "returned by the payroll cash-accounts endpoint."
+            )
+        return account
+
     account = config.default_cash_account
     if not account:
         raise ValidationError(
-            "Some employees in this run are paid in CASH but no cash GL account is "
-            "configured. Set PayrollAccountingConfig.default_cash_account."
+            "This payment is in CASH but no cash GL account was named and this company has "
+            "no default. Either name a cash account on the disbursement, or set "
+            "PayrollAccountingConfig.default_cash_account."
         )
     return account
 
