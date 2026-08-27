@@ -31,6 +31,7 @@ from ..base import (
     fmt_date, fmt_int, fmt_number, group_row, info_section, note_section,
     subtotal_row, sumif, table_section, truthy,
 )
+from ..catalogue.registry import window_days
 
 MAX_ROWS = 4000
 
@@ -225,7 +226,7 @@ class RequisitionRegisterReport(BaseRequisitionReport):
         item = ctx.resolve_item(params, company)
         statuses = ctx.status_filter(params)
         basis = ctx.date_basis(params)
-        date_from, date_to = ctx.date_range(params, default_days=30)
+        date_from, date_to = ctx.date_range(params, default_days=window_days('requisition-register'))
 
         requisitions = ctx.base_queryset(company).filter(requisition_status__in=statuses)
         if project:

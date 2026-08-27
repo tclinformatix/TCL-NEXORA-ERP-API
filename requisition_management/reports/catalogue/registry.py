@@ -8,7 +8,15 @@ so adding a report is a backend-only change plus its report folder. Mirrors
 
 ``filters`` names entries in :data:`FILTER_DEFINITIONS`; ``company_id`` is
 implicit on every report and always required.
+
+``default_days`` is the period a dated report covers when the user has not
+picked dates. It is the single source of truth for that window: :func:`catalogue`
+turns it into concrete ``date_from`` / ``date_to`` defaults so the hub's date
+pickers show the period up front, and each report's utils reads the same number
+through :func:`window_days` for its own fallback.
 """
+
+from datetime import date, timedelta
 
 GROUPS = [
     {'key': 'register', 'label': 'Registers & Documents',
@@ -100,6 +108,7 @@ REPORTS = [
     # ── Group A — Registers & Documents ─────────────────────────────────────
     {
         'slug': 'requisition-register',
+        'default_days': 30,
         'group': 'register',
         'title': 'Requisition Register',
         'subtitle': 'Project ▸ Date ▸ Requisition',
@@ -114,6 +123,7 @@ REPORTS = [
     },
     {
         'slug': 'line-item-register',
+        'default_days': 30,
         'group': 'register',
         'title': 'Requisition Line Item Register',
         'subtitle': 'One row per line — the Excel workhorse',
@@ -126,6 +136,7 @@ REPORTS = [
     },
     {
         'slug': 'header-summary',
+        'default_days': 30,
         'group': 'register',
         'title': 'Requisition Summary Register',
         'subtitle': 'One row per requisition',
@@ -151,6 +162,7 @@ REPORTS = [
     },
     {
         'slug': 'approval-tat',
+        'default_days': 90,
         'group': 'workflow',
         'title': 'Approval Cycle Time (TAT)',
         'subtitle': 'How long approval actually takes',
@@ -162,6 +174,7 @@ REPORTS = [
     },
     {
         'slug': 'rejected-register',
+        'default_days': 90,
         'group': 'workflow',
         'title': 'Rejected Requisition Register',
         'subtitle': 'What was turned back, and why',
@@ -197,6 +210,7 @@ REPORTS = [
     },
     {
         'slug': 'over-budget',
+        'default_days': 90,
         'group': 'budget',
         'title': 'Over-Budget Exception',
         'subtitle': 'Lines that exceed their BOQ allowance',
@@ -208,6 +222,7 @@ REPORTS = [
     },
     {
         'slug': 'general-items',
+        'default_days': 90,
         'group': 'budget',
         'title': 'General (Non-Budgeted) Items',
         'subtitle': 'Overhead spend outside the BOQ',
@@ -221,6 +236,7 @@ REPORTS = [
     # ── Group D — Fulfilment & Procurement ──────────────────────────────────
     {
         'slug': 'fulfilment-status',
+        'default_days': 90,
         'group': 'procurement',
         'title': 'Requisition Fulfilment Status',
         'subtitle': 'Ordered ▸ Received ▸ Issued ▸ Transferred',
@@ -233,6 +249,7 @@ REPORTS = [
     },
     {
         'slug': 'po-traceability',
+        'default_days': 90,
         'group': 'procurement',
         'title': 'Requisition → Purchase Order Traceability',
         'subtitle': 'Line ▸ Raise ▸ PO ▸ Vendor',
@@ -258,6 +275,7 @@ REPORTS = [
     # ── Group E — Analysis & Trends ─────────────────────────────────────────
     {
         'slug': 'spend-analysis',
+        'default_days': 90,
         'group': 'analysis',
         'title': 'Requisition Spend Analysis',
         'subtitle': 'By project, cost centre, category and type',
@@ -269,6 +287,7 @@ REPORTS = [
     },
     {
         'slug': 'top-items',
+        'default_days': 365,
         'group': 'analysis',
         'title': 'Top Requisitioned Items (Pareto)',
         'subtitle': 'Which items drive the spend',
@@ -280,6 +299,7 @@ REPORTS = [
     },
     {
         'slug': 'trend',
+        'default_days': 365,
         'group': 'analysis',
         'title': 'Requisition Trend',
         'subtitle': 'Volume and value over time',
@@ -291,6 +311,7 @@ REPORTS = [
     },
     {
         'slug': 'item-history',
+        'default_days': 365,
         'group': 'analysis',
         'title': 'Item Requisition History',
         'subtitle': 'One item across every project',
@@ -302,6 +323,7 @@ REPORTS = [
     },
     {
         'slug': 'requester-activity',
+        'default_days': 180,
         'group': 'analysis',
         'title': 'Requester & Department Activity',
         'subtitle': 'Who is requisitioning, and how it resolves',
@@ -314,13 +336,40 @@ REPORTS = [
 ]
 
 
+DEFAULT_WINDOW_DAYS = 30
+
+WINDOW_DAYS = {report['slug']: report.get('default_days', DEFAULT_WINDOW_DAYS)
+               for report in REPORTS}
+
+
+def window_days(slug):
+    """The period a report falls back to when no dates are supplied."""
+    return WINDOW_DAYS.get(slug, DEFAULT_WINDOW_DAYS)
+
+
+def _dated(report, definition):
+    """
+    Give ``date_from`` / ``date_to`` a concrete default for this report.
+
+    Without it the hub renders empty date pickers while the backend quietly
+    runs the report over its own default window — the parameters block then
+    states a period the user never sees in the filters. Resolved per request
+    so the window stays anchored to today.
+    """
+    if definition['key'] not in ('date_from', 'date_to'):
+        return definition
+    today = date.today()
+    value = today if definition['key'] == 'date_to' else today - timedelta(days=window_days(report['slug']))
+    return {**definition, 'default': value.isoformat()}
+
+
 def catalogue():
     """Groups with their reports attached, ready for the hub to render."""
     by_group = {}
     for report in REPORTS:
         by_group.setdefault(report['group'], []).append({
             **report,
-            'filters': [FILTER_DEFINITIONS[name] for name in report['filters']
+            'filters': [_dated(report, FILTER_DEFINITIONS[name]) for name in report['filters']
                         if name in FILTER_DEFINITIONS],
         })
     return [

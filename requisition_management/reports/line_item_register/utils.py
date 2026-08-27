@@ -17,6 +17,7 @@ from ..base import (
     breakdown_section, card, cards_section, chart, column,
     fmt_date, fmt_int, fmt_number, info_section, note_section, table_section, truthy,
 )
+from ..catalogue.registry import window_days
 
 MAX_ROWS = 6000
 
@@ -97,7 +98,7 @@ class LineItemRegisterReport(BaseRequisitionReport):
         item_category = ctx.resolve_item_category(params, company)
         statuses = ctx.status_filter(params)
         basis = ctx.date_basis(params)
-        date_from, date_to = ctx.date_range(params, default_days=30)
+        date_from, date_to = ctx.date_range(params, default_days=window_days('line-item-register'))
 
         requisitions = ctx.base_queryset(company).filter(requisition_status__in=statuses)
         if project:

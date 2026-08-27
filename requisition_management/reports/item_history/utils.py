@@ -18,6 +18,7 @@ from ..base import (
     breakdown_section, card, cards_section, chart, column,
     fmt_date, fmt_int, fmt_number, info_section, table_section,
 )
+from ..catalogue.registry import window_days
 
 DETAIL_COLUMNS = [
     column('date', 'Date', FMT_DATE, width=0.9),
@@ -45,7 +46,7 @@ class ItemHistoryReport(BaseRequisitionReport):
         if not item:
             raise ValidationError('An item must be selected for this report.')
         project = ctx.resolve_project(params, company)
-        date_from, date_to = ctx.date_range(params, default_days=365)
+        date_from, date_to = ctx.date_range(params, default_days=window_days('item-history'))
 
         requisitions = ctx.base_queryset(company).filter(
             created_at__date__gte=date_from, created_at__date__lte=date_to)

@@ -9,7 +9,7 @@ from requisition_management.pagination import CustomPageNumberPagination
 from system_manager.error_flattener import flatten_error
 from audit.utils import get_model_class_history
 from audit.mixins import AuditLogMixin
-from django.db.models import Q
+from django.db.models import Count, Q
 from accounting.bank_management.models import (
     Bank, BankBranch, BankAccount, TreasuryAccountingConfig,
     BankStatus,BankAccountStatus
@@ -26,6 +26,33 @@ from accounting.bank_management.utils.history_service import BankHistoryService
 from snapshot.serializers import CompanyModelSnapshotListSerializer
 from permission_manager.decorators import require_hrm_permission
 logger = logging.getLogger(__name__)
+
+# Every list and lookup in this module reads alphabetically: a user scanning for
+# a bank, a branch or an account looks for its name, not for whichever row was
+# created last. Inactive rows sort to the bottom of their list rather than being
+# hidden — the status filter is what removes them.
+BANK_ORDERING = ('-is_active', 'name', 'short_name', '-created_at')
+BRANCH_ORDERING = ('-is_active', 'bank__name', 'branch_name', 'branch_code', '-created_at')
+ACCOUNT_ORDERING = ('-is_active', 'bank__name', 'account_name', 'account_number', '-created_at')
+
+
+def bank_options(company_id):
+    """The `banks` dropdown source, shared by all three utils endpoints."""
+    return list(Bank.objects.filter(company__id=company_id)
+                .order_by('name', 'short_name')
+                .values('id', 'name'))
+
+
+def normalised_status(params, choices):
+    """
+    A status query param, upper-cased and validated against its enum.
+
+    An unknown value is treated as "no filter" rather than silently matching
+    nothing — a stale bookmark or a hand-edited URL should not return an empty
+    list that looks like missing data.
+    """
+    value = (params.get('status') or '').strip().upper()
+    return value if value in set(choices.values) else None
 
 
 class BankViewSet(viewsets.ViewSet):
@@ -55,21 +82,26 @@ class BankViewSet(viewsets.ViewSet):
         information['status'] = dict(BankStatus.choices)
         information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
         if company_id:
-            information['banks'] = list(Bank.objects.filter(company__id=company_id).values('id','name'))
+            information['banks'] = bank_options(company_id)
 
         return Response(information,status=STATUS.HTTP_200_OK)
 
     @require_hrm_permission('bank-management', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch')
     def fetch(self, request):
-        qs = Bank.objects.select_related('company').order_by('-created_at')
         company = request.query_params.get('company_id')
         if not company:
             return Response({'error':"Company ID is required"},status=STATUS.HTTP_400_BAD_REQUEST)
-        if company:
-            qs = qs.filter(company__id=company)
-        if request.query_params.get('status'):
-            qs = qs.filter(status=request.query_params['status'])
+        # `branch_count` drives the hub's nudge to register branches — see
+        # BankSerializer. Branches stay optional; the count only makes their
+        # absence visible.
+        qs = (Bank.objects.select_related('company')
+              .annotate(branch_count=Count('branches'))
+              .filter(company__id=company)
+              .order_by(*BANK_ORDERING))
+        status_filter = normalised_status(request.query_params, BankStatus)
+        if status_filter:
+            qs = qs.filter(status=status_filter)
         search = request.query_params.get('search',None)
         if search:
             qs = qs.filter(Q(name__icontains=search)|
@@ -188,19 +220,28 @@ class BankBranchViewSet(viewsets.ViewSet):
         company_id = request.query_params.get('company_id')
         information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
         if company_id:
-            information['banks'] = list(Bank.objects.filter(company__id=company_id).values('id','name'))
+            information['banks'] = bank_options(company_id)
 
         return Response(information,status=STATUS.HTTP_200_OK)
 
     @require_hrm_permission('bank-management', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch')
     def fetch(self, request):
+        # Either scope works: a bank already implies its company, and the
+        # branch pickers (bank account form, the branches dialog) only know
+        # which bank they are on. Requiring `company_id` regardless made those
+        # callers get an error body back with a 200, which reads as "no
+        # branches" rather than as a failure.
         company = request.query_params.get('company_id')
-        if not company:
-            return Response({'error':"Company ID is required"})
-        qs = BankBranch.objects.select_related('bank').filter(bank__company__id=company).order_by('bank', 'branch_name')
-        if request.query_params.get('bank'):
-            qs = qs.filter(bank_id=request.query_params['bank'])
+        bank = request.query_params.get('bank')
+        if not company and not bank:
+            return Response({'error': 'Company ID or bank is required.'},
+                            status=STATUS.HTTP_400_BAD_REQUEST)
+        qs = BankBranch.objects.select_related('bank').order_by(*BRANCH_ORDERING)
+        if company:
+            qs = qs.filter(bank__company__id=company)
+        if bank:
+            qs = qs.filter(bank_id=bank)
         search = request.query_params.get('search',None)
         if search:
             qs = qs.filter(Q(branch_code__icontains=search)|
@@ -293,7 +334,7 @@ class BankAccountViewSet(viewsets.ViewSet):
         information['status'] = dict(BankAccountStatus.choices)
         information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
         if company_id:
-            information['banks'] = list(Bank.objects.filter(company__id=company_id).values('id','name'))
+            information['banks'] = bank_options(company_id)
 
         return Response(information,status=STATUS.HTTP_200_OK)
 
@@ -303,11 +344,14 @@ class BankAccountViewSet(viewsets.ViewSet):
         company = request.query_params.get('company_id')
         if not company:
             return Response({'error':'Company ID is required'},status=STATUS.HTTP_400_BAD_REQUEST)
-        qs = BankAccount.objects.select_related('bank', 'currency').filter(bank__company__id=company).order_by('-created_at')
+        qs = (BankAccount.objects.select_related('bank', 'currency')
+              .filter(bank__company__id=company)
+              .order_by(*ACCOUNT_ORDERING))
         if request.query_params.get('bank'):
             qs = qs.filter(bank_id=request.query_params['bank'])
-        if request.query_params.get('status'):
-            qs = qs.filter(status=request.query_params['status'])
+        status_filter = normalised_status(request.query_params, BankAccountStatus)
+        if status_filter:
+            qs = qs.filter(status=status_filter)
         search = request.query_params.get('search')
         if search:
             qs = qs.filter(Q(branch_name__icontains=search)|

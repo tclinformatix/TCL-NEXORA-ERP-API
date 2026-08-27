@@ -344,6 +344,20 @@ class ERPSignatoryApproval(models.Model):
         except:
             return None
         
+    def _allows_time_limit(self):
+        """
+        True only when a configured engine turns the override time window on.
+
+        ``_get_engine()`` legitimately returns None: a record can carry real
+        approvals without an engine, because the engine tracks signatories per
+        record rather than per configured layer, and migrated history has no
+        layer at all. No engine therefore means no time-limit policy - which is
+        also the model default - rather than a crash. ``check_override_approve_time``
+        already guards the same way.
+        """
+        engine = self._get_engine()
+        return bool(engine and engine.allow_time_limit)
+
     def can_be_actioned_by(self, employee,allow_time=True):
         from django.utils import timezone
         engine = self._get_engine()
@@ -587,8 +601,7 @@ class ERPSignatoryApproval(models.Model):
         if  main_status.lower() not in ['draft','pending','pending_approval','submitted','resubmitted','rejected','under_review']:
             raise ValidationError(f"Already {main_status}. Cannot Approve Now")
         
-        engine = self._get_engine()
-        if not engine.allow_time_limit and self.status in ['Approved','Rejected']:
+        if not self._allows_time_limit() and self.status in ['Approved','Rejected']:
             raise ValidationError(f"Already {self.status}")
         
         can_action, message = self.can_be_actioned_by(employee)
@@ -667,8 +680,7 @@ class ERPSignatoryApproval(models.Model):
         if  main_status.lower() not in ['draft','pending','pending_approval','submitted','resubmitted','posted','approved','rejected']:
             raise ValidationError(f"Already {main_status}. Cannot Reject now")
         
-        engine = self._get_engine()
-        if not engine.allow_time_limit and self.status == 'Rejected':
+        if not self._allows_time_limit() and self.status == 'Rejected':
             raise ValidationError(f"Already Rejected")
         
         can_action, message = self.can_be_actioned_by(employee)
@@ -1077,7 +1089,7 @@ class ERPSignatoryApproval(models.Model):
         if not ERPSignatoryApproval._is_last_layer_signatory(employee,content_type,task.pk):
             raise ValidationError("Only last layer signatories can override.")
         
-        if not engine.allow_time_limit and last_approval.status == 'Approved':
+        if not last_approval._allows_time_limit() and last_approval.status == 'Approved':
             raise ValidationError("Already Approved")
         
         main_status = ERPSignatoryApprovalUtils.get_main_status(content_type,str(task.pk))
@@ -1150,7 +1162,7 @@ class ERPSignatoryApproval(models.Model):
         if not ERPSignatoryApproval._is_last_layer_signatory(employee,content_type,task.pk):
             raise ValidationError("Only last layer signatories can override.")
         
-        if not engine.allow_time_limit and last_approval.status == 'Rejected':
+        if not last_approval._allows_time_limit() and last_approval.status == 'Rejected':
             raise ValidationError("Already Rejected")
         
         main_status = ERPSignatoryApprovalUtils.get_main_status(content_type,str(task.pk))

@@ -16,6 +16,7 @@ from ..base import (
     breakdown_section, card, cards_section, chart, column,
     fmt_date, fmt_int, fmt_number, info_section, table_section,
 )
+from ..catalogue.registry import window_days
 
 DETAIL_COLUMNS = [
     column('requisition_no', 'Requisition No', width=1.3, excel_width=22),
@@ -42,7 +43,7 @@ class OverBudgetReport(BaseRequisitionReport):
         company = ctx.resolve_company(params)
         project = ctx.resolve_project(params, company)
         requester = ctx.resolve_employee(params, company, key='requester')
-        date_from, date_to = ctx.date_range(params, default_days=90)
+        date_from, date_to = ctx.date_range(params, default_days=window_days('over-budget'))
 
         requisitions = ctx.base_queryset(company).filter(
             requisition_status__in=['SUBMITTED', 'APPROVED', 'RECIEVED'],

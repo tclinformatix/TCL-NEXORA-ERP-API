@@ -15,6 +15,7 @@ from ..base import (
     card, cards_section, column,
     fmt_date, fmt_int, fmt_number, info_section, table_section, truthy,
 )
+from ..catalogue.registry import window_days
 
 DETAIL_COLUMNS = [
     column('requisition_no', 'Requisition No', width=1.3, excel_width=22),
@@ -43,7 +44,7 @@ class FulfilmentStatusReport(BaseRequisitionReport):
         ctx = self.ctx
         company = ctx.resolve_company(params)
         project = ctx.resolve_project(params, company)
-        date_from, date_to = ctx.date_range(params, default_days=90)
+        date_from, date_to = ctx.date_range(params, default_days=window_days('fulfilment-status'))
         unfulfilled_only = truthy(params.get('unfulfilled_only'))
 
         requisitions = ctx.base_queryset(company).filter(

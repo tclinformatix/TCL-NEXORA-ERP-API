@@ -513,12 +513,16 @@ class ERPSignatoryApprovalUtils:
             except ValidationError:
                 has_time_limit = False
 
-            engine = last_approvals.first()._get_engine()
+            # No engine is a legitimate state - the engine tracks signatories
+            # per record, and a record can carry real approvals with no engine
+            # and no layer. Absence means no time-limit policy, matching the
+            # model default, so the non-time-limited branch applies.
+            allows_time_limit = last_approvals.first()._allows_time_limit()
 
             can_override_approve = False
             can_override_reject = False
             if can_override: # meets last signatory
-                if not engine.allow_time_limit:
+                if not allows_time_limit:
                     if approval.status == 'Pending':
                         if can_approve and can_reject:
                             # All lower layers passed and last layer hasn't acted — normal Approve/Reject only

@@ -19,6 +19,7 @@ from ..base import (
     fmt_date, fmt_int, fmt_number, group_row, info_section, subtotal_row,
     table_section,
 )
+from ..catalogue.registry import window_days
 
 DETAIL_COLUMNS = [
     column('item', 'Item', width=1.6, excel_width=26),
@@ -44,7 +45,7 @@ class GeneralItemsReport(BaseRequisitionReport):
         project = ctx.resolve_project(params, company)
         item_category = ctx.resolve_item_category(params, company)
         statuses = ctx.status_filter(params)
-        date_from, date_to = ctx.date_range(params, default_days=90)
+        date_from, date_to = ctx.date_range(params, default_days=window_days('general-items'))
 
         requisitions = ctx.base_queryset(company).filter(
             requisition_status__in=statuses,
