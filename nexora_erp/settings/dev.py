@@ -94,8 +94,8 @@ if RUNNING_TESTS:
     }
     REST_FRAMEWORK = {
         **REST_FRAMEWORK,
-        'DEFAULT_THROTTLE_CLASSES': [],
-        'DEFAULT_THROTTLE_RATES': {},
+        # 'DEFAULT_THROTTLE_CLASSES': [],
+        # 'DEFAULT_THROTTLE_RATES': {},
     }
     # Rotating file logs are worse than useless under test: on Windows the rotation
     # fails with PermissionError whenever another process (a dev server, a second test
