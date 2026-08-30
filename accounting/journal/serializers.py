@@ -342,7 +342,7 @@ class JournalEntryListSerializer(serializers.ModelSerializer):
             'date', 'period', 'period_name','doc_no', 'status',
             'status_display','currency_code',
             'line_count','total_debit','total_credit','can_be_resubmitted',
-            'is_system_generated','system_source',
+            'is_system_generated','system_source','created_at',
         ]
     def get_status_display(self,obj):
         return obj.get_status_display()

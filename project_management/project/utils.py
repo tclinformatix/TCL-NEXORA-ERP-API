@@ -149,7 +149,7 @@ class ProjectUtils:
                         Q(project_code__icontains=search_term) |
                         Q(short_name__icontains=search_term)
                     )
-            queryset = queryset.order_by('-created_at')
+            queryset = queryset.order_by('project_name','-created_at')
 
             paginator = Pagination()
             page = paginator.paginate_queryset(queryset, self.request)
