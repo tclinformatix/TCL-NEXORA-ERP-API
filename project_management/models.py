@@ -271,7 +271,7 @@ class WorkType(models.Model):
     # checked per (company, project), so a second company using the same name
     # passed validation and then died on IntegrityError.
     work_type=models.CharField(null=False,blank=False)
-
+            
     class Meta:
         verbose_name="Work Type"
         verbose_name_plural="Work Types"

@@ -105,7 +105,7 @@ class JournalEntryUtils:
             except CompanyModelSnapShot.DoesNotExist:
                 logger.error(f"Error getting company with this uuid: {company_uuid}",exc_info=True)
                 raise
-            journal = Journal.objects.filter(company=company).order_by('-created_at')
+            journal = Journal.objects.filter(company=company).order_by('name','-created_at')
             return JournalSerializer(journal,many=True).data
         return {}
     
@@ -276,7 +276,7 @@ class JournalEntryUtils:
             raise ValidationError("Company ID is required")
         
         SystemManager._check_user_company_permission(self.user_companies,company_id)
-        qs = self.get_queryset().filter(company__id=company_id).order_by('-created_at','-doc_no','-date')
+        qs = self.get_queryset().filter(company__id=company_id).order_by('-date','doc_no','-created_at')
 
         # Optional Filters
         status_filter = self.request.query_params.get('status','All')

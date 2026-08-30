@@ -106,7 +106,7 @@ class InventoryUtils:
         company_id = self.request.query_params.get('company_id')
         if not company_id:
             raise ValidationError("Company ID is required")
-        qs = UnitOfMeasure.objects.select_related('company').filter(company__id=company_id)
+        qs = UnitOfMeasure.objects.select_related('company').filter(company__id=company_id).order_by('name')
         # Optional filters
         search = self.request.query_params.get('search')
         if search:
