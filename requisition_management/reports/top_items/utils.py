@@ -18,6 +18,7 @@ from ..base import (
     fmt_date, fmt_int, fmt_number, info_section, note_section, sumif,
     table_section, to_decimal,
 )
+from ..catalogue.registry import window_days
 
 CLASS_A, CLASS_B, CLASS_C = 'A — top 80% of value', 'B — next 15%', 'C — last 5%'
 PARETO_ITEMS = 15
@@ -53,7 +54,7 @@ class TopItemsReport(BaseRequisitionReport):
         project = ctx.resolve_project(params, company)
         item_category = ctx.resolve_item_category(params, company)
         statuses = ctx.status_filter(params)
-        date_from, date_to = ctx.date_range(params, default_days=365)
+        date_from, date_to = ctx.date_range(params, default_days=window_days('top-items'))
 
         requisitions = ctx.base_queryset(company).filter(
             requisition_status__in=statuses,

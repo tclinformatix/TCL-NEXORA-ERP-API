@@ -21,6 +21,7 @@ from ..base import (
     breakdown_section, card, cards_section, chart, column,
     fmt_date, fmt_int, fmt_number, info_section, table_section, truthy,
 )
+from ..catalogue.registry import window_days
 
 MAX_ROWS = 5000
 
@@ -106,7 +107,7 @@ class HeaderSummaryReport(BaseRequisitionReport):
         requester = ctx.resolve_employee(params, company, key='requester')
         statuses = ctx.status_filter(params)
         basis = ctx.date_basis(params)
-        date_from, date_to = ctx.date_range(params, default_days=30)
+        date_from, date_to = ctx.date_range(params, default_days=window_days('header-summary'))
 
         requisitions = ctx.base_queryset(company).filter(requisition_status__in=statuses)
         if project:
