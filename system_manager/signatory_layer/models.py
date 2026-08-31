@@ -819,12 +819,21 @@ class ERPSignatoryApproval(models.Model):
             # gating or its "who" resolution.
             is_hrm_task = is_hrm_bridge_content_type(content_type)
 
+            def _assert_active(approver):
+                status = (getattr(approver, 'employee_status', '') or '').strip().lower()
+                if status != 'active':
+                    raise ValidationError(
+                        f"Employee {approver.employee_full_name} ({approver.employee_id}) "
+                        f"is not active. Contact Administrator."
+                    )
+
             def _create_project_manager_layer():
                 nonlocal sequence
                 created = False
                 if engine.allow_project_manager_first_signatory and context.get('project_managers'):
                     sequence += 1
                     for pm in context['project_managers']:
+                        _assert_active(pm)
                         approval = ERPSignatoryApproval._make_approval_row(
                             content_type, task, None, 'project_manager', sequence, pm
                         )
@@ -839,6 +848,8 @@ class ERPSignatoryApproval(models.Model):
                 submitter = context.get('submitter')
                 if not submitter:
                     raise ValidationError("Submitter is required when auto_approve_by_submitter is True.")
+
+                _assert_active(submitter)
 
                 sequence += 1
                 now = timezone.now()
@@ -879,10 +890,9 @@ class ERPSignatoryApproval(models.Model):
             # layer is used.
             line_manager_layer_created = False
             if engine.allow_line_manager_first_signatory and context.get('line_managers'):
-                print("herer1")
                 sequence += 1
                 for lm in context['line_managers']:
-                    print("herer222")
+                    _assert_active(lm)
                     approval = ERPSignatoryApproval._make_approval_row(
                         content_type, task, None, 'line_manager', sequence, lm
                     )
@@ -894,6 +904,7 @@ class ERPSignatoryApproval(models.Model):
             if engine.allow_department_head_first_signatory and context.get('department_heads'):
                 sequence += 1
                 for dh in context['department_heads']:
+                    _assert_active(dh)
                     approval = ERPSignatoryApproval._make_approval_row(
                         content_type, task, None, 'department_head', sequence, dh
                     )
@@ -922,6 +933,7 @@ class ERPSignatoryApproval(models.Model):
                 for layer in project_layers:
                     sequence += 1
                     for signatory in layer.signatories.all():
+                        _assert_active(signatory)
                         approval = ERPSignatoryApproval._make_approval_row(
                             content_type, task, None, 'project_signatory', sequence, signatory
                         )
@@ -943,6 +955,7 @@ class ERPSignatoryApproval(models.Model):
             for layer in engine.layers.order_by('layer_number'):
                 sequence += 1
                 for signatory in layer.signatories.all():
+                    _assert_active(signatory)
                     approval = ERPSignatoryApproval._make_approval_row(
                         content_type, task, layer, 'signatory', sequence, signatory
                     )
