@@ -2,6 +2,7 @@ from django.utils import timezone
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import F
+from datetime import date, datetime
 from decimal import Decimal
 from dateutil import parser as dateparser
 from audit.models import CRUDLog
@@ -173,10 +174,19 @@ class JournalEntryUtils:
                 .select_related('company', 'journal', 'period', 'currency')
                 .prefetch_related('lines', 'lines__account'))
         
-    def get_next_doc_no_for_journal(self, journal: Journal, tx_year: int) -> str:
+    def get_next_doc_no_for_journal(self, journal: Journal, tx_date) -> str:
+        """
+        Preview the next number without drawing it. Read-only counterpart to
+        JournalSequence.next_doc_no, and it buckets by fiscal year exactly the
+        same way — hence a transaction *date* rather than a year.
+        """
         # ---- sanity checks ----
-        if not isinstance(tx_year, int) or tx_year < 1900 or tx_year > 9999:
-            raise ValidationError("Invalid tx_year. Provide a 4-digit year (e.g., 2025).")
+        if not isinstance(tx_date, (date, datetime)):
+            raise ValidationError("Invalid tx_date. Provide a transaction date.")
+        if isinstance(tx_date, datetime):
+            tx_date = tx_date.date()
+
+        tx_year = FiscalYear.label_for(journal.company, tx_date)
 
         user_company = self.user_access_service_utils.get_user_company()[0]
         if not user_company:
@@ -342,8 +352,10 @@ class JournalEntryUtils:
         if not doc_no:
             journal = Journal.objects.get(pk=header_payload['journal'])
             raw_date = header_payload.get('date')
-            tx_year = getattr(raw_date, 'year', None) or dateparser.parse(str(raw_date)).year
-            doc_no = JournalSequence.next_doc_no(journal, tx_year)
+            tx_date = raw_date if isinstance(raw_date, date) else dateparser.parse(str(raw_date)).date()
+            if isinstance(tx_date, datetime):
+                tx_date = tx_date.date()
+            doc_no = JournalSequence.next_doc_no(journal, tx_date)
         entry: JournalEntry = serializer.save(doc_no=doc_no)
         
         # Create Information for JournalEntryDraftUpdateInfo

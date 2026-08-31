@@ -45,8 +45,9 @@ class JournalEntryViewset(viewsets.ViewSet):
                 return Response({'error':'Journal ID and transaction date is required'},status=STATUS.HTTP_400_BAD_REQUEST)
  
             journal=Journal.objects.get(pk=journal_pk)
-            tx_year = datetime.fromisoformat(tx_date).year
-            doc_no=self.journal_entry_utils.get_next_doc_no_for_journal(journal=journal,tx_year=tx_year)[0]
+            # Numbers bucket by fiscal year, so the util needs the date itself.
+            transaction_date = datetime.fromisoformat(tx_date).date()
+            doc_no=self.journal_entry_utils.get_next_doc_no_for_journal(journal=journal,tx_date=transaction_date)[0]
             return Response(
                 doc_no,status=STATUS.HTTP_200_OK
             )

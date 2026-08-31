@@ -68,9 +68,18 @@ leaf for vendor payees, the direct head otherwise.
 
 **`AccountSubLedgerPolicy` is currently empty (0 rows)** — the architecture is
 modelled but unconfigured, so Nexora never offers or validates a subsidiary tag.
-This wave seeds it: `allow_supplier = True`, strictness `OPTIONAL`, on the AP
-control account and on each of the 333 vendor leaf accounts. `OPTIONAL` rather
-than `REQUIRED` so migrated history cannot fail validation.
+This wave originally seeded it: `allow_supplier = True`, strictness `OPTIONAL`,
+on the AP control account and on each of the 333 vendor leaf accounts.
+
+> **Reversed — the migrator no longer creates any policy.** Configuring the
+> subsidiary dimension is a business decision for a human to make in Nexora, not
+> something a data migration should decide on their behalf. Nothing in the
+> migration depended on it: both consumers treat a missing policy as "no
+> constraint" (`SubLedgerResolver.validate_journal_entry_subledger` and
+> `JournalLine.clean()` each return early), so wave 6 still writes its vendor
+> subsidiary tags — they are simply not validated against a policy.
+> `reset_module bank --confirm` deletes the 335 rows earlier runs created,
+> matching them by the same accounts the seeding step chose.
 
 ---
 
@@ -163,8 +172,9 @@ the source has.
 | Cheque | 2,458 |
 | **Migrated source rows** | **2,684** of 2,751 — 67 skipped, **0 failed** |
 
-Plus target-side scaffolding, both idempotent: **6 GL accounts** under
-`Cash at Bank`, and **335 `AccountSubLedgerPolicy` rows**.
+Plus target-side scaffolding, idempotent: **6 GL accounts** under `Cash at Bank`.
+(This run also wrote 335 `AccountSubLedgerPolicy` rows; that step has since been
+removed — see above.)
 
 Duration 181.6s first run, **12.5s** on re-run.
 
@@ -204,8 +214,9 @@ GPH Ispat Ltd. (47), Unique Cement Industries Ltd (38), Fly Borak (26),
 KB Petrochemicals Ltd. (24), Sena Kalyan Security And Logistics Solution (21).
 
 `AccountSubLedgerPolicy`: **335 rows, all `allow_supplier`, none `REQUIRED`** —
-so the subsidiary dimension is now configured and offered, but no migrated
-document can fail validation for lacking a tag.
+as this run left it. The seeding step has since been removed and those rows are
+cleaned up by `reset_module bank`; the subsidiary tags on cheques and journal
+lines are unaffected.
 
 ### Defaults applied (each recorded as a warning)
 

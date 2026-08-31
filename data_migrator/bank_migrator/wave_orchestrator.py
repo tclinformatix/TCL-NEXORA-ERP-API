@@ -3,8 +3,8 @@ Wave 5 entry point — banks, bank accounts, cheque books and cheques.
 
 Order is forced by the foreign keys:
 
-  0. Foundation       GL accounts for the 6 untagged bank accounts, plus the
-                      supplier sub-ledger policies (see bank_foundation.py)
+  0. Foundation       GL accounts for the 6 untagged bank accounts
+                      (see bank_foundation.py)
   1. Bank             (dbo.Bank, 26 rows)
   2. BankBranch       (dbo.BankBranch, 33 rows)
   3. BankAccount      (same source — the old table holds both)
