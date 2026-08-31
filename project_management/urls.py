@@ -292,5 +292,13 @@ router.register(r'construction/productivity-norms', ProductivityNormViewSet, bas
 app_name = 'project_management'
 
 urlpatterns = [
+    # The analytical reporting hub (catalogue, lookups and the 22 cross-module
+    # reports) is mounted ahead of the router on purpose. The router below
+    # registers a bare `reports` prefix for the planning-and-forecasting report
+    # engine, which would otherwise swallow every `reports/<slug>/` here as that
+    # viewset's `{pk}`. A path this include does not match simply falls through
+    # to the router, so the master-data report routes registered there
+    # (`reports/work-types`, `reports/projects`, …) keep working unchanged.
+    path('reports/', include('project_management.reports.urls')),
     path('', include(router.urls)),
 ]
