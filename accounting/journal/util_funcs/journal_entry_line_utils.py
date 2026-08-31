@@ -137,7 +137,7 @@ class JournalEntryLineUtils:
             if subsidiary_code:
                 entity = SubsidiaryEntity.objects.get(id=subsidiary_code)
                 policy.validate_entity(entity)
-                if entity.is_active:
+                if not entity.is_active:
                     raise ValidationError("Subsidiary entity with this ID is inactive.")
                 
         except Exception:
