@@ -145,10 +145,11 @@ class AccountSubLedgerPolicyListSerializer(serializers.ModelSerializer):
             'allow_employee',
             'allow_project',
             'allow_equipment',
+            'allow_warehouse',
             'allowed_types',
             'is_active',
         ]
-    
+
     def get_allowed_types(self, obj):
         return list(obj.allowed_types())
 
@@ -178,16 +179,17 @@ class AccountSubLedgerPolicyDetailSerializer(serializers.ModelSerializer):
             'allow_employee',
             'allow_project',
             'allow_equipment',
+            'allow_warehouse',
             'allowed_types',
             'is_active',
         ]
-    
+
     def get_allowed_types(self, obj):
         return list(obj.allowed_types())
 
 class AccountSubLedgerPolicyCreateSerializer(serializers.ModelSerializer):
     """Serializer for creating policy"""
-    
+
     class Meta:
         model = AccountSubLedgerPolicy
         fields = [
@@ -199,6 +201,7 @@ class AccountSubLedgerPolicyCreateSerializer(serializers.ModelSerializer):
             'allow_employee',
             'allow_project',
             'allow_equipment',
+            'allow_warehouse',
             'is_active',
         ]
     
@@ -229,6 +232,7 @@ class AccountSubLedgerPolicyCreateSerializer(serializers.ModelSerializer):
                 attrs.get('allow_employee', False),
                 attrs.get('allow_project', False),
                 attrs.get('allow_equipment', False),
+                attrs.get('allow_warehouse', False),
             ]
             if not any(allow_flags):
                 raise serializers.ValidationError(
@@ -263,23 +267,25 @@ class AccountSubLedgerPolicyUpdateSerializer(serializers.ModelSerializer):
             'allow_employee',
             'allow_project',
             'allow_equipment',
+            'allow_warehouse',
             'is_active',
         ]
-    
+
     def validate(self, attrs):
         instance = self.instance
-        
+
         # Merge with existing values for validation
         strictness = attrs.get('strictness', instance.strictness if instance else SubLedgerStrictness.OPTIONAL)
-        
+
         if strictness == SubLedgerStrictness.REQUIRED:
             allow_supplier = attrs.get('allow_supplier', instance.allow_supplier if instance else False)
             allow_customer = attrs.get('allow_customer', instance.allow_customer if instance else False)
             allow_employee = attrs.get('allow_employee', instance.allow_employee if instance else False)
             allow_project = attrs.get('allow_project', instance.allow_project if instance else False)
             allow_equipment = attrs.get('allow_equipment', instance.allow_equipment if instance else False)
-            
-            if not any([allow_supplier, allow_customer, allow_employee, allow_project, allow_equipment]):
+            allow_warehouse = attrs.get('allow_warehouse', instance.allow_warehouse if instance else False)
+
+            if not any([allow_supplier, allow_customer, allow_employee, allow_project, allow_equipment, allow_warehouse]):
                 raise serializers.ValidationError(
                     "At least one entity type must be allowed when strictness is REQUIRED."
                 )

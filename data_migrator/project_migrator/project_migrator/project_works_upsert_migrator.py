@@ -20,12 +20,25 @@ Status mapping, per the migration decisions:
     IsActive = 0  → cancelled       (15 rows)
     Status   = 1  → in_progress     (90 rows, BOQ budget approved)
     Status   = 0  → pending        (101 rows)
+
+``OrderDate`` becomes ``created_at``. It has to be written after the INSERT
+because the field is ``auto_now_add`` — see ``post_migrate`` — and doing so also
+recovers the ``expected_delivery_date`` that ``create()`` is forced to drop.
 """
+from datetime import date as _date, datetime
+
 from ...base.mapping_store import is_pending
 from ...base.upsert_migrator import SkipRow, UpsertMigrator
 
 STATUS_BY_FLAG = {1: 'in_progress', 0: 'pending'}
 INACTIVE_STATUS = 'cancelled'
+
+
+def _as_date(value):
+    """ProjectWorks.created_at is a DateField, so a source datetime is narrowed."""
+    if isinstance(value, datetime):
+        return value.date()
+    return value if isinstance(value, _date) else None
 
 
 class ProjectWorksUpsertMigrator(UpsertMigrator):
@@ -41,6 +54,14 @@ class ProjectWorksUpsertMigrator(UpsertMigrator):
         self.model = ProjectWorks
         #: OrderNo -> count seen, for the one duplicated OrderNo in this data.
         self._seen_work_ids: dict[str, int] = {}
+        #: {OrderMasterId: OrderDate}, filled by fetch_source so post_migrate can
+        #: back-date every work, not just the ones whose hash moved this run.
+        self._order_dates: dict[int, object] = {}
+        #: {OrderMasterId: ExpectedDeliveryDate} straight from the source, so
+        #: post_migrate can restore the dates create() had to drop — including
+        #: the ones a PREVIOUS run dropped, which is why this is not a record of
+        #: what this run happened to drop.
+        self._delivery_dates: dict[int, object] = {}
 
     # ----------------------------------------------------------------- source
 
@@ -54,7 +75,16 @@ class ProjectWorksUpsertMigrator(UpsertMigrator):
             (self.config.COMPANY_ID_OLD,),
         )
         columns = [c[0] for c in self.cursor.description]
-        return [dict(zip(columns, row)) for row in self.cursor.fetchall()]
+        rows = [dict(zip(columns, row)) for row in self.cursor.fetchall()]
+        for row in rows:
+            old_pk = int(row['OrderMasterId'])
+            stamp = _as_date(row.get('OrderDate')) or _as_date(row.get('CreateDate'))
+            if stamp is not None:
+                self._order_dates[old_pk] = stamp
+            delivery = _as_date(row.get('ExpectedDeliveryDate'))
+            if delivery is not None:
+                self._delivery_dates[old_pk] = delivery
+        return rows
 
     def source_pk(self, row):
         return int(row['OrderMasterId'])
@@ -148,15 +178,18 @@ class ProjectWorksUpsertMigrator(UpsertMigrator):
     def create(self, row, payload):
         work = self.model(project_work_id=self._work_id_cache(row), **payload)
         # ProjectWorks.clean() rejects an expected_delivery_date earlier than
-        # created_at. created_at is auto_now_add, so on a historical work whose
-        # delivery date is in the past that check always fires — drop the date
-        # rather than lose the work, and say so.
+        # created_at. created_at is auto_now_add, so at INSERT time it is today
+        # and a historical work's delivery date always trips it — drop the date
+        # rather than lose the work, and say so. post_migrate() puts it back once
+        # created_at holds OrderDate, which is the ordering the check is really
+        # asking about.
         try:
             work.save()
         except Exception:
             if payload.get('expected_delivery_date') is None:
                 raise
-            self.warn(row, 'expected_delivery_date rejected by clean(), dropped',
+            self.warn(row, 'expected_delivery_date rejected by clean(), dropped '
+                           'pending the created_at back-date',
                       expected_delivery_date=str(payload['expected_delivery_date']))
             work = self.model(
                 project_work_id=self._work_id_cache(row),
@@ -164,6 +197,31 @@ class ProjectWorksUpsertMigrator(UpsertMigrator):
             )
             work.save()
         return work
+
+    def apply_update(self, obj, payload, changed):
+        """
+        Same degradation as ``create()``, for the same rule.
+
+        ``ProjectWorks.save()`` runs ``full_clean()`` on every path, so a work
+        whose source dates really are inverted would fail the whole row here
+        rather than just losing the date it already does not have.
+        """
+        try:
+            return super().apply_update(obj, payload, changed)
+        except Exception:
+            if 'expected_delivery_date' not in changed:
+                raise
+            # No source row reaches this hook; skip() records old_pk as blank
+            # and the work id in the detail identifies the row just as well.
+            self.warn({}, 'expected_delivery_date rejected by clean() on update, '
+                          'left unset',
+                      project_work_id=obj.project_work_id,
+                      expected_delivery_date=str(payload.get('expected_delivery_date')))
+            return super().apply_update(
+                obj,
+                {**payload, 'expected_delivery_date': None},
+                changed,
+            )
 
     def new_pk(self, obj):
         return obj.project_work_id
@@ -174,3 +232,67 @@ class ProjectWorksUpsertMigrator(UpsertMigrator):
             'order_no': (row.get('OrderNo') or '').strip(),
             'project_code': payload['project'].project_code if payload.get('project') else None,
         }
+
+    # -------------------------------------------------------------- finishing
+
+    def post_migrate(self):
+        """
+        Back-date ``created_at`` to ``OrderDate``, then restore the delivery
+        dates that were dropped because it was not.
+
+        Order matters: the restore is only legitimate once ``created_at`` is the
+        real order date, since that is the value ``ProjectWorks.clean()``
+        compares against. Both are bulk ``.update()``s, which bypass
+        ``full_clean()`` — deliberately, because the rule being worked around
+        was never about these rows.
+        """
+        if self.dry_run:
+            return
+
+        self.stats['created_at_backdated'] = self.backdate(self._order_dates)
+
+        restore, inverted = {}, {}
+        for old_pk, delivery in self._delivery_dates.items():
+            order_date = self._order_dates.get(old_pk)
+            if order_date is not None and delivery < order_date:
+                # Genuinely inverted in KGeCom, not an artefact of auto_now_add.
+                inverted[old_pk] = (delivery, order_date)
+                continue
+            restore[old_pk] = delivery
+
+        self.stats['expected_delivery_dates_restored'] = self.backdate(
+            restore, field='expected_delivery_date')
+        self.stats['expected_delivery_dates_cleared'] = self._clear_inverted(inverted)
+
+    def _clear_inverted(self, inverted):
+        """
+        Null the delivery date on works whose source dates are inverted.
+
+        Skipping them is not enough. ``created_at`` has just moved back to
+        ``OrderDate``, so a delivery date the old migration-dated ``created_at``
+        happened to satisfy can now sit *before* it — and ``ProjectWorks.clean()``
+        forbids exactly that, so the row would be unsaveable from the UI. Nulling
+        is what ``create()`` already does for the same rule; the source values are
+        recorded on the warning so nothing is lost silently.
+        """
+        if not inverted:
+            return 0
+
+        pks = []
+        for old_pk, (delivery, order_date) in inverted.items():
+            new_pk = self.store.get(self.entity, old_pk)
+            if not new_pk or is_pending(new_pk):
+                continue
+            pks.append(new_pk)
+            self.warn({'OrderMasterId': old_pk},
+                      'delivery date precedes the order date in KGeCom, cleared',
+                      expected_delivery_date=str(delivery), order_date=str(order_date))
+
+        if not pks:
+            return 0
+        cleared = self.model.objects.filter(
+            pk__in=pks, expected_delivery_date__isnull=False,
+        ).update(expected_delivery_date=None)
+        self.log(f"[{self.module}.{self.entity}]   cleared {cleared} delivery date(s) that "
+                 f"precede their order date in the source ({len(pks)} such work(s))")
+        return cleared

@@ -63,6 +63,12 @@ SUBSTITUTIONS = {
     '↔': '<->',
     '⇒': '=>',
     '⇔': '<=>',
+    # Separators used to write a hierarchy path in a header
+    # ("Project ▸ Work Breakdown ▸ Item")
+    '▸': '>',
+    '‣': '>',
+    '▹': '>',
+    '»': '>',
     # Marks that turn up in status columns
     '✓': 'Yes',
     '✔': 'Yes',

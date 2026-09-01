@@ -60,16 +60,18 @@ class POListSerializer(serializers.ModelSerializer):
         return obj.line_items.count()
     
     def get_requisition_no(self, obj):
-        if obj.po_creation_mode == 'from_raised_po':
-            if obj.requisition_id:
-                return obj.requisition.requisition_no.requisition_no
-            return None
-        if obj.po_creation_mode == 'from_requisition':
-            first = obj.line_items.filter(tagged_requisition_line__isnull=False).first()
-            if first:
-                return first.tagged_requisition_line.requisition.requisition_no
-            return None
-        return None  # direct
+        """
+        Follow the link that exists, rather than the link po_creation_mode says
+        should exist. Migrated orders carry 'MIGRATED_FROM_KGECOM' and were
+        gated out by a mode check even though PurchaseOrder.requisition is set,
+        so the requisition number they came from never reached the UI.
+        """
+        if obj.requisition_id and obj.requisition.requisition_no_id:
+            return obj.requisition.requisition_no.requisition_no
+        first = obj.line_items.filter(tagged_requisition_line__isnull=False).first()
+        if first:
+            return first.tagged_requisition_line.requisition.requisition_no
+        return None  # direct — no requisition behind this order
 
 
 class PODetailSerializer(POListSerializer):
@@ -177,9 +179,8 @@ class PODetailSerializer(POListSerializer):
 
 
     def get_requisition_detail(self, obj):
-        if obj.po_creation_mode == 'from_raised_po':
-            if not obj.requisition.requisition_no:
-                return None
+        """Data-driven for the same reason as get_requisition_no above."""
+        if obj.requisition_id and obj.requisition.requisition_no_id:
             req = obj.requisition.requisition_no
             return {
                 'requisition_id': str(req.id),
@@ -187,10 +188,8 @@ class PODetailSerializer(POListSerializer):
                 'raised_for_po_id': str(obj.requisition.id),
                 'raised_for_po_status_display': obj.requisition.get_status_display(),
             }
-        if obj.po_creation_mode == 'from_requisition':
-            first = obj.line_items.filter(tagged_requisition_line__isnull=False).first()
-            if not first:
-                return None
+        first = obj.line_items.filter(tagged_requisition_line__isnull=False).first()
+        if first:
             req = first.tagged_requisition_line.requisition
             return {
                 'requisition_id': str(req.id),
@@ -198,24 +197,25 @@ class PODetailSerializer(POListSerializer):
                 'raised_for_po_id': None,
                 'raised_for_po_status_display': None,
             }
-        return None  # direct
+        return None  # direct — no requisition behind this order
 
     def get_excluded_lines(self, obj):
-        if obj.po_creation_mode not in ('from_requisition', 'from_raised_po'):
-            return []
-
+        """
+        The requisition lines this order did NOT take. Keyed off the links that
+        exist rather than po_creation_mode — see get_requisition_no above.
+        """
         included_ids = set(
             obj.line_items
             .filter(tagged_requisition_line__isnull=False)
             .values_list('tagged_requisition_line_id', flat=True)
         )
 
-        if obj.po_creation_mode == 'from_raised_po':
-            if not obj.requisition_id:
-                return []
+        if obj.requisition_id:
+            # Raised for PO: the raise names the exact lines that were released.
             excluded_qs = obj.requisition.requisition_line_items.exclude(id__in=included_ids)
 
-        else:  # from_requisition
+        else:
+            # Straight from a requisition: reach it through a tagged line.
             if not included_ids:
                 return []
             from requisition_management.models import RequisitionLineItem

@@ -123,7 +123,21 @@ class FiscalYear(models.Model):
             start_date__lte=on_date,
             end_date__gte=on_date,
         ).first()
-    
+
+    @classmethod
+    def label_for(cls, company, tx_date) -> int:
+        """
+        The year label a document dated ``tx_date`` numbers under.
+
+        The fiscal year runs July -> June, so a calendar year splits one in half.
+        Numbering follows the fiscal year and labels it by its END year:
+        2025-07-01..2026-06-30 is 2026. Falls back to the calendar year when no
+        fiscal year covers the date, because a number still has to be issued.
+        """
+        fy = cls.find_year_for_date(company=company, on_date=tx_date)
+        return fy.end_date.year if fy else tx_date.year
+
+
 class FiscalPeriod(models.Model):
     STATUS_CHOICES = [
         ('OPEN', 'Open'),
@@ -1138,8 +1152,17 @@ class JournalSequence(models.Model):
         return f"Seq {self.journal.code}: {self.current_no}"
 
     @classmethod
-    def next_doc_no(cls, journal: Journal, tx_year: int) -> str:
+    def next_doc_no(cls, journal: Journal, tx_date) -> str:
+        """
+        Issue the next number for ``journal``, bucketed by FISCAL year.
+
+        Takes the transaction *date* rather than a year: the bucket is the
+        fiscal year containing that date (see FiscalYear.label_for), and passing
+        a year in would silently reinstate calendar-year numbering. Despite its
+        name, ``last_reset_year`` therefore holds the fiscal-year label.
+        """
         from django.db import transaction
+        tx_year = FiscalYear.label_for(journal.company, tx_date)
         with transaction.atomic():
             # get_or_create so a journal whose sequence row is somehow missing doesn't raise;
             # re-fetch with select_for_update to serialize concurrent number issuance.

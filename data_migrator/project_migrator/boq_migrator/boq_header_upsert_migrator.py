@@ -16,14 +16,29 @@ Status, per the wave 7 decisions:
     Status = 0  → draft      (101 rows)
     IsActive = 0 → draft     (15 rows; the cancellation is recorded on the
                               parent ProjectWorks, which does have that state)
+
+``OrderDate`` becomes ``created_at``, written after the INSERT because the field
+is ``auto_now_add``. It is not cosmetic: ``BOQHeader.Meta.ordering`` is
+``['-created_at']``, so without it the BOQ list is in migration order.
 """
+from datetime import date as _date, datetime, time
+
 from ...base.mapping_store import MappingStore
-from ...base.upsert_migrator import SkipRow, UpsertMigrator
+from ...base.upsert_migrator import SkipRow, UpsertMigrator, as_aware
 
 PROJECT_MODULE = 'project_cost_center'
 
 STATUS_BY_FLAG = {1: 'approved', 0: 'draft'}
 INACTIVE_STATUS = 'draft'
+
+
+def _stamp(value):
+    """BOQHeader.created_at is a DateTimeField; a source date becomes midnight."""
+    if isinstance(value, datetime):
+        return as_aware(value)
+    if isinstance(value, _date):
+        return as_aware(datetime.combine(value, time.min))
+    return None
 
 
 class BOQHeaderUpsertMigrator(UpsertMigrator):
@@ -41,6 +56,9 @@ class BOQHeaderUpsertMigrator(UpsertMigrator):
         #: OrderNo -> times seen, for the one OrderNo used by two divisions.
         self._seen_codes: dict[str, int] = {}
         self._code_cache: dict[int, str] = {}
+        #: {OrderMasterId: OrderDate}, filled by fetch_source so post_migrate can
+        #: back-date every header, not just the ones whose hash moved this run.
+        self._order_dates: dict[int, object] = {}
 
     # ------------------------------------------------------- cross-module maps
 
@@ -66,6 +84,10 @@ class BOQHeaderUpsertMigrator(UpsertMigrator):
         columns = [c[0] for c in self.cursor.description]
         rows = [dict(zip(columns, row)) for row in self.cursor.fetchall()]
         self._build_code_map(rows)
+        for row in rows:
+            stamp = _stamp(row.get('OrderDate')) or _stamp(row.get('CreateDate'))
+            if stamp is not None:
+                self._order_dates[int(row['OrderMasterId'])] = stamp
         return rows
 
     def source_pk(self, row):
@@ -164,3 +186,9 @@ class BOQHeaderUpsertMigrator(UpsertMigrator):
             'code': obj.code,
             'project_work_id': str(payload['project_work'].pk),
         }
+
+    # -------------------------------------------------------------- finishing
+
+    def post_migrate(self):
+        """Back-date ``created_at`` to ``OrderDate`` — see the module docstring."""
+        self.stats['created_at_backdated'] = self.backdate(self._order_dates)

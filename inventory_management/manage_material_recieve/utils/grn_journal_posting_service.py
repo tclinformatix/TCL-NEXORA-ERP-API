@@ -256,7 +256,7 @@ class GRNJournalPostingService:
             narration=narration,
             reference=reference,
             status='SUBMITTED',
-            doc_no=JournalSequence.next_doc_no(journal, grn.receive_date.year),
+            doc_no=JournalSequence.next_doc_no(journal, grn.receive_date),
             is_system_generated=True,
             system_source='GRN',
             external_model_content_type=ct,

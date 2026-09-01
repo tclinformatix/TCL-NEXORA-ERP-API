@@ -8,16 +8,47 @@ relations. Getting that chain wrong silently drops rows rather than erroring, so
 every route is declared once here and reports must use :func:`scope_to_company`
 rather than hand-rolling the join.
 
+The analytical hub reports across module boundaries — the general ledger, the
+requisition-to-PO chain, materials, planning & forecasting and assets — so the
+map covers those models too, not just this app's. Registering them is what lets
+:func:`validate_company_lookups` prove, on every test run, that a route the hub
+depends on still resolves and does not hang off a nullable FK it cannot see
+past. Two routes in that set were *found* by exactly that check:
+
+* ``CostCenter.company`` is nullable, and a cost center bound to a project
+  without one would have been invisible to every cost report — so it is scoped
+  on the union of its own company and its project's.
+* ``AssetAssignment.asset`` is nullable too, and an assignment recorded against
+  a project before its asset was created would have vanished the same way.
+
 Mirrors ``inventory_management/reports/base/domain.py``.
 """
 
 from django.core.exceptions import FieldDoesNotExist, ImproperlyConfigured
 from django.db.models import Q
 
+from accounting.cheque_management.models import Cheque
+from accounting.models import JournalEntry, JournalLine
+from asset_management.models import AssetAssignment, AssetWorkLog, AssetWorkOrder
+from cost_center.models import CostCenter
+from inventory_management.material_issue.models import MaterialIssue, MaterialIssueLineItem
+from procurement.purchase_order.models import PurchaseOrder, PurchaseOrderLineItems
+from procurement.vendor_bill.models import VendorBill
+from requisition_management.models import Requisition, RequisitionLineItem
+
 from project_management.models import Project, ProjectType, ProjectWorks, WorkBreakdown, WorkType
 from project_management.boq_management.models import BOQHeader, BOQHeaderLineItem
 from project_management.budgeting_and_estimation.models import (
     BOQBudgetingHeader, BOQBudgetingLine, BOQBudgetVersion,
+)
+from project_management.planning_and_forecasting.models import (
+    AdvancePayment, AdvanceRecoverySchedule, BudgetLine, BudgetVariance, BudgetVersion,
+    CashflowBucket, CashflowPlan, Contract, DailyProgressReport, EquipmentLog,
+    ForecastSnapshot, InterimPaymentCertificate, MaterialReconciliation, Milestone,
+    PriceEscalation, ProjectBudget, ProjectSchedule, RetentionLedger,
+    RevenueRecognitionRun, Risk, RollingForecast, SubcontractPackage,
+    SubcontractorRABill, VariationOrder, WIPBalance, WIPEntry, WIPReliefDocument,
+    WorkMeasurement, WorkOrder,
 )
 
 DIRECT = ('company',)
@@ -39,8 +70,14 @@ BOQ_HEADER = via(PROJECT, 'project')
 # BOQBudgetingHeader has no direct company FK — it is reached via its BOQ line's header's project.
 BUDGET_HEADER = via(BOQ_HEADER, 'boq_header_line__boq_header')
 
+# Retention and advances sit on either the client side (a contract) or the
+# subcontractor side (a package); both FKs are nullable, and which one is set is
+# what distinguishes the two sides. Scoping on either alone loses half the register.
+CONTRACT_OR_PACKAGE = ('contract__company', 'package__company')
+
 #: model -> the lookups whose union scopes it to a company.
 COMPANY_LOOKUPS = {
+    # ── project_management masters ──────────────────────────────────────────
     WorkType: DIRECT,
     ProjectType: DIRECT,
     Project: PROJECT,
@@ -51,6 +88,66 @@ COMPANY_LOOKUPS = {
     BOQBudgetingHeader: BUDGET_HEADER,
     BOQBudgetVersion: via(BUDGET_HEADER, 'budget_header'),
     BOQBudgetingLine: via(BUDGET_HEADER, 'boq_budgeting_header'),
+
+    # ── the general ledger ──────────────────────────────────────────────────
+    JournalEntry: DIRECT,
+    JournalLine: via(DIRECT, 'entry'),
+    Cheque: DIRECT,
+    # Both routes are nullable — see the module docstring.
+    CostCenter: DIRECT + via(PROJECT, 'cost_center_project'),
+
+    # ── materials, demand and procurement ───────────────────────────────────
+    MaterialIssue: DIRECT,
+    MaterialIssueLineItem: via(DIRECT, 'material_issue'),
+    Requisition: via(PROJECT, 'project'),
+    RequisitionLineItem: via(PROJECT, 'requisition__project'),
+    PurchaseOrder: DIRECT,
+    # Through the order, never the stale Requisition.purchase_order_no.
+    PurchaseOrderLineItems: via(DIRECT, 'purchase_order'),
+    VendorBill: DIRECT,
+
+    # ── planning & forecasting: contract, billing, revenue ──────────────────
+    Contract: DIRECT,
+    VariationOrder: DIRECT,
+    InterimPaymentCertificate: DIRECT,
+    RevenueRecognitionRun: DIRECT,
+    WorkMeasurement: DIRECT,
+    WIPEntry: DIRECT,
+    WIPBalance: DIRECT,
+    WIPReliefDocument: DIRECT,
+
+    # ── planning & forecasting: budget and forecast ─────────────────────────
+    ProjectBudget: DIRECT,
+    BudgetVersion: via(DIRECT, 'budget'),
+    BudgetLine: via(DIRECT, 'version__budget'),
+    BudgetVariance: via(DIRECT, 'version__budget'),
+    CashflowPlan: via(DIRECT, 'budget'),
+    CashflowBucket: via(DIRECT, 'plan__budget'),
+    RollingForecast: via(DIRECT, 'budget'),
+
+    # ── planning & forecasting: subcontract, retention, advances ────────────
+    SubcontractPackage: DIRECT,
+    WorkOrder: DIRECT,
+    SubcontractorRABill: DIRECT,
+    RetentionLedger: CONTRACT_OR_PACKAGE,
+    AdvancePayment: CONTRACT_OR_PACKAGE,
+    AdvanceRecoverySchedule: via(CONTRACT_OR_PACKAGE, 'advance'),
+    PriceEscalation: via(DIRECT, 'contract'),
+
+    # ── planning & forecasting: schedule, progress, risk ────────────────────
+    ProjectSchedule: via(PROJECT, 'project'),
+    ForecastSnapshot: via(PROJECT, 'schedule__project'),
+    Milestone: via(PROJECT, 'schedule__project'),
+    DailyProgressReport: DIRECT,
+    MaterialReconciliation: DIRECT,
+    EquipmentLog: DIRECT,
+    Risk: DIRECT,
+
+    # ── assets ──────────────────────────────────────────────────────────────
+    # AssetAssignment.asset is nullable — see the module docstring.
+    AssetAssignment: ('asset__company',) + via(PROJECT, 'project'),
+    AssetWorkLog: ('asset__company',),
+    AssetWorkOrder: ('asset__company',),
 }
 
 

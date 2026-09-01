@@ -7,8 +7,11 @@ Three things about this source drive the whole migrator.
 
 **``ProductId`` is null on every single row.** BOQ lines here are free-text
 scope descriptions ('Cracks > 12.5 mm up to 19 mm width'), not catalogue items,
-which is why ``item_name`` stays empty and only the budget (wave 7c) carries
-real ``Item`` links.
+so only the budget (wave 7c) carries real ``Item`` links. ``BOQItemName`` is
+nonetheless the *name of the item* as the old system recorded it, so it is
+written to ``item_name`` — which the BOQ item list shows in its 'Item Name'
+column — and kept in ``description`` as well, since that column is NOT NULL and
+is capped at 200 characters where ``description`` is not.
 
 **``JobOrderNo`` is not unique**, though ``BOQHeaderLineItem.code`` is: 1,479
 distinct values across 2,902 rows, and 58 collisions inside a single division
@@ -190,7 +193,8 @@ class BOQLineItemUpsertMigrator(UpsertMigrator):
         header = self.header_for(row['OrderMasterId'], row)
         unit = self.unit_for(row.get('UnitId'), row)
 
-        description = (row.get('BOQItemName') or '').strip() or f"Item {detail_id}"
+        item_name = (row.get('BOQItemName') or '').strip()
+        description = item_name or f"Item {detail_id}"
         reference = (row.get('BOQReference') or '').strip() or None
 
         quantity = _dec(row.get('Qty'))
@@ -213,7 +217,9 @@ class BOQLineItemUpsertMigrator(UpsertMigrator):
             'description': description,
             'reference_to_client_BOQ': reference[:200] if reference else None,
             'unit': unit,
-            'item_name': None,      # ProductId is null on all 2,902 rows
+            # CharField(200) — the source name as-is, truncated only where it
+            # will not fit. description keeps the untruncated text.
+            'item_name': item_name[:200] or None,
             'work_breakdown': None,  # no source; WorkBreakdown is empty in Nexora
             'quantity': quantity,
             'rate': rate,

@@ -32,7 +32,7 @@ from django.utils import timezone
 
 from ..models import MigrationIssue, MigrationRun
 from .hashing import hash_row
-from .mapping_store import MappingStore
+from .mapping_store import MappingStore, is_pending
 
 
 def as_aware(value):
@@ -53,6 +53,15 @@ def as_aware(value):
             return value
         return timezone.make_aware(value, timezone.get_default_timezone())
     return value
+
+
+#: Above this many distinct values, backdate() stops issuing one UPDATE per
+#: value and switches to bulk_update. See UpsertMigrator.backdate.
+GROUPED_UPDATE_LIMIT = 64
+
+#: Rows per bulk_update statement. Large enough that 7.5k rows is a handful of
+#: round trips, small enough that the generated CASE stays sane.
+BULK_UPDATE_BATCH = 1000
 
 
 class SkipRow(Exception):
@@ -138,6 +147,77 @@ class UpsertMigrator:
 
     def post_migrate(self):
         """Runs once after every row, inside the same run. Override as needed."""
+
+    # ------------------------------------------------------------ back-dating
+
+    def backdate(self, source_values, field='created_at', *, entity=None, model=None):
+        """
+        Write a source date onto an ``auto_now_add`` column, in bulk.
+
+        ``auto_now_add`` ignores whatever the payload set, so the honest creation
+        date has to be an UPDATE after the INSERT. ``.update()`` also bypasses
+        ``full_clean()``, which is what makes it safe to back-date a row whose
+        model would reject the resulting date ordering on a normal save.
+
+        ``source_values`` is ``{old_pk: value}`` and should be collected in
+        ``fetch_source``, NOT in ``build_payload``: an unchanged source hash
+        short-circuits before the payload is ever built (see ``_migrate_one``),
+        so a payload-collected map is empty on exactly the re-run that is meant
+        to repair already-migrated data. Mapping old to new through the store
+        keeps this correct however many rows were skipped.
+
+        Two write strategies, because the two callers are shaped differently.
+        A *date* column repeats — 191 project works share 2 values — so one
+        grouped ``.update()`` per distinct value is a handful of statements. A
+        *datetime* column is near-unique: 7.5k vouchers would be 7.5k round
+        trips to a remote database. Above ``GROUPED_UPDATE_LIMIT`` distinct
+        values it switches to ``bulk_update``, which emits one CASE statement
+        per batch regardless of cardinality.
+
+        Returns the number of rows updated.
+        """
+        if self.dry_run or not source_values:
+            return 0
+
+        model = model or self.model
+        entity = entity or self.entity
+        if model is None:
+            return 0
+
+        by_value = {}
+        for old_pk, value in source_values.items():
+            if value is None:
+                continue
+            new_pk = self.store.get(entity, old_pk)
+            if not new_pk or is_pending(new_pk):
+                continue
+            by_value.setdefault(value, []).append(new_pk)
+
+        if not by_value:
+            return 0
+
+        if len(by_value) <= GROUPED_UPDATE_LIMIT:
+            updated = 0
+            with transaction.atomic():
+                for value, pks in by_value.items():
+                    updated += model.objects.filter(pk__in=pks).update(**{field: value})
+            how = f"{len(by_value)} grouped statement(s)"
+        else:
+            # Unsaved instances carrying only pk and the target column: that is
+            # all bulk_update reads, and it never calls save() so auto_now_add
+            # cannot overwrite what we are setting.
+            objs = [
+                model(**{'pk': pk, field: value})
+                for value, pks in by_value.items() for pk in pks
+            ]
+            with transaction.atomic():
+                model.objects.bulk_update(objs, [field], batch_size=BULK_UPDATE_BATCH)
+            updated = len(objs)
+            how = f"bulk_update in batches of {BULK_UPDATE_BATCH}"
+
+        self.log(f"[{self.module}.{self.entity}] wrote {field} on {updated} row(s) "
+                 f"across {len(by_value)} distinct value(s) via {how}")
+        return updated
 
     # ------------------------------------------------------------------ utils
 

@@ -78,7 +78,7 @@ class PostingEngine:
             # This keeps draft->posted numbers stable and prevents sequence gaps from
             # submit/resubmit/reversing paths.
             if not entry.doc_no:
-                entry.doc_no = JournalSequence.next_doc_no(entry.journal, entry.date.year)
+                entry.doc_no = JournalSequence.next_doc_no(entry.journal, entry.date)
             if reversing:
                 entry.status = 'POSTED'
             entry.save()

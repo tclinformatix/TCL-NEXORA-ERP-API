@@ -391,6 +391,7 @@ class JournalEntrySerializer(serializers.ModelSerializer):
             'reversal_of',
             'coa_entity_type', 'coa_entity_id','coa_entity_name', 'reference_id',
             'can_submit','can_resubmit','can_reverse',
+            'created_at',
             'lines','signatory_details','signatory_history'
         ]
         read_only_fields = [
