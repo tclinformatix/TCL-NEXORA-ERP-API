@@ -170,7 +170,7 @@ class MetadataBuilder:
         self.add_queryset(
             key=key,
             queryset=Project.objects.filter(project_type__company__id=self.company_id,
-                                            project_location__in=self.user_locations),
+                                            project_location__in=self.user_locations).order_by('project_name','-created_at'),
             values=["project_code", "project_name"],
             search=self.request.query_params.get("project_search"),
             search_fields=["project_code", "project_name"],

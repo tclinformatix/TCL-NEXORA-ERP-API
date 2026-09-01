@@ -82,6 +82,48 @@ SOURCE_ROUTE_MAP = {
 }
 
 
+# Vouchers raised by HRM, keyed by `JournalEntry.system_source`.
+#
+# These need their own map because they cannot use the one above. That one is keyed by
+# ContentType, and a payroll run, a loan and an advance all live in HRM — there is no ERP
+# model for a ContentType to name. The origin is recorded instead on
+# `payroll_accounting.HRMVoucherSourceLink`, and resolved here.
+#
+# The routes point at HRM pages in the same frontend, so they are ordinary in-app links.
+HRM_SOURCE_ROUTE_MAP = {
+    'PAYROLL_ACCRUAL': {
+        'label': 'Payroll Run',
+        'route': 'payroll/payroll-run-management/{id}?company={company_id}',
+    },
+    'PAYROLL_DISB': {
+        'label': 'Payroll Disbursement',
+        'route': 'payroll/payroll-run-management/{id}?company={company_id}',
+    },
+    'EMP_LOAN_DISB': {
+        'label': 'Employee Loan',
+        'route': 'loan/loan-management/{id}?company={company_id}',
+    },
+    'EMP_ADV_DISB': {
+        'label': 'Salary Advance',
+        'route': 'salary/salary-advance-management/{id}?company={company_id}',
+    },
+    'BANK_ADVICE': {
+        'label': 'Bank Advice',
+        'route': 'payroll/bank-advice/{id}?company={company_id}',
+    },
+    # Opening balances key on the loan or advance itself, so they route to the same page
+    # their disbursement counterparts do.
+    'EMP_LOAN_OPENING': {
+        'label': 'Employee Loan (opening balance)',
+        'route': 'loan/loan-management/{id}?company={company_id}',
+    },
+    'EMP_ADV_OPENING': {
+        'label': 'Salary Advance (opening balance)',
+        'route': 'salary/salary-advance-management/{id}?company={company_id}',
+    },
+}
+
+
 def _clean_pk(external_id):
     """Strip the bookkeeping decoration off an `external_id` to get the source PK.
 
@@ -140,11 +182,47 @@ def _descriptor(model_key, obj_id, company_id, obj=None):
     }
 
 
+def _resolve_hrm_source(entry):
+    """
+    The HRM document behind a payroll-family voucher, via its `HRMVoucherSourceLink`.
+
+    Returns None for anything without a link, which is every voucher this repo raises for
+    itself — the ContentType path above already covers those.
+    """
+    link = getattr(entry, 'hrm_source_link', None)
+    if link is None:
+        return None
+
+    cfg = HRM_SOURCE_ROUTE_MAP.get(link.source_type)
+    if not cfg:
+        return None
+
+    company_id = getattr(entry.company, 'id', '') or ''
+    # `route_id` is the parent where there is one: a loan disbursement voucher should open
+    # the loan, not a disbursement row that has no page.
+    obj_id = link.route_id
+    return {
+        'source_type': cfg['label'],
+        'source_model': link.source_type.lower(),
+        'source_id': str(obj_id),
+        'source_label': link.label or str(obj_id),
+        'frontend_route': cfg['route'].format(id=obj_id, company_id=company_id),
+    }
+
+
 def resolve_source_document(entry):
     """
     Resolve the primary source document of a voucher (its external_object).
     Returns a descriptor dict or None when the voucher was entered manually.
+
+    HRM-raised vouchers are tried first, because for them the ContentType is null by
+    construction and the ordinary path would return None — which is exactly why payroll
+    vouchers used to show an empty Source Document panel.
     """
+    hrm = _resolve_hrm_source(entry)
+    if hrm:
+        return hrm
+
     ct = entry.external_model_content_type
     if not ct or not entry.external_id:
         return None
@@ -155,6 +233,29 @@ def resolve_source_document(entry):
     return _descriptor(model_key, _clean_pk(entry.external_id), company_id, obj=obj)
 
 
+def _hrm_related_documents(entry, company_id):
+    """
+    The instruments a payroll-family voucher produced: its cheques, and its bank movement.
+
+    Best-effort and never raises, matching the rest of this module — a related-documents
+    panel is an aid, and failing to build one must not take a voucher page down with it.
+    """
+    related = []
+    try:
+        from accounting.cheque_management.models import Cheque
+
+        for cheque in Cheque.objects.filter(posted_journal_id=entry).only(
+            'id', 'cheque_number',
+        ):
+            descriptor = _descriptor('cheque', cheque.pk, company_id, obj=cheque)
+            if descriptor:
+                related.append(descriptor)
+    except Exception:
+        pass
+
+    return related
+
+
 def resolve_related_documents(entry):
     """
     Resolve additional documents related to the voucher's source so the UI can show a
@@ -163,10 +264,17 @@ def resolve_related_documents(entry):
     raises; returns a possibly-empty list.
     """
     related = []
+    company_id = getattr(entry.company, 'id', '') or ''
+
+    # HRM-raised vouchers relate to the instruments they produced, not to an upstream
+    # document chain: a salary disbursement's related documents are the cheques that were
+    # written against it, which is what someone chasing "where did this payment go" needs.
+    if getattr(entry, 'hrm_source_link', None) is not None:
+        return _hrm_related_documents(entry, company_id)
+
     ct = entry.external_model_content_type
     if not ct or not entry.external_id:
         return related
-    company_id = getattr(entry.company, 'id', '') or ''
     obj = _load_source(ct, entry.external_id, entry)
     if obj is None:
         return related

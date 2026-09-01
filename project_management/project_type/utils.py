@@ -60,7 +60,7 @@ class ProjectTypeUtils:
             queryset = ProjectType.objects.filter(
                 company__id=company_id,
                 project__project_location__in=self.user_locations
-            ).select_related('company').order_by('-created_at').distinct()
+            ).select_related('company').order_by('type_name','-created_at').distinct()
 
             if search:
                 queryset = queryset.filter(

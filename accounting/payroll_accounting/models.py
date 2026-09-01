@@ -178,6 +178,21 @@ class PayrollAccountingConfig(models.Model):
         ),
     )
 
+    # ── Opening balances (bringing legacy employee debt onto the ledger) ─────
+    employee_control_opening_balance = models.ForeignKey(
+        'accounting.Account', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='payroll_opening_balance_config',
+        help_text=(
+            'ROLE = OPENING BALANCE / SUSPENSE, an EQUITY or LIABILITY account. Credited when '
+            'a loan or advance that was paid out before this module existed is brought onto '
+            'the ledger, so the employee control account carries the debt payroll is about to '
+            'recover. Never a bank or cash account: that money left the business in an earlier '
+            'period and is already in the opening trial balance. Required only to run '
+            'backfill_employee_opening_balances.'
+        ),
+    )
+
     # ── Payment sources (credit side of a disbursement) ──────────────────────
     default_payroll_bank_account = models.ForeignKey(
         'bank_management.BankAccount', null=True, blank=True,
@@ -444,3 +459,84 @@ class PayrollEmployeeCostCenter(models.Model):
             f"{getattr(self.employee, 'employee_full_name', self.employee_id)} → "
             f"{getattr(self.cost_center, 'cost_center_name', 'N/A')}"
         )
+
+
+class HRMVoucherSourceLink(models.Model):
+    """
+    Where an HRM-raised voucher came from, so ERP can link back to it.
+
+    Every other module tags its vouchers with ``JournalEntry.external_model_content_type``
+    plus the source pk, and ``source_link_resolver`` turns that into a click-through
+    descriptor. Payroll cannot: the payroll run, the loan and the advance all live in HRM
+    and have no ERP row for a ContentType to point at. The result was that the four payroll
+    voucher kinds were the only ones in the system whose "Source Document" panel was always
+    empty — the origin was recorded in ``external_id`` and readable by a person, but not by
+    the resolver.
+
+    So the link is stored explicitly, in the same shape ``asset_management.AssetGLLink``
+    uses for the same reason: one row per voucher naming what raised it.
+
+    ``hrm_parent_id`` is the part that makes the link useful rather than merely present. A
+    loan disbursement voucher keys on the *disbursement's* id, but a disbursement has no
+    page of its own — the thing a reader wants to open is the loan. So the parent is carried
+    alongside, and the route points at it.
+    """
+
+    SOURCE_PAYROLL_ACCRUAL = 'PAYROLL_ACCRUAL'
+    SOURCE_PAYROLL_DISB = 'PAYROLL_DISB'
+    SOURCE_EMP_LOAN_DISB = 'EMP_LOAN_DISB'
+    SOURCE_EMP_ADV_DISB = 'EMP_ADV_DISB'
+    SOURCE_BANK_ADVICE = 'BANK_ADVICE'
+
+    SOURCE_TYPE_CHOICES = [
+        (SOURCE_PAYROLL_ACCRUAL, 'Payroll Accrual'),
+        (SOURCE_PAYROLL_DISB, 'Payroll Disbursement'),
+        (SOURCE_EMP_LOAN_DISB, 'Employee Loan Disbursement'),
+        (SOURCE_EMP_ADV_DISB, 'Employee Advance Disbursement'),
+        (SOURCE_BANK_ADVICE, 'Bank Advice'),
+    ]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+
+    journal_entry = models.OneToOneField(
+        'accounting.JournalEntry',
+        on_delete=models.CASCADE,
+        related_name='hrm_source_link',
+        help_text='The voucher this link describes.',
+    )
+    company = models.ForeignKey(
+        CompanyModelSnapShot,
+        on_delete=models.CASCADE,
+        related_name='hrm_voucher_source_links',
+    )
+
+    source_type = models.CharField(max_length=30, choices=SOURCE_TYPE_CHOICES, db_index=True)
+
+    # The HRM object the voucher was raised for — a payroll run, a loan disbursement.
+    hrm_object_id = models.CharField(max_length=64, db_index=True)
+    # The HRM object a reader should be sent to, when that is not the same thing. Blank for
+    # a payroll accrual, where the run is both.
+    hrm_parent_id = models.CharField(max_length=64, blank=True, default='')
+
+    # What to show on the link. Stored rather than derived because the source is in another
+    # service: resolving it would mean a network call from a serializer.
+    label = models.CharField(max_length=255, blank=True, default='')
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'HRM Voucher Source Link'
+        verbose_name_plural = 'HRM Voucher Source Links'
+        indexes = [
+            models.Index(fields=['company', 'source_type']),
+            models.Index(fields=['source_type', 'hrm_object_id']),
+            models.Index(fields=['source_type', 'hrm_parent_id']),
+        ]
+
+    def __str__(self):
+        return f"{self.source_type}:{self.hrm_object_id} -> {self.journal_entry_id}"
+
+    @property
+    def route_id(self):
+        """The id the frontend route should address — the parent where there is one."""
+        return self.hrm_parent_id or self.hrm_object_id

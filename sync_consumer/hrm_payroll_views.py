@@ -1,9 +1,10 @@
 """
 Service-authenticated endpoints HRM calls to put payroll money into the general ledger.
 
-Five writes — salary accrual, salary disbursement, loan disbursement, advance disbursement,
-and the reversal of any of them — plus two reads HRM uses to preflight: the bank accounts it
-may pay from, and whether this company is configured to post at all.
+Writes — salary accrual, salary disbursement, loan disbursement, advance disbursement, the
+two legacy opening-balance postings, and the reversal of any of them — plus the reads HRM
+uses to preflight: the accounts and cheque books it may pay from, and whether this company is
+configured to post at all.
 
 The accounting itself lives in ``accounting/payroll_accounting/utils/``. These views only
 resolve the company, hand the payload to a posting service inside a transaction, and turn
@@ -50,9 +51,11 @@ from accounting.payroll_accounting.models import PayrollAccountingConfig
 from accounting.payroll_accounting.utils.config_resolver import build_config_status
 from accounting.payroll_accounting.utils.employee_advance_posting_service import (
     post_employee_advance_disbursement,
+    post_employee_advance_opening_balance,
 )
 from accounting.payroll_accounting.utils.employee_loan_posting_service import (
     post_employee_loan_disbursement,
+    post_employee_loan_opening_balance,
 )
 from accounting.payroll_accounting.utils.payroll_accrual_posting_service import (
     post_payroll_accrual,
@@ -119,8 +122,17 @@ def _voucher_payload(entry, amount):
 
     ``amount`` goes out as a string: DRF's JSON renderer turns Decimal into float, and a
     float is not a thing to carry money in across a service boundary.
+
+    ``status`` matters more than it used to. Payroll vouchers rest at SUBMITTED until
+    finance posts them, so HRM must store what ERP actually says rather than assuming the
+    voucher is live — "raised" and "in the ledger" are different facts and HRM's screens
+    have to be able to tell them apart.
+
+    The instrument ids are present only where a method produced one: a cheque for CHEQUE, a
+    bank transaction for BANK, neither for CASH. They let HRM link straight to the cheque
+    that was written rather than only to the voucher that says one was.
     """
-    return {
+    payload = {
         'voucher_no': entry.doc_no,
         'journal_entry_id': str(entry.pk),
         'status': entry.status,
@@ -129,6 +141,51 @@ def _voucher_payload(entry, amount):
         'amount': str(amount),
         'external_id': entry.external_id,
     }
+
+    # Set by post_employee_control_disbursement for the single-employee vouchers. Payroll
+    # batches can produce many of each, so those are read back from the voucher instead.
+    cheque = getattr(entry, '_payroll_cheque', None)
+    if cheque is not None:
+        payload['cheque_id'] = str(cheque.pk)
+        payload['cheque_number'] = cheque.cheque_number
+        payload['cheque_status'] = cheque.status
+
+    bank_txn = getattr(entry, '_payroll_bank_transaction', None)
+    if bank_txn is not None:
+        payload['bank_transaction_id'] = str(bank_txn.pk)
+        payload['bank_transaction_no'] = bank_txn.txn_no
+
+    # Whether the voucher entered the maker-checker queue or is waiting to be posted by
+    # hand. HRM shows this verbatim: "awaiting approval — 2 layers" and "no chain
+    # configured, post it manually" are different situations and a user acts differently
+    # on each.
+    approval = getattr(entry, '_payroll_approval', None)
+    if approval is not None:
+        payload['approval_routed'] = approval.get('routed', False)
+        payload['approval_detail'] = approval.get('reason', '')
+        payload['approval_layers'] = approval.get('layers', 0)
+
+    return payload
+
+
+def _unwind_payload(reversal, original):
+    """
+    What the reversal did to the voucher's instruments, if anything.
+
+    The reversal service stamps its result onto whichever entry it hands back — the mirror
+    when one was posted, the archived original when none was. Absent for an
+    ALREADY_REVERSED retry, which did no work by definition.
+    """
+    for candidate in (reversal, original):
+        unwound = getattr(candidate, '_payroll_unwound', None)
+        if unwound:
+            return {
+                'cheques_unwound': unwound.get('cheques') or [],
+                'bank_transactions_unwound': unwound.get('bank_transactions') or [],
+                'needs_attention': unwound.get('needs_attention') or [],
+                'unwind_errors': unwound.get('errors') or [],
+            }
+    return {}
 
 
 @method_decorator(csrf_exempt, name='dispatch')
@@ -206,14 +263,20 @@ class HRMPayrollPostAccrualView(HRMPayrollBaseView):
 
 class HRMPayrollPostDisbursementView(HRMPayrollBaseView):
     """
-    POST — settle the accrued liability and take the money out of the bank.
+    POST — settle the accrued liability and take the money out of wherever it came from.
 
-    Body adds ``batch_seq``, ``payment_date`` and an optional ``erp_bank_account_id`` to the
-    accrual's identifiers, with ``employees[]`` carrying net pay and payment method.
+    Body adds ``batch_seq``, ``payment_date``, batch-default ``erp_bank_account_id`` /
+    ``erp_cash_account_id`` and an optional ``cheque`` block to the accrual's identifiers,
+    with ``employees[]`` carrying net pay, payment method, and optional per-employee account
+    overrides. See ``post_payroll_disbursement`` for the full shape.
 
-    ``batch_seq`` is what makes partial payment work: each ``mark_as_paid`` call is its own
-    voucher, and re-sending the same batch returns the first one instead of paying twice.
-    HRM calls this synchronously and blocks on it — if it fails, the run is not marked paid.
+    A batch may mix methods and accounts; employees are grouped by what actually pays them
+    and each group credits its own ledger line, so every account's balance stays true. BANK
+    groups also produce a ``BankTransaction`` and CHEQUE groups real ``Cheque`` rows.
+
+    ``batch_seq`` is what makes partial payment work: each disbursement is its own voucher,
+    and re-sending the same batch returns the first one instead of paying twice. HRM calls
+    this synchronously and blocks on it — if it fails, the run is not marked paid.
     """
 
     log_label = 'hrm-payroll post-disbursement'
@@ -273,6 +336,53 @@ class HRMPayrollPostAdvanceDisbursementView(HRMPayrollBaseView):
         )
 
 
+class HRMPayrollPostLoanOpeningBalanceView(HRMPayrollBaseView):
+    """
+    POST — bring a legacy loan's outstanding principal onto the ledger.
+
+    Body: ``company_reference_id``, ``loan_id``, ``employee_id``, ``amount`` (outstanding,
+    not originally disbursed), ``as_of_date``, optional ``reference``.
+
+    For loans paid out before this integration existed, which have no disbursement voucher
+    and therefore no receivable — while payroll credits that receivable every month as it
+    recovers them. Debits the loan receivable tagged to the employee and credits the
+    configured opening-balance account. Idempotent on ``loan_id``, so re-running the backfill
+    is safe.
+    """
+
+    log_label = 'hrm-payroll post-loan-opening-balance'
+
+    def post(self, request):
+        try:
+            company = _get_company(request.data)
+        except DjangoValidationError as e:
+            return self._error(e)
+        return self._post_voucher(
+            post_employee_loan_opening_balance, company=company, payload=request.data,
+        )
+
+
+class HRMPayrollPostAdvanceOpeningBalanceView(HRMPayrollBaseView):
+    """
+    POST — bring a legacy advance's unrecovered balance onto the ledger.
+
+    Same shape as the loan endpoint with ``advance_id`` as the identifier. Covers both
+    advances disbursed before the integration and HRM's legacy ``PAID`` status, which counts
+    as disbursed but has no ``AdvanceDisbursement`` row behind it.
+    """
+
+    log_label = 'hrm-payroll post-advance-opening-balance'
+
+    def post(self, request):
+        try:
+            company = _get_company(request.data)
+        except DjangoValidationError as e:
+            return self._error(e)
+        return self._post_voucher(
+            post_employee_advance_opening_balance, company=company, payload=request.data,
+        )
+
+
 class HRMPayrollReverseVoucherView(HRMPayrollBaseView):
     """
     POST ``{company_reference_id, source_type, hrm_object_id, batch_seq?, reversal_date?,
@@ -287,12 +397,15 @@ class HRMPayrollReverseVoucherView(HRMPayrollBaseView):
     ledger. The outcome says which of three things happened:
 
       ``REVERSED``          — mirror posted, original flipped to REVERSED
-      ``DELETED``           — the voucher had never reached the GL, so it was removed
+      ``CANCELLED``         — the voucher had never reached the GL, so it was ARCHIVED and
+                              its idempotency key released; no mirror exists to point at
       ``ALREADY_REVERSED``  — nothing to do; the retry-safe answer, not an error
 
     ``release_key`` frees the idempotency key so a corrected version of the same HRM object
     can be posted again. Off by default: after a plain cancellation the key should stay
     occupied, so a stray retry finds the reversed voucher instead of posting a fresh one.
+    It has no effect on the CANCELLED path, which always releases — an unposted voucher
+    leaves nothing behind worth protecting from a retry.
     """
 
     log_label = 'hrm-payroll reverse-voucher'
@@ -319,13 +432,19 @@ class HRMPayrollReverseVoucherView(HRMPayrollBaseView):
                 {
                     'success': True,
                     'outcome': outcome,
-                    # None when the voucher was deleted rather than reversed — HRM should
-                    # clear its reference row in that case, not store a mirror that
-                    # does not exist.
+                    # None when the voucher was cancelled rather than reversed — there is
+                    # no mirror, so HRM must not store one. `reversed_entry_id` still
+                    # names the archived original, which is what stays readable.
                     'voucher_no': reversal.doc_no if reversal else None,
                     'journal_entry_id': str(reversal.pk) if reversal else None,
                     'reversed_entry_id': str(original.pk) if original else None,
                     'reversed_voucher_no': original.doc_no if original else None,
+                    # What happened to the cheques and bank transactions the voucher
+                    # carried. `needs_attention` names anything a person still has to deal
+                    # with at the bank — a cheque already presented cannot be un-presented
+                    # from here, and HRM must be able to say so rather than reporting a
+                    # clean reversal.
+                    **_unwind_payload(reversal, original),
                 },
                 status=STATUS.HTTP_200_OK,
             )
@@ -399,6 +518,211 @@ class HRMPayrollBankAccountsView(HRMPayrollBaseView):
                             'is_default': account.id == default_id,
                         }
                         for account in accounts
+                    ],
+                },
+                status=STATUS.HTTP_200_OK,
+            )
+        except DjangoValidationError as e:
+            return self._error(e)
+        except Exception as e:
+            logger.error("%s failed: %s", self.log_label, e, exc_info=True)
+            return self._error(e, STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class HRMPayrollCashAccountsView(HRMPayrollBaseView):
+    """
+    GET ``?company_reference_id=`` — the cash-on-hand accounts salary may be paid out of.
+
+    Feeds the cash picker beside the bank one. A company with several physical floats — a
+    site office paying its own workers is not drawing on head office's cash — needs to say
+    which, or neither account can be counted against what it holds.
+
+    Candidates are the company's active, postable ASSET accounts whose code or name marks
+    them as cash. That is a heuristic, deliberately: ERP has no "this is a cash account"
+    flag, and inventing one here would mean a migration and a setup step to solve a picker.
+    The configured default is always included and always first, so the ordinary case needs
+    no searching at all.
+    """
+
+    log_label = 'hrm-payroll cash-accounts'
+
+    #: Substrings that mark an account as holding physical cash. Matched case-insensitively
+    #: against the account name.
+    CASH_HINTS = ('cash',)
+
+    def get(self, request):
+        try:
+            from django.db.models import Q
+
+            from accounting.models import Account
+
+            company = _get_company(request.query_params)
+            config = PayrollAccountingConfig.objects.filter(company=company).first()
+            default_id = config.default_cash_account_id if config else None
+
+            name_filter = Q()
+            for hint in self.CASH_HINTS:
+                name_filter |= Q(name__icontains=hint)
+            if default_id:
+                # The configured default belongs on the list whatever it is called.
+                name_filter |= Q(id=default_id)
+
+            accounts = (
+                Account.objects
+                .filter(company=company, is_active=True, is_header=False,
+                        account_type='ASSET')
+                .filter(name_filter)
+                .order_by('code')
+            )
+
+            return Response(
+                {
+                    'success': True,
+                    'company_id': str(company.id),
+                    'company_reference_id': company.reference_id,
+                    'default_cash_account_id': str(default_id) if default_id else None,
+                    'cash_accounts': [
+                        {
+                            'id': str(account.id),
+                            'code': account.code,
+                            'name': account.name,
+                            'account_type': account.account_type,
+                            'is_default': account.id == default_id,
+                        }
+                        for account in accounts
+                    ],
+                },
+                status=STATUS.HTTP_200_OK,
+            )
+        except DjangoValidationError as e:
+            return self._error(e)
+        except Exception as e:
+            logger.error("%s failed: %s", self.log_label, e, exc_info=True)
+            return self._error(e, STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class HRMPayrollChequeBooksView(HRMPayrollBaseView):
+    """
+    GET ``?company_reference_id=&bank_account_id=`` — cheque books with leaves left.
+
+    Feeds the cheque-book picker in HRM's disbursement modal. Books with no free leaf are
+    left out entirely rather than listed and refused: a picker that offers something which
+    cannot be chosen is a worse answer than a short list.
+
+    ``next_cheque_number`` is what the cheque will actually be numbered if the user leaves
+    the number blank, so the modal can show it before anything is committed.
+    """
+
+    log_label = 'hrm-payroll cheque-books'
+
+    def get(self, request):
+        try:
+            from accounting.cheque_management.models import (
+                ChequeBook, ChequeBookStatus, ChequeLeafStatus,
+            )
+
+            company = _get_company(request.query_params)
+            bank_account_id = request.query_params.get('bank_account_id')
+
+            books = (
+                ChequeBook.objects
+                .select_related('bank_account', 'bank_account__bank')
+                .filter(bank_account__company=company, status=ChequeBookStatus.ACTIVE)
+                .order_by('bank_account__account_number', 'cheque_book_no')
+            )
+            if bank_account_id:
+                books = books.filter(bank_account_id=bank_account_id)
+
+            rows = []
+            for book in books:
+                leaves = book.leaves.filter(status=ChequeLeafStatus.AVAILABLE)
+                next_leaf = leaves.order_by('numeric_number').first()
+                if next_leaf is None:
+                    continue
+                rows.append({
+                    'id': str(book.id),
+                    'cheque_book_no': book.cheque_book_no,
+                    'bank_account_id': str(book.bank_account_id),
+                    'bank_name': (
+                        book.bank_account.bank.name if book.bank_account.bank_id else ''
+                    ),
+                    'account_number': book.bank_account.account_number,
+                    'available_leaves': leaves.count(),
+                    'next_cheque_number': next_leaf.cheque_page_number,
+                })
+
+            return Response(
+                {
+                    'success': True,
+                    'company_id': str(company.id),
+                    'company_reference_id': company.reference_id,
+                    'cheque_books': rows,
+                },
+                status=STATUS.HTTP_200_OK,
+            )
+        except DjangoValidationError as e:
+            return self._error(e)
+        except Exception as e:
+            logger.error("%s failed: %s", self.log_label, e, exc_info=True)
+            return self._error(e, STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class HRMPayrollCostCentersView(HRMPayrollBaseView):
+    """
+    GET ``?company_reference_id=&location_reference_id=`` — cost centers and their projects.
+
+    Two callers. The disbursement modal uses it to override where a payment is booked — a
+    loan to someone on secondment belongs to the project bearing the cost, not to wherever
+    their employee record still points. The cheque flow needs it because ``Cheque`` requires
+    a project, and a cost center is where that project is derived from.
+    """
+
+    log_label = 'hrm-payroll cost-centers'
+
+    def get(self, request):
+        try:
+            from cost_center.models import CostCenter
+
+            company = _get_company(request.query_params)
+            location_reference_id = request.query_params.get('location_reference_id')
+
+            centers = (
+                CostCenter.objects
+                .select_related('cost_center_project', 'cost_center_location')
+                .filter(company=company, is_active=True)
+                .order_by('cost_center_name')
+            )
+            if location_reference_id:
+                # Employees carry HRM's location id; ERP mirrors it as `reference_id`.
+                centers = centers.filter(
+                    cost_center_location__reference_id=location_reference_id,
+                )
+
+            return Response(
+                {
+                    'success': True,
+                    'company_id': str(company.id),
+                    'company_reference_id': company.reference_id,
+                    'cost_centers': [
+                        {
+                            'id': str(center.id),
+                            'name': center.cost_center_name,
+                            'short_name': center.short_name or '',
+                            'center_kind': center.center_kind,
+                            'location_name': (
+                                center.cost_center_location.location_name
+                                if center.cost_center_location_id else None
+                            ),
+                            'project_id': (
+                                str(center.cost_center_project_id)
+                                if center.cost_center_project_id else None
+                            ),
+                            'project_name': (
+                                getattr(center.cost_center_project, 'project_name', None)
+                                if center.cost_center_project_id else None
+                            ),
+                        }
+                        for center in centers
                     ],
                 },
                 status=STATUS.HTTP_200_OK,

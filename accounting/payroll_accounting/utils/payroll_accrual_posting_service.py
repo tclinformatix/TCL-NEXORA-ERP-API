@@ -49,6 +49,15 @@ from accounting.payroll_accounting.utils.employee_subsidiary_resolver import (
     get_employee_subsidiaries,
     get_employees_by_id,
 )
+from accounting.payroll_accounting.utils.payment_mechanism import record_source_link
+from accounting.payroll_accounting.utils.voucher_approval import route_for_approval
+from accounting.payroll_accounting.utils.narration_builder import (
+    accrual_employee_line,
+    accrual_expense_line,
+    accrual_narration,
+    location_of,
+    who_is,
+)
 from accounting.payroll_accounting.utils.posting_support import (
     SOURCE_PAYROLL_ACCRUAL,
     ZERO,
@@ -74,6 +83,8 @@ def post_payroll_accrual(*, company, payload):
           'payroll_run_id': str,          # HRM PayrollRun pk — the idempotency key
           'run_label':      str,          # e.g. 'July 2026 Payroll', used in the narration
           'accrual_date':   'YYYY-MM-DD', # normally the pay period end date
+          'period_start':   'YYYY-MM-DD', # optional, for the narration only
+          'period_end':     'YYYY-MM-DD', # optional, for the narration only
           'reference':      str,          # optional, HRM's own run reference
           'employees': [{
               'employee_id':      str,
@@ -138,14 +149,20 @@ def post_payroll_accrual(*, company, payload):
 
     lines = LineAccumulator()
     run_label = payload.get('run_label') or f"Payroll run {run_id}"
-    narration = f"Salary accrual — {run_label}"
+
+    # Names for the descriptions, taken from the cost center resolution that already ran.
+    # Display only — the amounts and the dimensions they post to were all settled above.
+    location_names = cost_center_map.location_names
+    locations_seen = set()
 
     for row in employee_rows:
         employee_id = str(row['employee_id'])
         employee = employees[employee_id]
         subsidiary = subsidiaries[employee_id]
         cost_center = resolve_cost_center_for_employee(employee, cost_center_map, config)
-        who = f"{employee_id} {getattr(employee, 'employee_full_name', '')}".strip()
+        who = who_is(employee, employee_id)
+        location = location_of(employee, location_names, cost_center)
+        locations_seen.add(location)
 
         gross_side = ZERO
         net_side = ZERO
@@ -156,7 +173,8 @@ def post_payroll_accrual(*, company, payload):
             lines.debit(
                 account=require_account(config, 'basic_salary_expense', 'basic salary expense'),
                 cost_center=cost_center, amount=base_salary,
-                description=f"Basic salary — {run_label}",
+                description=accrual_expense_line(
+                    component='Basic salary', location=location, run_label=run_label),
             )
             gross_side += base_salary
 
@@ -165,7 +183,8 @@ def post_payroll_accrual(*, company, payload):
             lines.debit(
                 account=require_account(config, 'overtime_expense', 'overtime expense'),
                 cost_center=cost_center, amount=overtime,
-                description=f"Overtime — {run_label}",
+                description=accrual_expense_line(
+                    component='Overtime', location=location, run_label=run_label),
             )
             gross_side += overtime
 
@@ -174,7 +193,8 @@ def post_payroll_accrual(*, company, payload):
             lines.debit(
                 account=require_account(config, 'bonus_expense', 'bonus expense'),
                 cost_center=cost_center, amount=bonus,
-                description=f"Bonus — {run_label}",
+                description=accrual_expense_line(
+                    component='Bonus', location=location, run_label=run_label),
             )
             gross_side += bonus
 
@@ -189,7 +209,8 @@ def post_payroll_accrual(*, company, payload):
             )
             lines.debit(
                 account=account, cost_center=cost_center, amount=amount,
-                description=f"{label} — {run_label}",
+                description=accrual_expense_line(
+                    component=label, location=location, run_label=run_label),
             )
             gross_side += amount
 
@@ -199,7 +220,8 @@ def post_payroll_accrual(*, company, payload):
             lines.credit(
                 account=require_account(config, 'salary_payable', 'salary payable'),
                 cost_center=cost_center, amount=net_salary, subsidiary_entity=subsidiary,
-                description=f"Net salary payable — {who}",
+                description=accrual_employee_line(
+                    what='Net salary payable', who=who, location=location),
             )
             net_side += net_salary
 
@@ -208,7 +230,8 @@ def post_payroll_accrual(*, company, payload):
             lines.credit(
                 account=require_account(config, 'tax_payable', 'payroll tax withheld'),
                 cost_center=cost_center, amount=tax,
-                description=f"Tax withheld — {run_label}",
+                description=accrual_expense_line(
+                    component='Income tax withheld', location=location, run_label=run_label),
             )
             net_side += tax
 
@@ -224,7 +247,8 @@ def post_payroll_accrual(*, company, payload):
             )
             lines.credit(
                 account=account, cost_center=cost_center, amount=amount,
-                description=f"{label} — {run_label}",
+                description=accrual_expense_line(
+                    component=f"{label} withheld", location=location, run_label=run_label),
             )
             net_side += amount
 
@@ -236,7 +260,8 @@ def post_payroll_accrual(*, company, payload):
                 account=require_account(
                     config, 'employee_loan_receivable', 'employee loan receivable'),
                 cost_center=cost_center, amount=loan_principal, subsidiary_entity=subsidiary,
-                description=f"Loan principal recovered — {who}",
+                description=accrual_employee_line(
+                    what='Loan principal recovered', who=who, location=location),
             )
             net_side += loan_principal
 
@@ -245,7 +270,8 @@ def post_payroll_accrual(*, company, payload):
             lines.credit(
                 account=require_account(config, 'loan_interest_income', 'employee loan interest'),
                 cost_center=cost_center, amount=loan_interest,
-                description=f"Loan interest — {run_label}",
+                description=accrual_employee_line(
+                    what='Loan interest earned', who=who, location=location),
             )
             net_side += loan_interest
 
@@ -254,13 +280,23 @@ def post_payroll_accrual(*, company, payload):
             lines.credit(
                 account=require_account(config, 'employee_advance', 'employee salary advance'),
                 cost_center=cost_center, amount=advance_recovery, subsidiary_entity=subsidiary,
-                description=f"Salary advance recovered — {who}",
+                description=accrual_employee_line(
+                    what='Salary advance recovered', who=who, location=location),
             )
             net_side += advance_recovery
 
         assert_employee_balanced(who or employee_id, gross_side, net_side)
 
     total = assert_balanced(lines, f"Payroll accrual for {run_label}")
+
+    narration = accrual_narration(
+        run_label=run_label,
+        period_start=payload.get('period_start'),
+        period_end=payload.get('period_end') or payload.get('accrual_date'),
+        headcount=len(employee_rows),
+        location_count=len(locations_seen),
+        gross=total,
+    )
 
     entry = post_entry_lines(
         company=company,
@@ -271,9 +307,25 @@ def post_payroll_accrual(*, company, payload):
         reference=payload.get('reference') or run_label,
         lines=lines.as_lines(),
         external_id=external_id,
-        external_object_display=f"HRM Payroll Run {run_id}",
+        external_object_display=(
+            f"HRM Payroll Run {run_id} — {run_label} "
+            f"({len(employee_rows)} employees, {len(locations_seen)} location(s))"
+        ),
         is_system_generated=True,
         system_source=SOURCE_PAYROLL_ACCRUAL,
+        # Left SUBMITTED. Finance posts payroll deliberately after reading it — see
+        # posting_common's module docstring.
+        finalize=False,
+    )
+
+    record_source_link(
+        entry=entry, company=company, source_type=SOURCE_PAYROLL_ACCRUAL,
+        hrm_object_id=run_id, label=run_label,
+    )
+    entry._payroll_approval = route_for_approval(
+        entry, company,
+        submitted_by_employee_id=payload.get('submitted_by_employee_id'),
+        submitted_by_name=payload.get('submitted_by_name') or '',
     )
     return entry, total
 

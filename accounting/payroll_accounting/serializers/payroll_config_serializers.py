@@ -76,6 +76,10 @@ class PayrollAccountingConfigDetailSerializer(serializers.ModelSerializer):
     loan_interest_income_name = serializers.CharField(source='loan_interest_income.name', read_only=True, default=None)
     loan_interest_income_code = serializers.CharField(source='loan_interest_income.code', read_only=True, default=None)
 
+    # Opening balances
+    employee_control_opening_balance_name = serializers.CharField(source='employee_control_opening_balance.name', read_only=True, default=None)
+    employee_control_opening_balance_code = serializers.CharField(source='employee_control_opening_balance.code', read_only=True, default=None)
+
     # Payment sources
     default_payroll_bank_account_number = serializers.CharField(source='default_payroll_bank_account.account_number', read_only=True, default=None)
     default_payroll_bank_name = serializers.CharField(source='default_payroll_bank_account.bank.name', read_only=True, default=None)
@@ -107,6 +111,9 @@ class PayrollAccountingConfigDetailSerializer(serializers.ModelSerializer):
             'employee_loan_receivable', 'employee_loan_receivable_name', 'employee_loan_receivable_code',
             'employee_advance', 'employee_advance_name', 'employee_advance_code',
             'loan_interest_income', 'loan_interest_income_name', 'loan_interest_income_code',
+            # Opening balances
+            'employee_control_opening_balance', 'employee_control_opening_balance_name',
+            'employee_control_opening_balance_code',
             # Payment sources
             'default_payroll_bank_account', 'default_payroll_bank_account_number', 'default_payroll_bank_name',
             'default_cash_account', 'default_cash_account_name', 'default_cash_account_code',
@@ -144,6 +151,12 @@ class _PayrollConfigValidationMixin:
         'employee_advance': (('ASSET',), 'an asset account'),
         'default_cash_account': (('ASSET',), 'an asset account'),
         'loan_interest_income': (('REVENUE', 'INCOME'), 'an income account'),
+        # Equity is the textbook home for an opening balance, but a company that runs its
+        # migration through a suspense liability is doing the same thing under another name,
+        # so both are accepted. What is refused is an asset — crediting bank or cash here
+        # would claim the money left the business again, in this period.
+        'employee_control_opening_balance': (
+            ('EQUITY', 'EQUITY & LIABILITIES', 'LIABILITY'), 'an equity or liability account'),
     }
 
     def validate(self, attrs):
@@ -210,6 +223,7 @@ _ALL_WRITABLE_FIELDS = [
     'basic_salary_expense', 'allowance_expense_default', 'overtime_expense', 'bonus_expense',
     'salary_payable', 'tax_payable', 'other_deductions_payable_default',
     'employee_loan_receivable', 'employee_advance', 'loan_interest_income',
+    'employee_control_opening_balance',
     'default_payroll_bank_account', 'default_cash_account',
 ]
 
@@ -237,6 +251,7 @@ _EXPENSE_FIELDS = [
 _LIABILITY_FIELDS = [
     'salary_payable', 'tax_payable', 'other_deductions_payable_default',
     'employee_loan_receivable', 'employee_advance', 'loan_interest_income',
+    'employee_control_opening_balance',
 ]
 _PAYMENT_FIELDS = [
     'disbursement_journal', 'default_payroll_bank_account', 'default_cash_account',

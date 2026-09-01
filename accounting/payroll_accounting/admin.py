@@ -52,6 +52,13 @@ class PayrollAccountingConfigAdmin(admin.ModelAdmin):
             ),
             'fields': ('employee_loan_receivable', 'employee_advance', 'loan_interest_income'),
         }),
+        ('Opening balances', {
+            'description': (
+                'Contra account for legacy loans and advances brought onto the ledger by '
+                'backfill_employee_opening_balances.'
+            ),
+            'fields': ('employee_control_opening_balance',),
+        }),
         ('Payment sources', {'fields': ('default_payroll_bank_account', 'default_cash_account')}),
         ('Audit', {'fields': ('created_at', 'updated_at')}),
     )

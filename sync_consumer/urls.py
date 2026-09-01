@@ -21,8 +21,13 @@ from .hrm_payroll_views import (
     HRMPayrollPostDisbursementView,
     HRMPayrollPostLoanDisbursementView,
     HRMPayrollPostAdvanceDisbursementView,
+    HRMPayrollPostLoanOpeningBalanceView,
+    HRMPayrollPostAdvanceOpeningBalanceView,
     HRMPayrollReverseVoucherView,
     HRMPayrollBankAccountsView,
+    HRMPayrollCashAccountsView,
+    HRMPayrollChequeBooksView,
+    HRMPayrollCostCentersView,
     HRMPayrollConfigStatusView,
 )
 
@@ -50,7 +55,16 @@ urlpatterns = [
     path('hrm-payroll/post-disbursement/', HRMPayrollPostDisbursementView.as_view(), name='hrm-payroll-post-disbursement'),
     path('hrm-payroll/post-loan-disbursement/', HRMPayrollPostLoanDisbursementView.as_view(), name='hrm-payroll-post-loan-disbursement'),
     path('hrm-payroll/post-advance-disbursement/', HRMPayrollPostAdvanceDisbursementView.as_view(), name='hrm-payroll-post-advance-disbursement'),
+    # Legacy debt brought onto the ledger. Run once per company from HRM's
+    # backfill_employee_opening_balances; idempotent on the loan or advance id.
+    path('hrm-payroll/post-loan-opening-balance/', HRMPayrollPostLoanOpeningBalanceView.as_view(), name='hrm-payroll-post-loan-opening-balance'),
+    path('hrm-payroll/post-advance-opening-balance/', HRMPayrollPostAdvanceOpeningBalanceView.as_view(), name='hrm-payroll-post-advance-opening-balance'),
     path('hrm-payroll/reverse-voucher/', HRMPayrollReverseVoucherView.as_view(), name='hrm-payroll-reverse-voucher'),
     path('hrm-payroll/bank-accounts/', HRMPayrollBankAccountsView.as_view(), name='hrm-payroll-bank-accounts'),
+    # Pickers for the disbursement modal: which cash float, which cheque book, which cost
+    # center. Each payment method needs a different one, which is why there are three.
+    path('hrm-payroll/cash-accounts/', HRMPayrollCashAccountsView.as_view(), name='hrm-payroll-cash-accounts'),
+    path('hrm-payroll/cheque-books/', HRMPayrollChequeBooksView.as_view(), name='hrm-payroll-cheque-books'),
+    path('hrm-payroll/cost-centers/', HRMPayrollCostCentersView.as_view(), name='hrm-payroll-cost-centers'),
     path('hrm-payroll/config-status/', HRMPayrollConfigStatusView.as_view(), name='hrm-payroll-config-status'),
 ]
