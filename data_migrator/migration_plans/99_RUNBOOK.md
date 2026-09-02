@@ -5,29 +5,38 @@ and `NN_WAVE*.md` say *how each wave decided what it decided*; this file says
 **what to type, in what order, and what to do when something looks wrong.**
 
 Read section 4 before cutover day. It is the part that is easy to get wrong.
+Read `20_PRE_RUN_DECISIONS.md` **before you start** — it holds the questions to
+put to the user, and the run order that works on a target that has never been
+migrated.
 
 ---
 
 ## 1. Before anything
 
 ```bash
-cd "ERP Backend"
+cd "E:/TCL info project/nexora-erp"     # the ERP repo; HRM is ../TCL-HRM-API
 ```
 
 Every command below is run from there, with the project venv:
 
 | | |
 |---|---|
-| Python | `.venv/Scripts/python.exe` — **not** the system `python`, which has no `pyodbc` |
+| Python | `venv/Scripts/python.exe` (no leading dot) — **not** the system `python`, which has no `pyodbc` |
 | Environment | `PROJECT_ENVIRONMENT=true_test` → settings `nexora_erp.settings.true_test` |
 | Source | MSSQL `KGConstructionDB` on `localhost\SQLEXPRESS`, Trusted Connection |
-| Target | PostgreSQL `NEXORA_ERP_TRUE_TEST` |
-| Scope | old `CompanyId = 2` (Tanvir Constructions Ltd) → company `6fc45781-09ec-4a26-be04-ffa6c2ef1fa7` |
+| Target | PostgreSQL **`NEXORA_ERP_TRUE_TEST_PROD`** on `103.23.42.186` |
+| Scope | old `CompanyId = 2` (Tanvir Constructions Ltd) → company **`618e41db-f484-490e-ac7d-a7fe62c9e1ba`** |
+
+> **Corrected 2026-09-02.** This table previously named `NEXORA_ERP_TRUE_TEST`,
+> company `6fc45781-…` and a `.venv/` path — none of which exist on this host.
+> **Confirm the target with the user before the first live write**, and read
+> `20_PRE_RUN_DECISIONS.md` first: it holds the questions to ask, the run order
+> that works on a fresh target, and the wave 14 accounting decisions.
 
 Check both ends are reachable before you start:
 
 ```bash
-PROJECT_ENVIRONMENT=true_test ./.venv/Scripts/python.exe manage.py db_migration --check-db-health
+PROJECT_ENVIRONMENT=true_test ./venv/Scripts/python.exe manage.py db_migration --check-db-health
 ```
 
 If the source fails with *"Named Pipes Provider: Could not open a connection"*,
@@ -41,8 +50,8 @@ and those refuse to work until a human has made a decision no source row can
 answer. Check what is outstanding before you start:
 
 ```bash
-PROJECT_ENVIRONMENT=true_test ./.venv/Scripts/python.exe manage.py migration_preflight
-PROJECT_ENVIRONMENT=true_test ./.venv/Scripts/python.exe manage.py migration_preflight --module stock_reconciliation
+PROJECT_ENVIRONMENT=true_test ./venv/Scripts/python.exe manage.py migration_preflight
+PROJECT_ENVIRONMENT=true_test ./venv/Scripts/python.exe manage.py migration_preflight --module stock_reconciliation
 ```
 
 It exits non-zero while a blocker is outstanding, so a cutover script can gate
@@ -76,7 +85,7 @@ the ERP's location snapshot is stale, that tag lands on the wrong row, so pull
 locations before migrating:
 
 ```bash
-PROJECT_ENVIRONMENT=true_test ./.venv/Scripts/python.exe -c "
+PROJECT_ENVIRONMENT=true_test ./venv/Scripts/python.exe -c "
 import django; django.setup()
 from sync_consumer.services import SyncService
 print(SyncService().sync_locations(triggered_by='cutover', full=True))"
@@ -106,7 +115,7 @@ manage.py migrate_kgecom --module <name>
 manage.py migrate_kgecom --report
 ```
 
-(prefix each with `PROJECT_ENVIRONMENT=true_test ./.venv/Scripts/python.exe`)
+(prefix each with `PROJECT_ENVIRONMENT=true_test ./venv/Scripts/python.exe`)
 
 ### Useful flags
 
@@ -124,6 +133,13 @@ manage.py migrate_kgecom --report
 Dependencies are declared in `data_migrator/registry.py` and enforced — a wave
 refuses to run until the waves it depends on have a completed **live** run. You
 do not have to remember the order; `--module all` walks it.
+
+> **On a target that has never been migrated, `--module all` on its own is not
+> enough.** The pre-flight blocker list is computed once, before any wave runs,
+> so waves 6 and 11 are held back for a `CompanyAccountingConfig` and open
+> fiscal periods that **wave 1 itself creates**. Run `employee_backfill` and
+> `accounting_foundation` first, then `--module all`. See
+> `20_PRE_RUN_DECISIONS.md` §1.
 
 ```
 0  employee_backfill    → 1  accounting_foundation → 2  project_cost_center
@@ -238,7 +254,7 @@ production. Treat wave completion as provisional until this runs.
    exists.
 4. **Re-run every wave, in order:**
    ```bash
-   PROJECT_ENVIRONMENT=true_test ./.venv/Scripts/python.exe \
+   PROJECT_ENVIRONMENT=true_test ./venv/Scripts/python.exe \
        manage.py migrate_kgecom --module all
    ```
    Do **not** purge and start over. The migrators are upserting: new rows are
@@ -271,7 +287,7 @@ and run history. It is the right tool after a bug fix; `purge_target` is not.
 ### Read the report first
 
 ```bash
-PROJECT_ENVIRONMENT=true_test ./.venv/Scripts/python.exe manage.py migrate_kgecom --report
+PROJECT_ENVIRONMENT=true_test ./venv/Scripts/python.exe manage.py migrate_kgecom --report
 ```
 
 It gives, per run: source rows, created, updated, unchanged, skipped, failed,
