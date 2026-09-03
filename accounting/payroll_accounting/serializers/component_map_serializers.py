@@ -1,10 +1,10 @@
 """
-Serializers for PayrollComponentAccountMap and PayrollLocationCostCenterMap.
+Serializers for PayrollComponentAccountMap.
 
-Both are simple lookup tables, so the classes stay thin. The validation that matters is
-account type per component kind — an allowance mapped to a liability account produces a
-voucher that balances but is nonsense, which is the worst kind of accounting error because
-nothing downstream complains.
+A simple lookup table, so the classes stay thin. The validation that matters is account
+type per component kind — an allowance mapped to a liability account produces a voucher
+that balances but is nonsense, which is the worst kind of accounting error because nothing
+downstream complains.
 """
 
 from rest_framework import serializers
@@ -12,7 +12,6 @@ from rest_framework import serializers
 from accounting.payroll_accounting.models import (
     PayrollComponentAccountMap,
     PayrollComponentKind,
-    PayrollLocationCostCenterMap,
 )
 
 
@@ -97,42 +96,3 @@ class PayrollComponentAccountMapUpdateSerializer(_ComponentMapValidationMixin, s
     class Meta:
         model = PayrollComponentAccountMap
         fields = ['component_label', 'account', 'is_active']
-
-
-class PayrollLocationCostCenterMapListSerializer(serializers.ModelSerializer):
-    company_name = serializers.CharField(source='company.company_name', read_only=True, default=None)
-    cost_center_name = serializers.CharField(source='cost_center.cost_center_name', read_only=True, default=None)
-
-    class Meta:
-        model = PayrollLocationCostCenterMap
-        fields = [
-            'id', 'company', 'company_name',
-            'location_reference_id', 'location_label',
-            'cost_center', 'cost_center_name',
-            'is_active', 'created_at', 'updated_at',
-        ]
-
-
-class _LocationMapValidationMixin:
-    def validate(self, attrs):
-        company = attrs.get('company') or getattr(self.instance, 'company', None)
-        cost_center = attrs.get('cost_center') or getattr(self.instance, 'cost_center', None)
-        if company and cost_center and cost_center.company_id not in (None, company.id):
-            raise serializers.ValidationError(
-                {'cost_center': 'That cost center belongs to a different company.'}
-            )
-        return attrs
-
-
-class PayrollLocationCostCenterMapCreateSerializer(_LocationMapValidationMixin, serializers.ModelSerializer):
-    class Meta:
-        model = PayrollLocationCostCenterMap
-        fields = [
-            'company', 'location_reference_id', 'location_label', 'cost_center', 'is_active',
-        ]
-
-
-class PayrollLocationCostCenterMapUpdateSerializer(_LocationMapValidationMixin, serializers.ModelSerializer):
-    class Meta:
-        model = PayrollLocationCostCenterMap
-        fields = ['location_label', 'cost_center', 'is_active']

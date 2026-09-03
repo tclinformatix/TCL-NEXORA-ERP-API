@@ -80,17 +80,18 @@ def location_of(employee, location_names, cost_center=None):
 
     ``location_names`` is ``CostCenterMap.location_names`` — ``{location_reference_id:
     name}``, already built by ``build_cost_center_map`` on its way to resolving the cost
-    centers. Reused rather than re-queried, and keyed on the HRM *reference id* because
-    that is what an employee snapshot's ``working_location_id`` holds; the ERP-side UUID
-    on ``LocationModelSnapshot.id`` is a different number entirely.
+    centers. Reused rather than re-queried, and keyed on the same reference id
+    ``payroll_location_ref`` resolves — salary location, falling back to working location —
+    because that is the dimension ``build_cost_center_map`` actually indexed it by; the
+    ERP-side UUID on ``LocationModelSnapshot.id`` is a different number entirely.
 
     Location name → cost center name → ``'Unassigned location'``. The cost center is a
     real fallback rather than a placeholder: it is the dimension the line posts to, so a
     reader who follows it lands somewhere true.
     """
-    name = (location_names or {}).get(
-        str(getattr(employee, 'working_location_id', '') or '')
-    )
+    from accounting.payroll_accounting.utils.config_resolver import payroll_location_ref
+
+    name = (location_names or {}).get(payroll_location_ref(employee))
     if name:
         return name
     if cost_center is not None:

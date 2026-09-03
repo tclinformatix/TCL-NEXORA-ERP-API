@@ -6,7 +6,6 @@ from accounting.payroll_accounting.views.payroll_config_viewset import (
 from accounting.payroll_accounting.views.component_map_viewset import (
     PayrollComponentAccountMapViewSet,
     PayrollEmployeeCostCenterViewSet,
-    PayrollLocationCostCenterMapViewSet,
 )
 
 router = DefaultRouter()
@@ -64,17 +63,9 @@ router.register(
     basename='payroll-employee-cost-center',
 )
 
-# =====================================================
-# Payroll Location -> Cost Center mapping
-# =====================================================
-# Endpoints:
-#   GET    /accounting/payroll-location-cost-center-map/fetch-mappings/?company_id=
-#   GET    /accounting/payroll-location-cost-center-map/multi-cost-center-locations/?company_id=
-#   POST   /accounting/payroll-location-cost-center-map/create-mapping/
-#   PUT    /accounting/payroll-location-cost-center-map/{id}/update-mapping/
-#   POST   /accounting/payroll-location-cost-center-map/{id}/deactivate-mapping/
-#   GET    /accounting/payroll-location-cost-center-map/{id}/get-mapping-history/
-router.register(
-    r'payroll-location-cost-center-map', PayrollLocationCostCenterMapViewSet,
-    basename='payroll-location-cost-center-map',
-)
+# Cost centres themselves — including which one payroll defaults to for a location — are
+# tagged in exactly one place: `cost_center.urls` (Accounting Configuration > Cost Center).
+# There used to be a second, parallel mapping here (payroll-location-cost-center-map); it
+# duplicated that screen and the two could disagree about which centre a location charged
+# to. See CostCenter.is_payroll_default and accounting/payroll_accounting/utils/
+# config_resolver.py:build_cost_center_map.

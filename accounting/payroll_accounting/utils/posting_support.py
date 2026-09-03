@@ -226,6 +226,7 @@ def post_employee_control_disbursement(
         build_cost_center_map,
         get_base_currency,
         get_payroll_config,
+        payroll_location_ref,
         require_account,
         resolve_cost_center_for_employee,
         resolve_disbursement_journal,
@@ -279,7 +280,7 @@ def post_employee_control_disbursement(
     employee = get_employees_by_id(company, [employee_id])[employee_id]
     subsidiary = get_employee_subsidiary(company, employee)
     cost_center_map = build_cost_center_map(
-        company, config, {getattr(employee, 'working_location_id', None)},
+        company, config, {payroll_location_ref(employee)}, employees=[employee],
     )
     cost_center = _resolve_cost_center(
         payload.get('erp_cost_center_id'), employee, cost_center_map, config,
@@ -431,6 +432,7 @@ def post_employee_control_opening(
         build_cost_center_map,
         get_base_currency,
         get_payroll_config,
+        payroll_location_ref,
         require_account,
         resolve_cost_center_for_employee,
         resolve_payroll_journal,
@@ -490,7 +492,7 @@ def post_employee_control_opening(
     employee = get_employees_by_id(company, [employee_id])[employee_id]
     subsidiary = get_employee_subsidiary(company, employee)
     cost_center_map = build_cost_center_map(
-        company, config, {getattr(employee, 'working_location_id', None)},
+        company, config, {payroll_location_ref(employee)}, employees=[employee],
     )
     cost_center = _resolve_cost_center(
         payload.get('erp_cost_center_id'), employee, cost_center_map, config,

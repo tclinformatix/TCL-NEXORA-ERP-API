@@ -1,9 +1,9 @@
 """
-CRUD for PayrollComponentAccountMap and PayrollLocationCostCenterMap.
+CRUD for PayrollComponentAccountMap.
 
-Both are lookup tables an admin fills in once and rarely revisits, so the interesting
-operation is ``bulk_set_component_maps``: mapping a whole allowance and deduction catalogue
-one row at a time is what makes people give up and leave everything on the fallback account.
+A lookup table an admin fills in once and rarely revisits, so the interesting operation is
+``bulk_set_component_maps``: mapping a whole allowance and deduction catalogue one row at a
+time is what makes people give up and leave everything on the fallback account.
 """
 
 import logging
@@ -21,15 +21,11 @@ from snapshot.models import CompanyModelSnapShot
 from accounting.payroll_accounting.models import (
     PayrollComponentAccountMap,
     PayrollEmployeeCostCenter,
-    PayrollLocationCostCenterMap,
 )
 from accounting.payroll_accounting.serializers.component_map_serializers import (
     PayrollComponentAccountMapCreateSerializer,
     PayrollComponentAccountMapListSerializer,
     PayrollComponentAccountMapUpdateSerializer,
-    PayrollLocationCostCenterMapCreateSerializer,
-    PayrollLocationCostCenterMapListSerializer,
-    PayrollLocationCostCenterMapUpdateSerializer,
 )
 from accounting.payroll_accounting.serializers.employee_cost_center_serializers import (
     PayrollEmployeeCostCenterCreateSerializer,
@@ -394,60 +390,3 @@ class PayrollEmployeeCostCenterUtils(_CompanyScopedMapUtils):
                 many=True,
             ).data,
         }
-
-
-class PayrollLocationCostCenterMapUtils(_CompanyScopedMapUtils):
-    model = PayrollLocationCostCenterMap
-    list_serializer = PayrollLocationCostCenterMapListSerializer
-    create_serializer = PayrollLocationCostCenterMapCreateSerializer
-    update_serializer = PayrollLocationCostCenterMapUpdateSerializer
-    label = 'location cost center mapping'
-
-    def get_queryset(self):
-        return PayrollLocationCostCenterMap.objects.select_related('company', 'cost_center')
-
-    def multi_cost_center_locations(self):
-        """
-        Locations carrying more than one active cost center, with no mapping row pinning one.
-
-        Purely advisory — these locations post fine, charging the first cost center by id
-        (stable across months). This exists for the case where someone wants a *particular*
-        center charged rather than whichever was picked; it shows which locations have a
-        choice available and what the options are.
-
-        Locations that block posting outright are a different question, reported by the
-        config-status endpoint.
-        """
-        from cost_center.models import CostCenter
-        from snapshot.models import LocationModelSnapshot
-
-        company_id = self._company_id_from_query()
-        company = CompanyModelSnapShot.objects.filter(id=company_id).first()
-        if not company:
-            raise DjangoValidationError(f"Company with ID {company_id} not found.")
-
-        mapped = set(
-            self.get_queryset()
-            .filter(company=company, is_active=True)
-            .values_list('location_reference_id', flat=True)
-        )
-
-        results = []
-        for location in LocationModelSnapshot.objects.filter(
-            company_reference_id=company.reference_id, health='active'
-        ):
-            if location.reference_id in mapped:
-                continue
-            centers = list(
-                CostCenter.objects.filter(cost_center_location=location, is_active=True)
-                .order_by('id')  # same order the resolver uses, so 'currently_charged' is true
-                .values('id', 'cost_center_name')
-            )
-            if len(centers) > 1:
-                results.append({
-                    'location_reference_id': location.reference_id,
-                    'location_name': location.location_name,
-                    'currently_charged': centers[0],
-                    'candidate_cost_centers': centers,
-                })
-        return results

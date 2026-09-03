@@ -105,6 +105,13 @@ class EmployeeModelSnapshot(models.Model):
     company_name = models.CharField(max_length=255, blank=True, null=True)
     appointment_location_id = models.CharField(max_length=50, blank=True, null=True)
     working_location_id = models.CharField(max_length=50, blank=True, null=True)
+    # HRM pays this employee against this location when set - the same fallback rule the
+    # payroll engine itself uses (salary location, else working location) to decide which
+    # run someone belongs to. Payroll's cost-centre resolver must charge the same location
+    # HRM paid against, or an employee can be run under one site and billed to another's
+    # cost centre. Blank for any employee synced before this field existed; the resolver
+    # falls back to working_location_id in that case.
+    salary_location_id = models.CharField(max_length=50, blank=True, null=True)
 
     employee_joining_date = models.DateField(blank=True, null=True)
 

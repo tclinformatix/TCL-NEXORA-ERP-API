@@ -26,16 +26,29 @@ from accounting.payroll_accounting.models import (
     PayrollComponentAccountMap,
     PayrollComponentKind,
     PayrollEmployeeCostCenter,
-    PayrollLocationCostCenterMap,
 )
 
 
-# Account roles without which no payroll voucher can be produced at all. Reported by the
+# Account roles without which the *accrual* voucher cannot be produced at all. Reported by the
 # config-status endpoint so HRM can warn before someone reaches the payment screen.
 REQUIRED_CONFIG_FIELDS = (
     'payroll_journal',
     'basic_salary_expense',
     'salary_payable',
+)
+
+# Paying people is a second posting with its own accounts, and having the accrual's accounts
+# says nothing about having these. A company can legitimately approve a run — recognising the
+# expense and the liability — long before anyone decides which bank it is paid from, so these
+# are reported separately rather than folded into ``configured``; a run that is ready to
+# approve and not ready to pay is a normal state, not a misconfiguration.
+#
+# ``default_payroll_bank_account`` and ``default_cash_account`` are *defaults*: a disbursement
+# may name its own account instead. So the blocker is not "no default" but "no default and
+# nothing to pick either", which is what actually leaves the payment screen with no answer.
+DISBURSEMENT_CONFIG_FIELDS = (
+    'default_payroll_bank_account',
+    'default_cash_account',
 )
 
 _ACCOUNT_SELECT_RELATED = (
@@ -80,6 +93,50 @@ def get_missing_config_fields(config):
     return [f for f in REQUIRED_CONFIG_FIELDS if getattr(config, f'{f}_id', None) is None]
 
 
+def get_disbursement_blockers(company, config):
+    """
+    Why this company could not pay a payroll run right now. Empty list means it can.
+
+    Checked against the same things ``resolve_bank_ledger`` and ``resolve_cash_ledger``
+    resolve at posting time, so the screen cannot say "ready" for a payment those two would
+    then refuse. The accrual's accounts are deliberately not repeated here — a company can be
+    ready to accrue and not ready to pay, and reporting the two separately is the only way to
+    say which.
+
+    A *default* being unset is not on its own a blocker, because a disbursement may name its
+    own bank account. It becomes one when there is nothing to name either: no default and no
+    usable bank account on the company at all.
+    """
+    blockers = []
+
+    bank_account = config.default_payroll_bank_account
+    if bank_account and not bank_account.tagged_ledger_account_id:
+        # Configured, but unpostable — worse than unset, because the screen looks complete.
+        blockers.append(
+            f"The default payroll bank account '{bank_account.account_number}' has no tagged "
+            "ledger account, so there is no GL account to credit when salaries are paid. "
+            "Tag it with a Chart of Accounts entry."
+        )
+        bank_account = None
+
+    if not bank_account:
+        # `tagged_ledger_account__isnull=False` because an untagged account cannot be posted
+        # from, so offering it on the payment screen would only move the failure later.
+        has_pickable_bank = BankAccount.objects.filter(
+            company=company, is_active=True, tagged_ledger_account__isnull=False,
+        ).exists()
+        has_cash = config.default_cash_account_id is not None
+        if not has_pickable_bank and not has_cash:
+            blockers.append(
+                'There is no account to pay from: this company has no default payroll bank '
+                'account, no active bank account with a tagged ledger account to choose '
+                'instead, and no default cash account. Set one on the Payroll Accounting '
+                'Config, or tag a bank account in Bank Management.'
+            )
+
+    return blockers
+
+
 def get_active_employees(company):
     """Employees payroll would post for — the population config-status is judged against."""
     from snapshot.models import EmployeeModelSnapshot
@@ -115,6 +172,10 @@ def build_config_status(company, config=None):
             'missing': list(REQUIRED_CONFIG_FIELDS),
             'unassigned_employees': [],
             'unassigned_employee_count': 0,
+            'disbursement_ready': False,
+            'disbursement_blockers': [
+                'No payroll accounting config exists, so there is no account to pay from.'
+            ],
             'detail': (
                 'No payroll accounting config exists for this company. Create one before '
                 'approving or paying a payroll run.'
@@ -128,6 +189,8 @@ def build_config_status(company, config=None):
     # equipped to diagnose from the payroll screen.
     unassigned = find_unassigned_employees(company, config, get_active_employees(company))
 
+    disbursement_blockers = get_disbursement_blockers(company, config)
+
     detail_parts = []
     if missing:
         detail_parts.append('Set the listed accounts on the Payroll Accounting Config.')
@@ -136,11 +199,20 @@ def build_config_status(company, config=None):
             f"{len(unassigned)} employee(s) need a cost center assigned before payroll "
             "can be posted."
         )
+    if disbursement_blockers:
+        detail_parts.append('Payroll cannot be disbursed yet.')
+
     return {
+        # Still means only "the accrual can post", which is what HRM's approval gate reads.
+        # Widening it to cover disbursement would block approving a run that is perfectly
+        # accruable and simply has no bank account chosen yet.
         'configured': not missing and not unassigned,
         'missing': missing,
         'unassigned_employees': unassigned,
         'unassigned_employee_count': len(unassigned),
+        # The separate answer to "can we actually pay people", for the disburse gate.
+        'disbursement_ready': not disbursement_blockers,
+        'disbursement_blockers': disbursement_blockers,
         'detail': ' '.join(detail_parts) or 'Payroll accounting is configured.',
     }
 
@@ -214,6 +286,27 @@ def get_base_currency(company):
 # COST CENTERS
 # =============================================================================
 
+def payroll_location_ref(employee):
+    """
+    The location an employee's payroll is charged against, as a string reference id.
+
+    HRM decides which run an employee belongs to by ``employee_salary_location or
+    employee_working_location`` — the rule every payroll eligibility filter uses. ERP's
+    cost-centre resolver has to charge the same location, or an employee run under one
+    site's payroll can be billed to a different site's cost centre while the two systems
+    each look internally consistent.
+
+    Falls back to ``working_location_id`` whenever ``salary_location_id`` is blank — either
+    because the employee has no salary location set in HRM, or because the snapshot predates
+    the field and has not been re-synced yet. That fallback matches HRM's own rule exactly,
+    so an employee resolves identically here whether or not the resync has run.
+    """
+    salary_ref = getattr(employee, 'salary_location_id', '') or ''
+    if salary_ref:
+        return str(salary_ref)
+    return str(getattr(employee, 'working_location_id', '') or '')
+
+
 class CostCenterMap:
     """
     Cost centers resolved per employee and per working location, plus why any of them failed.
@@ -247,14 +340,14 @@ class CostCenterMap:
         assigned = self.employee_assignments.get(str(getattr(employee, 'pk', employee)))
         if assigned:
             return assigned
-        return self._resolved.get(str(getattr(employee, 'working_location_id', '') or ''))
+        return self._resolved.get(payroll_location_ref(employee))
 
     def reason_for(self, employee):
         """
         Why an employee has no cost center — one of ``PayrollEmployeeCostCenter``'s reason
         codes, so the assignment created from it records what it was solving.
         """
-        ref = str(getattr(employee, 'working_location_id', '') or '')
+        ref = payroll_location_ref(employee)
         if not ref:
             return 'NO_LOCATION'
         if ref in self.unknown_locations:
@@ -282,24 +375,27 @@ def build_cost_center_map(company, config, location_reference_ids, employees=Non
 
     The chain, highest priority first:
       1. ``PayrollEmployeeCostCenter`` — what a human assigned to this specific employee;
-      2. ``PayrollLocationCostCenterMap`` — a location pinned to a particular cost center;
-      3. a CostCenter at the employee's location — the only one if there is one, else the
-         first by id.
+      2. the location's ``CostCenter.is_payroll_default`` active row;
+      3. the location's only active ``CostCenter``, if it has exactly one;
+      4. several active centers and no default → the first by id.
 
-    There is no step 4. An employee who falls through all three is left unresolved and
+    There is no step 5. An employee who falls through all four is left unresolved and
     reported by ``find_unassigned_employees`` so the user can assign one; see
-    ``PayrollEmployeeCostCenter``.
+    ``PayrollEmployeeCostCenter``. Cost centres are tagged in exactly one place — the Cost
+    Center screen in Accounting Configuration, via ``cost_center_location`` and
+    ``is_payroll_default`` — so there is no second table for this function to consult; a
+    location that previously needed a pinned override sets ``is_payroll_default`` on the
+    centre itself instead.
 
-    On step 3 with several cost centers at one location: the payroll data does not say which
-    one, because an employee record carries a working location and not a cost center. Any
-    choice is arbitrary, and asking someone to record an arbitrary choice adds ceremony
-    without adding information. So one is picked, and a location that genuinely needs a
-    specific center can pin it at step 2.
-
-    That pick is ordered by ``id`` rather than by name because it has to be *stable*: names
-    get edited, and a pick that moved between months would scatter one location's salary
-    across two cost centers and break exactly the per-cost-center comparison the multiple
-    centers exist to support. UUIDs never change.
+    On step 4 with several cost centers at one location and no default set: the payroll data
+    does not say which one, because an employee record carries a working location and not a
+    cost center. Any choice is arbitrary, and asking someone to record an arbitrary choice
+    adds ceremony without adding information — so one is picked, ordered by ``id`` rather
+    than by name because it has to be *stable*: names get edited, and a pick that moved
+    between months would scatter one location's salary across two cost centers and break
+    exactly the per-cost-center comparison the multiple centers exist to support. UUIDs
+    never change. A location that genuinely needs a specific center should set that
+    center's ``is_payroll_default`` instead of relying on the arbitrary pick.
 
     ``employees`` is optional; pass it to populate the per-employee layer.
 
@@ -323,22 +419,10 @@ def build_cost_center_map(company, config, location_reference_ids, employees=Non
             )
         }
 
-    # 1. Explicit overrides.
-    overrides = (
-        PayrollLocationCostCenterMap.objects
-        .select_related('cost_center')
-        .filter(company=company, location_reference_id__in=refs, is_active=True)
-    )
-    for row in overrides:
-        resolved[row.location_reference_id] = row.cost_center
-        if row.location_label:
-            location_names[row.location_reference_id] = row.location_label
-
-    remaining = refs - set(resolved)
-    known_refs = set(resolved)
-    if remaining:
+    known_refs = set()
+    if refs:
         locations = LocationModelSnapshot.objects.filter(
-            company_reference_id=company.reference_id, reference_id__in=remaining,
+            company_reference_id=company.reference_id, reference_id__in=refs,
         )
         location_by_id = {}
         for loc in locations:
@@ -358,8 +442,10 @@ def build_cost_center_map(company, config, location_reference_ids, employees=Non
 
             for loc_pk, centers in by_location.items():
                 ref = location_by_id[loc_pk]
-                # 3. Take the location's own cost center.
-                resolved[ref] = centers[0]
+                # 2. The location's payroll default, if one is set...
+                default = next((c for c in centers if c.is_payroll_default), None)
+                # ...else 3/4. its only center, or the first by id.
+                resolved[ref] = default or centers[0]
                 if len(centers) > 1:
                     multi_center[ref] = centers
 
@@ -386,7 +472,7 @@ def find_unassigned_employees(company, config, employees):
 
     cost_center_map = build_cost_center_map(
         company, config,
-        {getattr(e, 'working_location_id', None) for e in employees},
+        {payroll_location_ref(e) for e in employees},
         employees=employees,
     )
 
@@ -394,12 +480,14 @@ def find_unassigned_employees(company, config, employees):
     for employee in employees:
         if cost_center_map.for_employee(employee):
             continue
-        location_ref = str(getattr(employee, 'working_location_id', '') or '')
+        location_ref = payroll_location_ref(employee)
         unassigned.append({
             'employee_id': str(employee.pk),
             'employee_name': getattr(employee, 'employee_full_name', '') or '',
             'department': getattr(employee, 'employee_department_name', '') or '',
             'designation': getattr(employee, 'employee_designation_title', '') or '',
+            # Field names kept as `working_location_*` for the existing frontend contract;
+            # the value is now the payroll location (salary-then-working), matching HRM.
             'working_location_id': location_ref or None,
             'working_location_name': cost_center_map.location_names.get(location_ref) or None,
             'reason': cost_center_map.reason_for(employee),

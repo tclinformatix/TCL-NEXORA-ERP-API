@@ -28,12 +28,10 @@ from system_manager.error_flattener import flatten_error
 from accounting.payroll_accounting.models import (
     PayrollComponentAccountMap,
     PayrollEmployeeCostCenter,
-    PayrollLocationCostCenterMap,
 )
 from accounting.payroll_accounting.utils.component_map_utils import (
     PayrollComponentAccountMapUtils,
     PayrollEmployeeCostCenterUtils,
-    PayrollLocationCostCenterMapUtils,
 )
 
 logger = logging.getLogger(__name__)
@@ -266,78 +264,3 @@ class PayrollEmployeeCostCenterViewSet(_MapViewSetMixin, viewsets.ViewSet):
             )
         except Exception as e:
             return self._error_response(e, 'fetch employee cost center assignment history')
-
-
-class PayrollLocationCostCenterMapViewSet(_MapViewSetMixin, viewsets.ViewSet):
-    """Map HRM working locations to cost centers for payroll expense allocation."""
-
-    model = PayrollLocationCostCenterMap
-    not_found_label = 'Payroll location cost center mapping'
-
-    @property
-    def map_utils(self):
-        return PayrollLocationCostCenterMapUtils(self.request)
-
-    @require_hrm_permission(FEATURE, 'view')
-    @action(detail=False, methods=['GET'], url_path='fetch-mappings', permission_classes=[IsAuthenticated])
-    def fetch_mappings(self, request):
-        """List mappings for a company. Pass ?company_id=<id>."""
-        try:
-            return Response(self.map_utils.list_maps(), status=STATUS.HTTP_200_OK)
-        except Exception as e:
-            return self._error_response(e, 'fetch payroll location mappings')
-
-    @require_hrm_permission(FEATURE, 'view')
-    @action(detail=False, methods=['GET'], url_path='multi-cost-center-locations', permission_classes=[IsAuthenticated])
-    def multi_cost_center_locations(self, request):
-        """
-        Advisory: locations with more than one active cost center and no mapping row, showing
-        which one payroll currently charges and what the alternatives are. These post fine —
-        map one only if a specific center is wanted. Pass ?company_id=<id>.
-        """
-        try:
-            return Response(
-                self.map_utils.multi_cost_center_locations(), status=STATUS.HTTP_200_OK
-            )
-        except Exception as e:
-            return self._error_response(e, 'fetch multi cost center locations')
-
-    @require_hrm_permission(FEATURE, 'create')
-    @action(detail=False, methods=['POST'], url_path='create-mapping', permission_classes=[IsAuthenticated])
-    def create_mapping(self, request):
-        try:
-            return Response(self.map_utils.create_map(), status=STATUS.HTTP_201_CREATED)
-        except Exception as e:
-            return self._error_response(e, 'create payroll location mapping')
-
-    @require_hrm_permission(FEATURE, 'update')
-    @action(detail=True, methods=['PUT'], url_path='update-mapping', permission_classes=[IsAuthenticated])
-    def update_mapping(self, request, pk=None):
-        try:
-            return Response(self.map_utils.update_map(pk), status=STATUS.HTTP_200_OK)
-        except Exception as e:
-            return self._error_response(e, 'update payroll location mapping')
-
-    @require_hrm_permission(FEATURE, 'delete')
-    @action(detail=True, methods=['POST'], url_path='deactivate-mapping', permission_classes=[IsAuthenticated])
-    def deactivate_mapping(self, request, pk=None):
-        try:
-            return Response(self.map_utils.deactivate_map(pk), status=STATUS.HTTP_200_OK)
-        except Exception as e:
-            return self._error_response(e, 'deactivate payroll location mapping')
-
-    @require_hrm_permission(FEATURE, 'audit-view')
-    @action(detail=True, methods=['GET'], url_path='get-mapping-history', permission_classes=[IsAuthenticated])
-    def get_mapping_history(self, request, pk=None):
-        try:
-            instance = PayrollLocationCostCenterMap.objects.select_related('company').get(pk=pk)
-            return Response(
-                get_object_audit_history(
-                    obj=instance,
-                    identifier_fields=build_identifier_fields(instance),
-                    label='Payroll Location Cost Center Map',
-                ),
-                status=STATUS.HTTP_200_OK,
-            )
-        except Exception as e:
-            return self._error_response(e, 'fetch payroll location mapping history')
