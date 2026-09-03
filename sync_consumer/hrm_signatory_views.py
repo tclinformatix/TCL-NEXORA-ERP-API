@@ -456,7 +456,7 @@ class HRMSignatoryDetailsView(HRMSignatoryBaseView):
                     # separately.
                     'task_type':task_type,
                     'task_content_type_id': content_type.id,
-                    'task_object_id': str(snapshot.pk),
+                    'task_object_id': str(snapshot.hrm_object_id),
                     'data': details,
                 },
                 status=STATUS.HTTP_200_OK,
