@@ -29,6 +29,7 @@ from .hrm_payroll_views import (
     HRMPayrollChequeBooksView,
     HRMPayrollCostCentersView,
     HRMPayrollConfigStatusView,
+    HRMPayrollVoucherStatusView,
 )
 
 urlpatterns = [
@@ -67,4 +68,5 @@ urlpatterns = [
     path('hrm-payroll/cheque-books/', HRMPayrollChequeBooksView.as_view(), name='hrm-payroll-cheque-books'),
     path('hrm-payroll/cost-centers/', HRMPayrollCostCentersView.as_view(), name='hrm-payroll-cost-centers'),
     path('hrm-payroll/config-status/', HRMPayrollConfigStatusView.as_view(), name='hrm-payroll-config-status'),
+    path('hrm-payroll/voucher-status/', HRMPayrollVoucherStatusView.as_view(), name='hrm-payroll-voucher-status'),
 ]

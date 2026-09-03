@@ -47,6 +47,7 @@ from snapshot.models import CompanyModelSnapShot
 from system_manager.error_flattener import flatten_error
 
 from accounting.bank_management.models import BankAccount, BankAccountStatus
+from accounting.models import JournalEntry
 from accounting.payroll_accounting.models import PayrollAccountingConfig
 from accounting.payroll_accounting.utils.config_resolver import build_config_status
 from accounting.payroll_accounting.utils.employee_advance_posting_service import (
@@ -476,6 +477,12 @@ class HRMPayrollBankAccountsView(HRMPayrollBaseView):
 
     ``is_default`` marks the config's default, so HRM can preselect it and send no
     ``erp_bank_account_id`` at all.
+
+    Each row also carries what a salary advice letter needs to address the branch —
+    ``bank_short``, ``branch_city``, ``routing_number`` and ``swift_code`` — so HRM can
+    derive the letter's bank block from the account instead of having it typed. Note
+    ``branch_city`` is the *account's* city: a branch has an address but no city column,
+    and the account is where the mandate's address is actually recorded.
     """
 
     log_label = 'hrm-payroll bank-accounts'
@@ -488,7 +495,7 @@ class HRMPayrollBankAccountsView(HRMPayrollBaseView):
 
             accounts = (
                 BankAccount.objects
-                .select_related('bank', 'currency', 'tagged_ledger_account')
+                .select_related('bank', 'branch', 'currency', 'tagged_ledger_account')
                 .filter(
                     company=company,
                     is_active=True,
@@ -508,7 +515,14 @@ class HRMPayrollBankAccountsView(HRMPayrollBaseView):
                         {
                             'id': str(account.id),
                             'bank_name': account.bank.name if account.bank_id else '',
+                            'bank_short': account.bank.short_name if account.bank_id else '',
+                            'swift_code': account.bank.swift_code if account.bank_id else '',
                             'branch_name': account.branch_name,
+                            # The account's own city — see the class docstring.
+                            'branch_city': account.city or '',
+                            # Blank for an account whose branch was typed rather than picked.
+                            'routing_number': (
+                                account.branch.bank_routing if account.branch_id else ''),
                             'account_name': account.account_name,
                             'account_number': account.account_number,
                             'account_type': account.account_type,
@@ -723,6 +737,73 @@ class HRMPayrollCostCentersView(HRMPayrollBaseView):
                             ),
                         }
                         for center in centers
+                    ],
+                },
+                status=STATUS.HTTP_200_OK,
+            )
+        except DjangoValidationError as e:
+            return self._error(e)
+        except Exception as e:
+            logger.error("%s failed: %s", self.log_label, e, exc_info=True)
+            return self._error(e, STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class HRMPayrollVoucherStatusView(HRMPayrollBaseView):
+    """
+    GET ``?company_reference_id=&journal_entry_ids=<uuid>,<uuid>`` — where these
+    vouchers currently stand.
+
+    HRM records a voucher's status at the moment it posts one and has, until now, had no
+    way to hear about it again. But that first status is the *least* final thing about a
+    payroll voucher: it is raised SUBMITTED and sits there until a finance user posts it,
+    which happens in ERP, days later, with nothing sent back. HRM's run page consequently
+    went on reporting "awaiting posting" for a voucher that had been in the ledger for a
+    week, and no amount of reloading fixed it — the staleness was in the database, not the
+    browser.
+
+    A read rather than a push on purpose. A webhook would have to be delivered, retried and
+    de-duplicated to be trusted, and would still leave HRM wrong whenever one was missed.
+    Asking is idempotent, self-healing, and answers for the rows on screen right now.
+
+    Scoped to the company, so one tenant cannot read another's vouchers by guessing a uuid.
+    Unknown ids are simply absent from the response rather than an error: a voucher deleted
+    in ERP is a thing HRM has to be able to survive being told about.
+    """
+
+    log_label = 'hrm-payroll voucher-status'
+
+    #: How many ids one call may ask about. A payroll run has an accrual plus a voucher per
+    #: payment batch — a few dozen at the very most — so this is a guard against a
+    #: malformed caller, not a paging limit.
+    MAX_IDS = 200
+
+    def get(self, request):
+        try:
+            company = _get_company(request.query_params)
+            raw = (request.query_params.get('journal_entry_ids')
+                   or request.query_params.get('journal_entry_id') or '')
+            ids = [part.strip() for part in str(raw).split(',') if part.strip()]
+            # Non-uuids would make the queryset raise rather than return nothing, and HRM
+            # may hold a blank id for a voucher whose posting failed.
+            ids = [value for value in ids if _looks_like_uuid(value)][:self.MAX_IDS]
+
+            entries = (JournalEntry.objects
+                       .filter(company=company, pk__in=ids)
+                       .only('id', 'doc_no', 'status', 'date', 'created_at')
+                       if ids else JournalEntry.objects.none())
+
+            return Response(
+                {
+                    'success': True,
+                    'company_reference_id': company.reference_id,
+                    'vouchers': [
+                        {
+                            'journal_entry_id': str(entry.pk),
+                            'voucher_no': entry.doc_no or '',
+                            'status': entry.status,
+                            'voucher_date': entry.date.isoformat() if entry.date else None,
+                        }
+                        for entry in entries
                     ],
                 },
                 status=STATUS.HTTP_200_OK,
