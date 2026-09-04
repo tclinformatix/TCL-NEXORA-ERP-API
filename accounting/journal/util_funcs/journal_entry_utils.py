@@ -63,6 +63,13 @@ class JournalEntryUtils:
             all_statuses = list(map(lambda x:x[1],JournalEntry.STATUS))
             all_statuses.insert(0,'All')
             informations['journal_entry_statuses'] = all_statuses
+            # The same list as {value, label} pairs. The list above is labels only, and the
+            # filter happened to work because upper-casing a label lands on its value —
+            # true for every status today and for none that contains a space. A multi-status
+            # filter sends the values verbatim, so it needs them stated rather than inferred.
+            informations['journal_entry_status_options'] = [
+                {'value': value, 'label': label} for value, label in JournalEntry.STATUS
+            ]
             informations['companies'] = CompanyModelSnapshotSerializer(self.user_companies,many=True).data
             informations['company_journals'] = self.get_journal()
             informations['company_fiscal_period'] = self.get_fiscal_year_and_periods()
@@ -278,6 +285,93 @@ class JournalEntryUtils:
         except Exception:
             raise
     
+    #: What `ordering` may ask for on the voucher list. A whitelist rather than a pass-through
+    #: to `order_by`, because that would let a caller sort on a related field and turn the
+    #: list into an unbounded join.
+    ORDERINGS = {
+        'newest': ('-created_at', '-date', '-doc_no'),
+        'oldest': ('created_at', 'date', 'doc_no'),
+        'posting_date': ('-date', '-created_at', '-doc_no'),
+        'doc_no': ('-doc_no', '-created_at'),
+    }
+    DEFAULT_ORDERING = 'newest'
+
+    def _resolve_ordering(self):
+        requested = str(self.request.query_params.get('ordering') or '').strip().lower()
+        return self.ORDERINGS.get(requested, self.ORDERINGS[self.DEFAULT_ORDERING])
+
+    def voucher_workflow_role(self, company_id):
+        """
+        What this user may do to a voucher in this company, and what the list should open on.
+
+        There is no separate "post" permission — `voucher-management.submit` covers raising a
+        voucher, and a voucher reaches POSTED when the last signatory approves it. So the
+        posting power is not a permission at all: it is *being a signatory on the voucher
+        chain*, which is what this reads.
+
+        The point is the default filter. A submitter opening the voucher list wants the
+        drafts they still have to send; an approver wants what is waiting on them, plus what
+        has been reversed and may need re-raising. Opening both on the same unfiltered list
+        makes each of them scroll past the other's work.
+
+        Read-only against the signatory layer — nothing here changes an engine, a layer or an
+        approval.
+        """
+        from system_manager.signatory_layer.models import (
+            ERPSignatoryApproval, ERPSignatoryEngine, ERPSignatoryLayer,
+        )
+
+        SystemManager._check_user_company_permission(self.user_companies, company_id)
+
+        employee_id = getattr(getattr(self.request, 'user', None), 'employee_id', None)
+        content_type = SystemManager._get_content_type('JournalEntry')
+
+        engine = ERPSignatoryEngine.objects.filter(
+            company__id=company_id, task_content_type=content_type,
+        ).first()
+
+        can_post = False
+        if employee_id and engine:
+            can_post = ERPSignatoryLayer.objects.filter(
+                engine=engine, signatories__employee_id=employee_id,
+            ).exists()
+            if not can_post:
+                # A layer this user was named on directly — line manager, department head,
+                # project signatory — never appears among the engine's own layers, so the
+                # engine alone would say no. A pending approval addressed to them says
+                # otherwise.
+                #
+                # Two steps rather than a subquery: `task_object_id` is a CharField holding
+                # a stringified UUID, so comparing it against a queryset of real UUIDs is a
+                # type mismatch waiting to behave differently on a different database. The
+                # ids come back as strings and go into an `id__in` that Django coerces
+                # properly, and the slice keeps a prolific approver's list bounded.
+                pending_task_ids = list(
+                    ERPSignatoryApproval.objects
+                    .filter(
+                        task_content_type=content_type,
+                        role_approvers__employee_id=employee_id,
+                        status='Pending',
+                    )
+                    .values_list('task_object_id', flat=True)[:500]
+                )
+                if pending_task_ids:
+                    # Scoped to this company's vouchers, so approving somewhere else does
+                    # not leak a posting role into here.
+                    can_post = JournalEntry.objects.filter(
+                        company__id=company_id, id__in=pending_task_ids,
+                    ).exists()
+
+        return {
+            'can_post': can_post,
+            'has_signatory_engine': engine is not None,
+            # A poster looks at what is waiting on them and at what came back off the
+            # ledger; everyone else looks at what they still have to send.
+            'default_statuses': (
+                ['SUBMITTED', 'RESUBMITTED', 'REVERSED'] if can_post else ['DRAFT']
+            ),
+        }
+
     def get_journal_entries(self):
         from ..serializers import JournalEntryListSerializer
 
@@ -286,7 +380,17 @@ class JournalEntryUtils:
             raise ValidationError("Company ID is required")
         
         SystemManager._check_user_company_permission(self.user_companies,company_id)
-        qs = self.get_queryset().filter(company__id=company_id).order_by('-date','doc_no','-created_at')
+        # Newest first, by when the voucher was *created*. It used to sort by posting date
+        # and then ascending doc_no, which put a voucher raised this morning underneath one
+        # raised last week whenever the two shared a posting date — the opposite of what a
+        # list you have just added something to should do. Posting date and doc_no stay on
+        # as tie-breakers, and `ordering` reaches the old order for anyone who wants it.
+        qs = (
+            self.get_queryset()
+            .filter(company__id=company_id)
+            .prefetch_related('lines')
+            .order_by(*self._resolve_ordering())
+        )
 
         # Optional Filters
         status_filter = self.request.query_params.get('status','All')
@@ -294,9 +398,27 @@ class JournalEntryUtils:
         date_start = self.request.query_params.get('start_date')
         date_end = self.request.query_params.get('end_date')
         search = self.request.query_params.get('search')
+        system_generated = self.request.query_params.get('is_system_generated')
 
-        if status_filter.lower() != 'all':
-            qs = qs.filter(status=status_filter)
+        # `status` takes one value or a comma-separated list, so the page can ask for
+        # "everything I can act on" — a submitter's drafts, or a poster's submitted and
+        # reversed — in one request instead of one per status. A single value behaves
+        # exactly as it always did.
+        statuses = [
+            part.strip().upper()
+            for part in str(status_filter or '').split(',')
+            if part.strip()
+        ]
+        if statuses and 'ALL' not in statuses:
+            qs = qs.filter(status__in=statuses)
+
+        # Machine-raised or hand-keyed. A payroll or GRN voucher carries
+        # `is_system_generated`; anything a person typed does not.
+        if system_generated not in (None, '', 'all', 'All', 'ALL'):
+            qs = qs.filter(
+                is_system_generated=str(system_generated).lower() in ('1', 'true', 'yes',
+                                                                     'system'),
+            )
         if journal_id:
             qs = qs.filter(journal_id=journal_id)
         if date_start:
@@ -917,12 +1039,103 @@ class JournalEntryUtils:
             raise
 
     @staticmethod
+    def cascade_linked_documents(journal_entry):
+        """
+        Carry a posting through to the documents that were waiting on it.
+
+        A payroll voucher is raised together with its satellites — the ``BankTransaction``
+        that moves the bank book, the ``Cheque`` someone can walk into a bank with — and all
+        of them are created unposted, because the voucher itself rests at SUBMITTED until
+        finance posts it. ``payment_mechanism.post_linked_documents`` exists to finish that
+        job and has always been documented as being called from here.
+
+        It never was. So posting a salary disbursement moved the GL and left its bank
+        transactions SUBMITTED and ``Cheque.posted_at`` null: the ledger said the money had
+        gone, the bank book and the cheque register said it had not, and nothing reconciled.
+        This is that call.
+
+        Best-effort by design. The voucher is POSTED by the time we get here and that is the
+        part that has to be right; a bank-book write that fails must be logged and fixed, not
+        allowed to unwind an approval a person just gave.
+        """
+        if not getattr(journal_entry, 'system_source', ''):
+            # Only the payroll family raises satellites this way. Everything else either has
+            # no linked instrument, or posts one on its own document's lifecycle.
+            return None
+        try:
+            from accounting.payroll_accounting.utils.payment_mechanism import (
+                post_linked_documents,
+            )
+            return post_linked_documents(journal_entry)
+        except Exception:
+            logger.exception(
+                "Voucher %s was posted but its linked bank transactions/cheques could not "
+                "be posted with it. They are still unposted and need attention.",
+                getattr(journal_entry, 'doc_no', None) or journal_entry.pk,
+            )
+            return None
+
+    @transaction.atomic
+    def post_journal_entry(self, entry: JournalEntry):
+        """
+        Post a SUBMITTED voucher by hand, for a company with no signatory chain for vouchers.
+
+        **Why this has to exist.** A payroll voucher is raised SUBMITTED and routed into the
+        maker-checker queue by ``payroll_accounting.utils.voucher_approval``. Where a company
+        has no ``ERPSignatoryEngine`` configured for journal entries, that routing correctly
+        declines to invent one and the voucher rests at SUBMITTED for someone to post — but
+        there was no "someone to post" anywhere in the UI. ``get_can_submit`` requires DRAFT,
+        and the only route to POSTED was a signatory approving a chain that does not exist.
+        The voucher was stranded, and with it the month's salary expense.
+
+        **What it is not.** It is not a way round an approval chain. If any
+        ``ERPSignatoryApproval`` row exists for this voucher then the chain is live and this
+        refuses: the approvers decide, and posting past them would make the queue a
+        formality. It serves only the case where there is nobody to ask.
+
+        Returns ``(ok, message)``.
+        """
+        SystemManager._check_user_company_permission(self.user_companies, entry.company.id)
+
+        if entry.status == 'POSTED':
+            return False, f"Voucher {entry.doc_no} is already posted."
+        if entry.status not in ('SUBMITTED', 'RESUBMITTED'):
+            return False, (
+                f"Voucher {entry.doc_no} is {entry.status}. Only a submitted voucher can be "
+                "posted; a draft has to be submitted first."
+            )
+
+        content_type = ContentType.objects.get_for_model(entry)
+        if ERPSignatoryApproval.objects.filter(
+            task_content_type=content_type, task_object_id=str(entry.pk),
+        ).exists():
+            return False, (
+                f"Voucher {entry.doc_no} is in the approval queue. It is posted by its "
+                "signatories approving the final layer, not from here."
+            )
+
+        # Revalidate rather than trust the state it was left in: the period may have closed,
+        # or a line may have changed, since it was submitted.
+        self.posting_engine.post_entry(entry)
+
+        JournalEntryUtils.post_approval_logic(entry.pk)
+
+        self.audit_logger.log_action(
+            request=self.request,
+            action='UPDATE',
+            instance=entry,
+            operation='Voucher Entry Posted (no signatory chain configured)',
+        )
+        return True, f"Voucher {entry.doc_no} posted."
+
+    @staticmethod
     @transaction.atomic
     def post_approval_logic(journal_entry_id):
         try:
             journal_entry = JournalEntry.objects.get(pk=journal_entry_id)
             journal_entry.status = 'POSTED'
             journal_entry.save()
+            JournalEntryUtils.cascade_linked_documents(journal_entry)
             # Nofity every one ( submitted by and all signatories )
             submitted_by = JournalEntrySubmittedBy.objects.filter(journal_entry=journal_entry).order_by('-pk').first()
             employee_id = submitted_by.submitted_by_user_id

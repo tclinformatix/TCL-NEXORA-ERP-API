@@ -299,6 +299,89 @@ def record_source_link(*, entry, company, source_type, hrm_object_id, hrm_parent
         return None
 
 
+#: Voucher statuses under which a document link no longer reserves its HRM object. An
+#: ARCHIVED voucher never reached the GL and a REVERSED one has been offset by its mirror,
+#: so in both cases the loan or advance is free to be posted again.
+DEAD_VOUCHER_STATUSES = ('ARCHIVED', 'REVERSED')
+
+
+def live_linked_object_ids(*, source_type, hrm_object_ids):
+    """
+    Which of these HRM objects are already covered by a voucher that still stands.
+
+    The double-post guard for consolidated vouchers. A per-object voucher is protected by
+    ``JournalEntry.external_id`` — the key *is* the object id, so a second one cannot be
+    created. A batch voucher keys on a digest of its members instead, which protects the
+    batch and says nothing about any individual member: two overlapping batches would each
+    pass the key check and debit the same loan twice.
+
+    So membership is checked directly. Returns the subset of ``hrm_object_ids`` that already
+    carry a live link, for the caller to drop from the batch.
+
+    Reads, never writes, and is deliberately not wrapped in try/except: unlike the link
+    *writes* around it — where a missing link only costs a panel on a page — a failure here
+    would mean posting a voucher whose members were never checked, which is the exact thing
+    this exists to prevent. Let it raise.
+    """
+    from accounting.payroll_accounting.models import HRMVoucherDocumentLink
+
+    ids = [str(i)[:64] for i in hrm_object_ids if i not in (None, '')]
+    if not ids:
+        return set()
+
+    return set(
+        HRMVoucherDocumentLink.objects
+        .filter(source_type=source_type, hrm_object_id__in=ids)
+        .exclude(journal_entry__status__in=DEAD_VOUCHER_STATUSES)
+        .values_list('hrm_object_id', flat=True)
+    )
+
+
+def record_document_links(*, entry, company, source_type, documents):
+    """
+    Note every HRM document this voucher covers — one row each, many per voucher.
+
+    ``record_source_link`` above records the single object that *raised* the voucher;
+    this records everything it *contains*. For a per-object voucher the two say the same
+    thing, and that is fine: the row here is what makes the double-post guard work
+    uniformly, so every payroll service writes it whether it batches or not.
+
+    ``documents`` is an iterable of
+    ``{'hrm_object_id', 'hrm_parent_id', 'employee_id', 'amount', 'label'}``.
+
+    Replaces whatever this voucher had before, so an idempotent re-post does not double the
+    list. Never raises, for the same reason ``record_source_link`` does not — the guard
+    above is the part that must be right, and it has already run by the time we get here.
+    """
+    from accounting.payroll_accounting.models import HRMVoucherDocumentLink
+
+    try:
+        HRMVoucherDocumentLink.objects.filter(journal_entry=entry).delete()
+        rows = [
+            HRMVoucherDocumentLink(
+                journal_entry=entry,
+                company=company,
+                source_type=source_type,
+                hrm_object_id=str(doc.get('hrm_object_id') or '')[:64],
+                hrm_parent_id=str(doc.get('hrm_parent_id') or '')[:64],
+                employee_id=str(doc.get('employee_id') or '')[:64],
+                amount=doc.get('amount') or 0,
+                label=(doc.get('label') or '')[:255],
+            )
+            for doc in documents
+            if doc.get('hrm_object_id')
+        ]
+        if rows:
+            HRMVoucherDocumentLink.objects.bulk_create(rows, batch_size=500)
+        return rows
+    except Exception:                                           # pragma: no cover - defensive
+        logger.exception(
+            "Could not record HRM document links for voucher %s (%s)",
+            getattr(entry, 'pk', None), source_type,
+        )
+        return []
+
+
 # =============================================================================
 # CASCADE — when finance finally posts the voucher
 # =============================================================================

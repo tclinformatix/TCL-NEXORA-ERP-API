@@ -50,7 +50,10 @@ from accounting.payroll_accounting.utils.employee_subsidiary_resolver import (
     get_employee_subsidiaries,
     get_employees_by_id,
 )
-from accounting.payroll_accounting.utils.payment_mechanism import record_source_link
+from accounting.payroll_accounting.utils.payment_mechanism import (
+    record_document_links,
+    record_source_link,
+)
 from accounting.payroll_accounting.utils.voucher_approval import route_for_approval
 from accounting.payroll_accounting.utils.narration_builder import (
     accrual_employee_line,
@@ -155,6 +158,9 @@ def post_payroll_accrual(*, company, payload):
     # Display only — the amounts and the dimensions they post to were all settled above.
     location_names = cost_center_map.location_names
     locations_seen = set()
+    # One per employee, for HRMVoucherDocumentLink. Collected in the same pass that builds
+    # the lines so the two cannot drift apart.
+    payroll_documents = []
 
     for row in employee_rows:
         employee_id = str(row['employee_id'])
@@ -164,6 +170,17 @@ def post_payroll_accrual(*, company, payload):
         who = who_is(employee, employee_id)
         location = location_of(employee, location_names, cost_center)
         locations_seen.add(location)
+
+        payroll_documents.append({
+            # The payslip where HRM sends one, the employee otherwise: an older HRM that
+            # does not send the record id still gets a usable link rather than none.
+            'hrm_object_id': row.get('payroll_record_id') or f"{run_id}:{employee_id}",
+            # A payslip has no page of its own; the run does.
+            'hrm_parent_id': run_id,
+            'employee_id': employee_id,
+            'amount': _amount(row.get('net_salary')),
+            'label': f"Payslip — {who}",
+        })
 
         gross_side = ZERO
         net_side = ZERO
@@ -322,6 +339,14 @@ def post_payroll_accrual(*, company, payload):
     record_source_link(
         entry=entry, company=company, source_type=SOURCE_PAYROLL_ACCRUAL,
         hrm_object_id=run_id, label=run_label,
+    )
+    # The payslips this voucher accrues, one link each. The source link above names the run;
+    # this names what is inside it, so a reader who wants to know why a particular employee
+    # appears on the voucher has something to open. Every link routes to the run, because
+    # that is the page HRM actually has.
+    record_document_links(
+        entry=entry, company=company, source_type=SOURCE_PAYROLL_ACCRUAL,
+        documents=payroll_documents,
     )
     entry._payroll_approval = route_for_approval(
         entry, company,

@@ -18,7 +18,9 @@ from accounting.payroll_accounting.utils.posting_support import (
     SOURCE_EMP_ADV_DISB,
     SOURCE_EMP_ADV_OPENING,
     post_employee_control_disbursement,
+    post_employee_control_disbursement_batch,
     post_employee_control_opening,
+    post_employee_control_opening_batch,
 )
 
 
@@ -83,4 +85,43 @@ def post_employee_advance_opening_balance(*, company, payload):
         control_purpose='employee salary advance',
         document_label='Salary advance opening balance',
         id_field='advance_id',
+    )
+
+
+def post_employee_advance_opening_balance_batch(*, company, payload):
+    """
+    Bring a whole batch of legacy advances onto the ledger in one voucher.
+
+    Same shape as the loan batch, keyed on ``advance_id``. Covers both advances disbursed
+    before the integration and HRM's legacy ``PAID`` status, which counts as disbursed but
+    has no ``AdvanceDisbursement`` row behind it.
+
+    Returns ``(JournalEntry|None, total, results)``.
+    """
+    return post_employee_control_opening_batch(
+        company=company,
+        payload=payload,
+        source=SOURCE_EMP_ADV_OPENING,
+        control_account_field='employee_advance',
+        control_purpose='employee salary advance',
+        document_label='Salary advance opening balance',
+        id_field='advance_id',
+    )
+
+
+def post_employee_advance_disbursement_batch(*, company, payload):
+    """
+    Pay out many approved salary advances on one voucher. Keyed on
+    ``advance_disbursement_id``; otherwise identical to the loan batch.
+
+    Returns ``(JournalEntry|None, total, results)``.
+    """
+    return post_employee_control_disbursement_batch(
+        company=company,
+        payload=payload,
+        source=SOURCE_EMP_ADV_DISB,
+        control_account_field='employee_advance',
+        control_purpose='employee salary advance',
+        document_label='Salary advance disbursement',
+        id_field='advance_disbursement_id',
     )

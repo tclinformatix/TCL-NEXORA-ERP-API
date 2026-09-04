@@ -422,11 +422,20 @@ class HRMVoucherSourceLink(models.Model):
     SOURCE_EMP_ADV_DISB = 'EMP_ADV_DISB'
     SOURCE_BANK_ADVICE = 'BANK_ADVICE'
 
+    # Legacy debt brought onto the ledger. Present on rows written by
+    # ``posting_support.post_employee_control_opening`` since that service shipped, but
+    # missing from these choices until now — so admin and any ``full_clean`` path flagged
+    # perfectly valid rows as invalid.
+    SOURCE_EMP_LOAN_OPENING = 'EMP_LOAN_OPENING'
+    SOURCE_EMP_ADV_OPENING = 'EMP_ADV_OPENING'
+
     SOURCE_TYPE_CHOICES = [
         (SOURCE_PAYROLL_ACCRUAL, 'Payroll Accrual'),
         (SOURCE_PAYROLL_DISB, 'Payroll Disbursement'),
         (SOURCE_EMP_LOAN_DISB, 'Employee Loan Disbursement'),
         (SOURCE_EMP_ADV_DISB, 'Employee Advance Disbursement'),
+        (SOURCE_EMP_LOAN_OPENING, 'Employee Loan Opening Balance'),
+        (SOURCE_EMP_ADV_OPENING, 'Employee Advance Opening Balance'),
         (SOURCE_BANK_ADVICE, 'Bank Advice'),
     ]
 
@@ -469,6 +478,94 @@ class HRMVoucherSourceLink(models.Model):
 
     def __str__(self):
         return f"{self.source_type}:{self.hrm_object_id} -> {self.journal_entry_id}"
+
+    @property
+    def route_id(self):
+        """The id the frontend route should address — the parent where there is one."""
+        return self.hrm_parent_id or self.hrm_object_id
+
+
+class HRMVoucherDocumentLink(models.Model):
+    """
+    Every HRM document that a voucher covers — one row per document, many per voucher.
+
+    ``HRMVoucherSourceLink`` above answers "what raised this voucher" and is deliberately
+    one-to-one: a voucher has a single origin. That was enough while every payroll voucher
+    covered exactly one HRM object, which stopped being true the moment the opening-balance
+    backfill and the batch disbursements started folding hundreds of loans into a single
+    entry. A consolidated voucher has one origin *and* several hundred documents, and the
+    two are not the same question.
+
+    So this table answers the second one. It exists for two reasons, and the second is the
+    load-bearing one:
+
+    1. **Readability.** The voucher's Related Documents panel can list every loan, advance
+       or payroll record behind it, each a link back into HRM — otherwise a consolidated
+       voucher is an opaque wall of employee-tagged lines.
+
+    2. **It is the double-post guard.** A per-object voucher was protected by
+       ``JournalEntry.external_id``: the key *was* the object id, so a second voucher for the
+       same loan could not be created. A consolidated voucher keys on a batch hash instead,
+       which protects the batch but says nothing about its members — two overlapping batches
+       would each post happily and debit the same loan twice. Before building any batch
+       voucher the posting service asserts that no member already carries a **live** link
+       (one whose voucher is neither ARCHIVED nor REVERSED), and drops the ones that do.
+       That check is what makes the guarantee hold; see
+       ``posting_support.filter_unlinked_items``.
+
+    Not enforced as a database unique constraint, deliberately: a loan legitimately holds
+    several links over its life — one reversed, one live — and the rule is "at most one
+    live", which a plain unique index cannot express across the join to the voucher's status.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+
+    journal_entry = models.ForeignKey(
+        'accounting.JournalEntry',
+        on_delete=models.CASCADE,
+        related_name='hrm_document_links',
+        help_text='The voucher this document is covered by.',
+    )
+    company = models.ForeignKey(
+        CompanyModelSnapShot,
+        on_delete=models.CASCADE,
+        related_name='hrm_voucher_document_links',
+    )
+
+    source_type = models.CharField(
+        max_length=30,
+        choices=HRMVoucherSourceLink.SOURCE_TYPE_CHOICES,
+        db_index=True,
+    )
+
+    # The HRM object covered — a loan, an advance, a disbursement, a payroll record.
+    hrm_object_id = models.CharField(max_length=64, db_index=True)
+    # Where a reader should be sent when that is not the object itself. A disbursement has
+    # no page of its own; the loan behind it does.
+    hrm_parent_id = models.CharField(max_length=64, blank=True, default='')
+
+    employee_id = models.CharField(max_length=64, blank=True, default='')
+    amount = models.DecimalField(max_digits=18, decimal_places=2, default=0)
+
+    # Stored rather than derived: the source lives in another service, so resolving it from
+    # a serializer would mean a network call per row.
+    label = models.CharField(max_length=255, blank=True, default='')
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'HRM Voucher Document Link'
+        verbose_name_plural = 'HRM Voucher Document Links'
+        indexes = [
+            models.Index(fields=['source_type', 'hrm_object_id']),
+            models.Index(fields=['journal_entry', 'source_type']),
+            models.Index(fields=['company', 'source_type']),
+            models.Index(fields=['source_type', 'hrm_parent_id']),
+        ]
+        ordering = ['employee_id', 'created_at']
+
+    def __str__(self):
+        return f"{self.source_type}:{self.hrm_object_id} on {self.journal_entry_id}"
 
     @property
     def route_id(self):

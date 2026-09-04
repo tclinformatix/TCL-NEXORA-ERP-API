@@ -10,6 +10,7 @@ from system_manager.error_flattener import flatten_error
 from authentication.permissions import IsAuthenticated
 from authentication.user_handler import UserHandler
 from permission_manager.decorators import require_hrm_permission
+from system_manager.utils.system_manager_utils import SystemManager
 from ..util_funcs.journal_entry_utils import JournalEntryUtils
 from ...models import Journal,Currency,CompanyAccountingConfig,JournalSequence,JournalEntry,JournalLine
 from ..util_funcs.journal_entry_line_utils import JournalEntryLineUtils
@@ -317,8 +318,109 @@ class JournalEntryViewset(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('voucher-management', 'view')
+    @action(detail=False, methods=['GET'], url_path='voucher-workflow-role', permission_classes=[IsAuthenticated])
+    def voucher_workflow_role(self, request):
+        """
+        What this user may do to a voucher here, and which statuses the list should open on.
+
+        The voucher feature has one `submit` action covering both raising and posting, so the
+        posting power is not a permission — it is being a signatory on the company's voucher
+        chain. The page asks here rather than guessing, and uses the answer to default its
+        status filter: drafts for someone who submits, submitted-and-reversed for someone who
+        posts.
+        """
+        try:
+            company_id = request.query_params.get('company_id')
+            if not company_id:
+                return Response({'error': 'Company ID is required'},
+                                status=STATUS.HTTP_400_BAD_REQUEST)
+            return Response(
+                self.journal_entry_utils.voucher_workflow_role(company_id),
+                status=STATUS.HTTP_200_OK,
+            )
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Unable to resolve the voucher workflow role. {message}",
+                         exc_info=True)
+            return Response({'error': message},
+                            status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission('voucher-management', 'submit')
+    @action(detail=True, methods=['POST'], url_path='post-journal-entry', permission_classes=[IsAuthenticated])
+    def post_journal_entry(self, request, pk=None):
+        """
+        Post a SUBMITTED voucher directly, where the company has no voucher signatory chain.
+
+        Refused outright when the voucher is in an approval queue — that queue is how it gets
+        posted, and going round it would make the signatories decorative. This exists for the
+        opposite case: a payroll voucher raised SUBMITTED into a company with no chain
+        configured had no way to reach POSTED at all, and sat there with the month's salary
+        expense outside every balance.
+        """
+        try:
+            entry = JournalEntry.objects.get(id=pk)
+            ok, message = self.journal_entry_utils.post_journal_entry(entry)
+            if not ok:
+                return Response({'error': message}, status=STATUS.HTTP_400_BAD_REQUEST)
+            return Response({'message': message}, status=STATUS.HTTP_200_OK)
+        except JournalEntry.DoesNotExist:
+            return Response({'error': f"Voucher with id {pk} was not found."},
+                            status=STATUS.HTTP_404_NOT_FOUND)
+        except ValidationError as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Unable to post voucher {pk}. {message}", exc_info=True)
+            return Response({'error': message},
+                            status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission('voucher-management', 'view')
+    @action(detail=True, methods=['GET'], url_path='hrm-documents', permission_classes=[IsAuthenticated])
+    def fetch_hrm_documents(self, request, pk=None):
+        """
+        Page through the HRM documents a payroll voucher covers.
+
+        The detail response carries only a preview of these, because a consolidated
+        opening-balance voucher can cover five hundred loans and serialising all of them into
+        every voucher page would slow down the many to serve the few. This is where the rest
+        come from.
+
+        Query params: ``offset`` (default 0), ``limit`` (default 50, capped at 500).
+        """
+        from accounting.utility_funcs.source_link_resolver import (
+            hrm_document_count, hrm_document_descriptors,
+        )
+
+        try:
+            entry = SystemManager.validate_user_access(
+                JournalEntry, pk, self.journal_entry_utils.user_companies,
+            )
+            try:
+                offset = max(int(request.query_params.get('offset') or 0), 0)
+                limit = min(max(int(request.query_params.get('limit') or 50), 1), 500)
+            except (TypeError, ValueError):
+                return Response({'error': "'offset' and 'limit' must be whole numbers."},
+                                status=STATUS.HTTP_400_BAD_REQUEST)
+
+            return Response({
+                'count': hrm_document_count(entry),
+                'offset': offset,
+                'limit': limit,
+                'results': hrm_document_descriptors(entry, offset=offset, limit=limit),
+            }, status=STATUS.HTTP_200_OK)
+        except JournalEntry.DoesNotExist:
+            return Response({'error': f"Voucher with id {pk} was not found."},
+                            status=STATUS.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Unable to fetch HRM documents for voucher {pk}. {message}",
+                         exc_info=True)
+            return Response({'error': message},
+                            status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
     # ########## Journal Lines #########
-    
+
     # TODO: Add separate permission for journal lines instead of same voucher-management
 
     @require_hrm_permission('voucher-management', 'view')

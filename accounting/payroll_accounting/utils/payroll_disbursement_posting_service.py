@@ -60,6 +60,7 @@ from accounting.payroll_accounting.utils.payment_mechanism import (
     create_bank_transaction,
     issue_cheque,
     normalise_method,
+    record_document_links,
     record_source_link,
     resolve_funding,
 )
@@ -244,6 +245,25 @@ def post_payroll_disbursement(*, company, payload):
         hrm_object_id=f"{run_id}:{batch_seq}", hrm_parent_id=run_id,
         label=f"{run_label} — batch {batch_seq}",
     )
+    # The payslips this batch settles, one link each. The source link above names the
+    # batch; this names who is in it.
+    record_document_links(
+        entry=entry, company=company, source_type=SOURCE_PAYROLL_DISB,
+        documents=[
+            {
+                'hrm_object_id': (
+                    member['payroll_record_id']
+                    or f"{run_id}:{batch_seq}:{member['employee_id']}"
+                ),
+                'hrm_parent_id': run_id,
+                'employee_id': member['employee_id'],
+                'amount': member['amount'],
+                'label': f"Salary payment — {member['who']}",
+            }
+            for group in groups.values()
+            for member in group['members']
+        ],
+    )
 
     _create_instruments(
         company=company, config=config, journal=journal, entry=entry, groups=groups,
@@ -311,6 +331,9 @@ def _group_by_funding(employee_rows, payload, company, config, employees, subsid
         cost_center = resolve_cost_center_for_employee(employee, cost_center_map, config)
         group['members'].append({
             'employee_id': employee_id,
+            # The payslip being settled, where HRM sends one. Carried through so the
+            # voucher can name the documents it pays.
+            'payroll_record_id': row.get('payroll_record_id') or '',
             'employee': employee,
             'subsidiary': subsidiaries[employee_id],
             'cost_center': cost_center,

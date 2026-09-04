@@ -29,6 +29,7 @@ from django.utils import timezone
 
 from accounting.bank_management.utils.posting_common import to_date
 from accounting.journal.posting_engine import PostingEngine
+from accounting.models import JournalEntry
 
 from accounting.payroll_accounting.utils.payment_mechanism import unwind_linked_documents
 from accounting.payroll_accounting.utils.voucher_approval import withdraw_approvals
@@ -75,14 +76,23 @@ def _cancellation_narration(entry, reason, source_type, hrm_object_id):
     return f"{original} {stamped}".strip()[:2000] if original else stamped[:2000]
 
 
-def reverse_payroll_voucher(*, company, source_type, hrm_object_id, reversal_date=None,
-                            reason=None, batch_seq=None, release_key=False):
+def reverse_payroll_voucher(*, company, source_type=None, hrm_object_id=None,
+                            reversal_date=None, reason=None, batch_seq=None,
+                            release_key=False, journal_entry_id=None):
     """
-    Reverse the voucher posted under ``(source_type, hrm_object_id)``.
+    Reverse the voucher posted under ``(source_type, hrm_object_id)``, or the one named
+    directly by ``journal_entry_id``.
 
     ``batch_seq`` is required for PAYROLL_DISB, whose key includes it — a run paid in two
     batches has two vouchers, and "reverse the disbursement for run X" is ambiguous without
     saying which batch.
+
+    **``journal_entry_id`` is how a consolidated voucher is reversed.** A batch voucher's key
+    is a digest of its members, not any one member's id, so there is no ``(source_type,
+    hrm_object_id)`` pair that names it — and reversing "the voucher for loan X" would be the
+    wrong request anyway, since the voucher covers four hundred loans and comes off the
+    ledger as a whole or not at all. HRM stores the journal entry id on every member's
+    reference row and sends that instead.
 
     ``release_key`` renames the original's ``external_id`` after reversal so the same source
     object can be posted again — the corrected-and-re-approved case. Left off by default,
@@ -95,27 +105,46 @@ def reverse_payroll_voucher(*, company, source_type, hrm_object_id, reversal_dat
     ``'CANCELLED'``       the original was never posted and is now ARCHIVED, key released;
     ``'ALREADY_REVERSED'`` a retry of something already undone — not an error.
     """
-    if source_type not in SOURCE_TYPES:
-        raise ValidationError(
-            f"Unknown voucher source type {source_type!r}. "
-            f"Expected one of: {', '.join(sorted(SOURCE_TYPES))}."
+    if journal_entry_id:
+        entry = (
+            JournalEntry.objects
+            .select_related('journal', 'company', 'currency')
+            .filter(pk=journal_entry_id)
+            .first()
         )
-    if not hrm_object_id:
-        raise ValidationError("hrm_object_id is required to reverse a voucher.")
-    if source_type == SOURCE_PAYROLL_DISB and batch_seq in (None, ''):
-        raise ValidationError(
-            "batch_seq is required to reverse a payroll disbursement — a run paid in "
-            "several batches has one voucher per batch."
-        )
+        if not entry:
+            raise ValidationError(
+                f"No voucher {journal_entry_id} exists, so there is nothing to reverse."
+            )
+        # The key is still needed for the release/rename below, and it is the voucher's own
+        # rather than one rebuilt from a source object — which is the point of this branch.
+        external_id = entry.external_id or ''
+        source_type = source_type or entry.system_source or ''
+        hrm_object_id = hrm_object_id or entry.doc_no
+    else:
+        if source_type not in SOURCE_TYPES:
+            raise ValidationError(
+                f"Unknown voucher source type {source_type!r}. "
+                f"Expected one of: {', '.join(sorted(SOURCE_TYPES))}."
+            )
+        if not hrm_object_id:
+            raise ValidationError(
+                "hrm_object_id (or journal_entry_id) is required to reverse a voucher."
+            )
+        if source_type == SOURCE_PAYROLL_DISB and batch_seq in (None, ''):
+            raise ValidationError(
+                "batch_seq is required to reverse a payroll disbursement — a run paid in "
+                "several batches has one voucher per batch."
+            )
 
-    parts = [hrm_object_id] if batch_seq in (None, '') else [hrm_object_id, batch_seq]
-    external_id = build_external_id(source_type, *parts)
-    entry = find_existing_entry(external_id)
-    if not entry:
-        raise ValidationError(
-            f"No voucher was posted for {source_type} {hrm_object_id}, so there is nothing "
-            "to reverse."
-        )
+        parts = [hrm_object_id] if batch_seq in (None, '') else [hrm_object_id, batch_seq]
+        external_id = build_external_id(source_type, *parts)
+        entry = find_existing_entry(external_id)
+        if not entry:
+            raise ValidationError(
+                f"No voucher was posted for {source_type} {hrm_object_id}, so there is "
+                "nothing to reverse."
+            )
     if entry.company_id != company.id:
         # Scoping check: an id from one company must never reverse another's voucher.
         raise ValidationError(
@@ -148,8 +177,11 @@ def reverse_payroll_voucher(*, company, source_type, hrm_object_id, reversal_dat
         # Always released, unlike the POSTED path's opt-in `release_key`. A voucher that
         # never hit the GL leaves nothing behind for a stray retry to find, so holding its
         # key would only block the corrected run that is about to be posted.
-        entry.external_id = f"{external_id}:CANCELLED:{entry.pk}"[:120]
-        entry.save(update_fields=['status', 'narration', 'external_id'])
+        fields = ['status', 'narration']
+        if external_id:
+            entry.external_id = f"{external_id}:CANCELLED:{entry.pk}"[:120]
+            fields.append('external_id')
+        entry.save(update_fields=fields)
         entry._payroll_unwound = unwound
         return None, entry, 'CANCELLED'
 
@@ -170,10 +202,10 @@ def reverse_payroll_voucher(*, company, source_type, hrm_object_id, reversal_dat
     )
     reversal._payroll_unwound = unwound
 
-    if release_key:
-        # Free the idempotency key so a corrected version of the same source object can be
-        # posted. The original key is kept inside the new value so the audit trail still
-        # reads back to the HRM object.
+    # Free the idempotency key so a corrected version of the same source object can be
+    # posted. The original key is kept inside the new value so the audit trail still reads
+    # back to the HRM object. Nothing to free when the voucher never carried a key.
+    if release_key and external_id:
         entry.external_id = f"{external_id}:REVERSED:{entry.pk}"[:120]
         entry.save(update_fields=['external_id'])
 
