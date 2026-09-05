@@ -136,6 +136,36 @@ def company_q(model, company, prefix=''):
     return condition
 
 
+def companies_q(model, companies, prefix=''):
+    """
+    The ``Q`` that scopes ``model`` to ANY of several companies.
+
+    The reports each answer for one company at a time, because a report has a
+    letterhead and a letterhead names one company. The analytics workspace does
+    not: a caller granted three companies and filtering none of them is asking
+    about all three at once. Rather than let that grow a second, drifting copy
+    of the traversal rules, it reaches the same :data:`COMPANY_LOOKUPS` through
+    an ``__in``.
+
+    An empty ``companies`` returns a ``Q`` that matches nothing, so a caller
+    with no grant gets no rows -- never an unfiltered queryset.
+    """
+    if prefix and not prefix.endswith('__'):
+        prefix = f'{prefix}__'
+    if not companies:
+        return Q(pk__in=[])
+    ids = [getattr(company, 'pk', company) for company in companies]
+    condition = Q()
+    for lookup in company_lookups(model):
+        condition |= Q(**{f'{prefix}{lookup}__in': ids})
+    return condition
+
+
+def scope_to_companies(queryset, companies):
+    """:func:`scope_to_company` for several companies -- see :func:`companies_q`."""
+    return queryset.filter(companies_q(queryset.model, companies))
+
+
 def scope_to_company(queryset, company):
     """
     Scope a queryset to a company using the registered rule for its model.

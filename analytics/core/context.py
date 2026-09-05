@@ -1,0 +1,210 @@
+"""
+The request-scoped value object every ERP analytics provider is built from.
+
+The ERP twin of `HRM Backend/dashboard/core/context.py`, with three deliberate
+differences that come from ERP being a relying party rather than the identity
+provider:
+
+  * Scope comes from `UserAccessServiceUtils`, the idiom already used at 661
+    call sites here, not from `PrivateUserData`.
+  * Company and location ids are UUIDs (`CompanyModelSnapShot`,
+    `LocationModelSnapshot`), not integers.
+  * Permissions come from `permission_manager.utils.get_user_permissions`, which
+    round-trips to HRM over HMAC and is Redis-cached. It returns
+    `{feature: [actions]}`; this flattens it to the SAME `frozenset[str]` shape
+    HRM uses, so provider code that reads `context.has(...)` is portable between
+    the two services without a translation layer.
+
+The employee is resolved to an `EmployeeModelSnapshot` -- not left as the
+`ERPUser` -- because every approval and signatory relation in this service is
+keyed on the snapshot's `employee_id`, and confusing the two is exactly the bug
+in `fetch_approvals_for_employee_based_on_status`.
+"""
+from dataclasses import dataclass, field
+from datetime import date
+
+from snapshot.models import EmployeeModelSnapshot
+from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+
+from . import params as param_utils
+from .errors import ScopeDenied
+
+
+@dataclass(frozen=True)
+class ERPAnalyticsContext:
+    """Everything an ERP provider needs, resolved once and immutable thereafter."""
+
+    request: object
+    user: object
+
+    # The caller's snapshot row. `None` for a superuser or a service account
+    # with no employee, which is a legitimate state -- and one that must yield
+    # an empty approval queue rather than an error.
+    employee: object = None
+
+    # The full grant, as UUID strings.
+    company_ids: tuple = ()
+    location_ids: tuple = ()
+
+    permissions: frozenset = frozenset()
+    is_superuser: bool = False
+
+    company_id: str = None
+    location_id: str = None
+    project_code: str = None
+
+    # A warehouse is NOT validated against the caller's grant the way company and
+    # location are, and does not need to be: it only ever narrows a queryset that
+    # is already scoped to the caller's companies, so a foreign warehouse id
+    # returns nothing rather than returning somebody else's stock. Validating it
+    # would mean a lookup on every request to reject a value that is already
+    # inert. (The ERP endpoints that key on `warehouse_id` WITHOUT a company
+    # filter are a different matter -- see `warehouse_management.utils
+    # .dashboard_utils._assert_warehouse_in_company`.)
+    warehouse_id: str = None
+
+    date_from: date = None
+    date_to: date = None
+    as_of: date = None
+    refresh: bool = False
+
+    extra: dict = field(default_factory=dict)
+
+    # ------------------------------------------------------------------
+
+    @classmethod
+    def build(cls, request, today=None):
+        user = request.user
+        query = request.query_params if hasattr(request, 'query_params') else request.GET
+
+        access = UserAccessServiceUtils(request)
+        _, companies = access.get_user_company()
+        _, locations = access.get_user_location()
+
+        company_ids = tuple(str(company.id) for company in (companies or []))
+        location_ids = tuple(str(location.id) for location in (locations or []))
+
+        company_id = (
+            param_utils.get_uuid(query, 'company_uuid')
+            or param_utils.get_uuid(query, 'company')
+            or param_utils.get_uuid(query, 'company_id')
+        )
+        location_id = (
+            param_utils.get_uuid(query, 'location')
+            or param_utils.get_uuid(query, 'location_id')
+        )
+
+        # Validated before anything reads it, and 403 rather than an empty
+        # result: an empty result is indistinguishable from "that company has no
+        # data", which is itself a disclosure.
+        if company_id is not None and company_id not in company_ids:
+            raise ScopeDenied('You do not have access to the requested company.')
+        if location_id is not None and location_id not in location_ids:
+            raise ScopeDenied('You do not have access to the requested location.')
+
+        today = today or date.today()
+        date_from = param_utils.get_date(query, 'date_from')
+        date_to = param_utils.get_date(query, 'date_to')
+        if date_from and date_to and date_to < date_from:
+            date_from, date_to = date_to, date_from
+
+        return cls(
+            request=request,
+            user=user,
+            employee=cls._resolve_employee(user),
+            company_ids=company_ids,
+            location_ids=location_ids,
+            permissions=cls._resolve_permissions(user, company_id),
+            is_superuser=bool(getattr(user, 'is_superuser', False)),
+            company_id=company_id,
+            location_id=location_id,
+            project_code=param_utils.get_str(query, 'project_code'),
+            warehouse_id=(param_utils.get_uuid(query, 'warehouse')
+                          or param_utils.get_uuid(query, 'warehouse_id')),
+            date_from=date_from,
+            date_to=date_to,
+            as_of=param_utils.get_date(query, 'as_of', default=today),
+            refresh=param_utils.get_bool(query, 'refresh'),
+        )
+
+    @staticmethod
+    def _resolve_employee(user):
+        """
+        The caller's `EmployeeModelSnapshot`, or `None`.
+
+        `ERPUser.employee_id` is the HRM business id (e.g. 'TCL10001') and is
+        also this model's primary key, so this is a primary-key lookup rather
+        than a scan. `ERPUser.id` is the HRM *user* id and is a different id
+        space entirely -- matching on it is the disclosure bug this exists to
+        avoid.
+        """
+        employee_id = getattr(user, 'employee_id', None)
+        if not employee_id:
+            return None
+        return EmployeeModelSnapshot.objects.filter(pk=employee_id).first()
+
+    @staticmethod
+    def _resolve_permissions(user, company_id):
+        """
+        The caller's permissions, flattened to HRM's `{"feature:action"}` shape.
+
+        Never raises. `get_user_permissions` reaches HRM over HTTP, and HRM
+        being briefly unavailable must degrade the dashboard to "no widgets",
+        not to a 500 -- the decorator on each endpoint is still the hard gate,
+        and it fails closed on its own.
+        """
+        try:
+            from permission_manager.utils import get_user_permissions
+
+            granted = get_user_permissions(user, company_id=company_id) or {}
+        except Exception:  # pragma: no cover - network/service failure path
+            return frozenset()
+
+        return frozenset(
+            f"{feature}:{action}"
+            for feature, actions in granted.items()
+            for action in (actions or ())
+        )
+
+    # ------------------------------------------------------------------
+
+    def has(self, feature, action='view'):
+        if self.is_superuser:
+            return True
+        return f"{feature}:{action}" in self.permissions
+
+    def has_any(self, pairs):
+        if self.is_superuser:
+            return True
+        return any(f"{feature}:{action}" in self.permissions for feature, action in pairs)
+
+    @property
+    def scoped_company_ids(self):
+        if self.company_id is not None:
+            return (self.company_id,)
+        return self.company_ids
+
+    @property
+    def scoped_location_ids(self):
+        if self.location_id is not None:
+            return (self.location_id,)
+        return self.location_ids
+
+    @property
+    def employee_id(self):
+        return getattr(self.employee, 'employee_id', None)
+
+    @property
+    def has_scope(self):
+        return bool(self.company_ids)
+
+    def filters_applied(self):
+        return {
+            'company': self.company_id,
+            'location': self.location_id,
+            'project_code': self.project_code,
+            'warehouse': self.warehouse_id,
+            'date_from': self.date_from.isoformat() if self.date_from else None,
+            'date_to': self.date_to.isoformat() if self.date_to else None,
+            'as_of': self.as_of.isoformat() if self.as_of else None,
+        }

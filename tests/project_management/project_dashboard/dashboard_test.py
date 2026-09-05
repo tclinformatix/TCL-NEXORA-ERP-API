@@ -30,6 +30,16 @@ class DashboardViewSetTestCase(TestBaseDatabase):
         self.mock_company = self.company_patcher.start()
         self.mock_company.return_value = self.mock_get_user_company
         self.addCleanup(self.company_patcher.stop)
+        # `get-company-dashboard` is gated on `project:view`, and the decorator
+        # resolves that by round-tripping to HRM over HMAC -- which no test
+        # environment can reach. Granting it here keeps this test about the
+        # payload, which is what it was written to check.
+        self.permission_patcher = patch(
+            'permission_manager.decorators.HRMPermissionClient.check_user_permission',
+            return_value=True,
+        )
+        self.permission_patcher.start()
+        self.addCleanup(self.permission_patcher.stop)
         # Create test location
         self.location = LocationModelSnapshot.objects.create(
             reference_id='LOC001',

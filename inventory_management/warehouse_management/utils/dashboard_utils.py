@@ -29,6 +29,8 @@ from inventory_management.stock_management.models import (
 from inventory_management.warehouse_management.models import Warehouse, BinLocation
 from inventory_management.manage_inventory.utils.inventory_utils import InventoryUtils
 from inventory_management.stock_management.utils.analytics_utils import InventoryAnalyticsUtils
+from system_manager.utils.system_manager_utils import SystemManager
+from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 
 _ZERO = Decimal('0')
 _DEC = DecimalField(max_digits=18, decimal_places=3)
@@ -42,10 +44,52 @@ class WarehouseDashboardUtils:
     # ── helpers ──────────────────────────────────────────────────────────────
 
     def _company_id(self, params):
+        """
+        The requested company, checked against the caller's own grant.
+
+        The check was missing entirely: `company_id` came off the query string
+        and went straight into `filter(company__id=...)`, so anyone holding
+        `warehouse-management:view` could read any company's stock position,
+        valuation and movement history by editing one parameter. Verified
+        against a live deployment before this was added -- a user granted one
+        company got HTTP 200 for the other one's summary.
+
+        `_check_user_company_permission` is the idiom the rest of this service
+        uses (661 call sites resolve scope through `UserAccessServiceUtils`);
+        it raises `ValidationError`, which the viewset already turns into a 400.
+        """
         company_id = params.get('company_id')
         if not company_id:
             raise ValidationError('Company ID is required')
+        _, user_companies = UserAccessServiceUtils(self.request).get_user_company()
+        SystemManager._check_user_company_permission(user_companies, company_id)
         return company_id
+
+    def _assert_warehouse_in_company(self, company_id, warehouse_id):
+        """
+        A warehouse the requested company can actually be said to own.
+
+        Checking the company alone is not enough here: the movement ledger, the
+        recent-movement list and the bin count were all keyed on `warehouse_id`
+        with no company filter, so a caller could pass their OWN company with
+        somebody else's warehouse and read its ledger.
+
+        Ownership is the union of the two nullable routes on `Warehouse`
+        (project and cost centre -- the same pair the procurement and inventory
+        domain modules union) plus "it holds this company's stock", which is how
+        a central store with no project link is attributed. Superset of what
+        `_company_warehouse_ids` recognises, so no call that used to work stops
+        working.
+        """
+        owned = Warehouse.objects.filter(
+            Q(id=warehouse_id),
+            Q(project__project_type__company__id=company_id)
+            | Q(cost_center__company__id=company_id)
+            | Q(id__in=WarehouseStockBalance.objects.filter(
+                company__id=company_id).values('warehouse_id')),
+        ).exists()
+        if not owned:
+            raise ValidationError('This warehouse does not belong to the selected company')
 
     def _company_warehouse_ids(self, company_id, balances):
         """Warehouses attributable to a company: those holding company stock plus
@@ -326,6 +370,7 @@ class WarehouseDashboardUtils:
         warehouse_id = params.get('warehouse_id')
         if not warehouse_id:
             raise ValidationError('warehouse_id is required')
+        self._assert_warehouse_in_company(company_id, warehouse_id)
 
         balances = WarehouseStockBalance.objects.filter(
             company__id=company_id, warehouse_id=warehouse_id)
@@ -364,7 +409,8 @@ class WarehouseDashboardUtils:
             value=Coalesce(Sum('total_value'), Value(_ZERO), output_field=_DEC),
         ).order_by('-value')[:10])
 
-        ledger_qs = InventoryStockLedger.objects.filter(warehouse_id=warehouse_id)
+        ledger_qs = InventoryStockLedger.objects.filter(
+            company__id=company_id, warehouse_id=warehouse_id)
         recent = self._recent_movements(ledger_qs)
         trend = self._movement_trend(ledger_qs)
 

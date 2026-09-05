@@ -70,6 +70,11 @@ INSTALLED_APPS = [
     # no models — registered so Django's app registry resolves it consistently.
     'report_engine',
 
+    # Cross-module analytics + the Approval Center. Module-only (no models);
+    # registered so its `@require_hrm_permission` decorators are imported and
+    # land in the permission registry that HRM grants from.
+    'analytics',
+
     'accounting',
     'accounting.bank_management',
     'accounting.cheque_management',

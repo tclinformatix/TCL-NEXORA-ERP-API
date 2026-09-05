@@ -49,6 +49,15 @@ GRAND_TOTAL_BG = colors.HexColor('#B7C9E8')
 GROUP_BG = [colors.HexColor('#4E79A7'), colors.HexColor('#CFE2F3'), colors.HexColor('#F1F3F5')]
 GROUP_FG = [colors.white, colors.black, colors.black]
 
+#: Above this many rows a chart-paired breakdown stacks instead of sitting
+#: beside its table -- see ``_breakdown_element`` for why the layout has to
+#: change rather than just look worse.
+#:
+#: Back-ported from the HRM copy of this engine, which already carried the fix
+#: while this one still raised. The two copies are meant to stay in step and had
+#: drifted; a 12-month commitment report was a hard 500 here and rendered there.
+SIDE_BY_SIDE_MAX_ROWS = 16
+
 
 def format_value(value, fmt):
     """Render one cell value according to its column format."""
@@ -383,12 +392,18 @@ class SectionReportPDFExportUtil(RequisitionPDFExportUtil):
         if chart_spec:
             drawing = self._build_chart(chart_spec, rows, available)
 
-        table_width = available * (0.66 if drawing is not None else 1.0)
+        # A chart placed *beside* its table means both live in one single-row
+        # Table, and a single-row Table cannot split across a page -- ReportLab
+        # raises LayoutError outright once it is taller than a frame. So the
+        # side-by-side layout is only used while the table is short enough to
+        # fit one page; past that the chart stacks above a table that can flow.
+        side_by_side = drawing is not None and len(rows) <= SIDE_BY_SIDE_MAX_ROWS
+        table_width = available * (0.66 if side_by_side else 1.0)
         table = self._data_table(columns, rows, totals=section.get('totals'),
                                  available=table_width, accent_first_column=bool(chart_spec))
 
         block = [self._build_section_header_table(header), Spacer(1, 0.05 * inch)]
-        if drawing is not None:
+        if side_by_side:
             layout = Table([[drawing, table]],
                            colWidths=[available * 0.34, available * 0.66])
             layout.setStyle(TableStyle([
@@ -399,6 +414,9 @@ class SectionReportPDFExportUtil(RequisitionPDFExportUtil):
             ]))
             block.append(layout)
         else:
+            if drawing is not None:
+                drawing.hAlign = 'CENTER'
+                block += [drawing, Spacer(1, 0.06 * inch)]
             block.append(table)
         # Keep a short section whole so its heading never orphans; let a long one
         # split rather than shunt half a blank page ahead of it.

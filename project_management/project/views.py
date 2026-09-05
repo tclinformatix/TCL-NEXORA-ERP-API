@@ -188,6 +188,13 @@ class ProjectViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    # The only action on this ViewSet that carried no feature gate. Every other
+    # one is `project:<action>`; this was an omission rather than a decision, and
+    # `IsAuthenticated` alone meant any authenticated user could read any
+    # project's statistics by code. Gated to match its siblings: anybody who
+    # reached the page this serves already called `get-project` with the same
+    # grant, so nothing that worked stops working.
+    @require_hrm_permission('project', 'view')
     @action(detail=True, methods=['GET'], url_path='get-project-statistics', permission_classes=[IsAuthenticated])
     def get_project_statistics(self, request, pk):
         """Get statistics for a specific project"""

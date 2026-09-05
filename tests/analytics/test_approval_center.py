@@ -1,0 +1,379 @@
+"""
+The Approval Center's ERP half.
+
+What this pins, in the order it matters:
+
+1. **The parity property.** `PendingApprovalQuery` must agree with
+   `ERPSignatoryApproval.can_be_actioned_by` in BOTH directions -- it may not
+   offer a row the engine would refuse, and it may not hide one the engine would
+   allow. Everything else here is a specific case of that; the parity test is
+   the one that would catch a rewrite going wrong.
+
+2. **The "previous layer" subtlety.** `is_previous_approved` looks only at the
+   immediately preceding sequence and demands it be entirely `'Approved'`. The
+   tempting shortcut -- "my sequence is the lowest pending one" -- agrees with
+   it right up until an `Overridden` row appears, and then silently offers
+   approvals to people who are not next in line.
+
+3. **The approver-match disclosure.** The code this replaces filtered
+   `role_approvers__in=[request.user]`, an `ERPUser` whose `pk` lives in a
+   different id space from `EmployeeModelSnapshot.pk`. Wherever an employee id
+   is numeric, that matched somebody else's approvals.
+"""
+import datetime as dt
+
+from django.contrib.contenttypes.models import ContentType
+from django.test import TestCase
+from django.utils import timezone
+
+from analytics.approvals.query import PendingApprovalQuery
+from snapshot.models import CompanyModelSnapShot, EmployeeModelSnapshot
+from system_manager.signatory_layer.models import (
+    ERPSignatoryApproval,
+    ERPSignatoryEngine,
+    ERPSignatoryLayer,
+)
+
+
+class ApprovalQueryTestBase(TestCase):
+    """
+    Approvals hung off `CompanyModelSnapShot` rows used as stand-in tasks.
+
+    The predicate under test never loads the task -- it reasons only about
+    sibling approval rows -- so the concrete model is irrelevant, and using one
+    that already exists keeps the fixtures about approvals rather than about
+    building a valid requisition.
+    """
+
+    def setUp(self):
+        self.company = CompanyModelSnapShot.objects.create(
+            reference_id='1', company_name='Alpha Ltd',
+        )
+        self.other_company = CompanyModelSnapShot.objects.create(
+            reference_id='2', company_name='Beta Ltd',
+        )
+        self.task = CompanyModelSnapShot.objects.create(
+            reference_id='3', company_name='Task Carrier',
+        )
+        self.content_type = ContentType.objects.get_for_model(CompanyModelSnapShot)
+
+        self.engine = ERPSignatoryEngine.objects.create(
+            company=self.company, task_content_type=self.content_type,
+        )
+
+        self.alice = self._employee('EMP001', 'Alice')
+        self.bob = self._employee('EMP002', 'Bob')
+        # An employee whose business id is numeric -- the shape that turns the
+        # old `role_approvers__in=[user]` filter from "empty" into "someone
+        # else's approvals".
+        self.numeric = self._employee('123', 'Numeric Ned')
+
+        self._layer_seq = 0
+
+    def _employee(self, employee_id, name):
+        return EmployeeModelSnapshot.objects.create(
+            employee_id=employee_id, employee_full_name=name,
+            employee_status='Active', company_reference_id='1',
+        )
+
+    def _layer(self, number, can_override=False, signatories=()):
+        layer = ERPSignatoryLayer.objects.create(
+            engine=self.engine, layer_number=number, name=f'Layer {number}',
+            can_override=can_override,
+        )
+        if signatories:
+            layer.signatories.set(signatories)
+        return layer
+
+    def _approval(self, sequence, approver, status='Pending', task=None, layer=None,
+                  created_at=None):
+        approval = ERPSignatoryApproval.objects.create(
+            task_content_type=self.content_type,
+            task_object_id=str((task or self.task).pk),
+            layer=layer if layer is not None else self._layer_for(sequence),
+            role_type='signatory',
+            sequence=sequence,
+            status=status,
+            approver_employee_id=approver.employee_id,
+        )
+        approval.role_approvers.add(approver)
+        if created_at is not None:
+            ERPSignatoryApproval.objects.filter(pk=approval.pk).update(created_at=created_at)
+            approval.refresh_from_db()
+        return approval
+
+    def _layer_for(self, sequence):
+        """
+        The layer for a given approval sequence, creating intermediate layers.
+
+        `ERPSignatoryLayer.save` calls `full_clean`, and the model requires
+        layer numbers to be contiguous from 1 -- so a fixture that wants an
+        approval at sequence 5 has to fill 3 and 4 first. Worth honouring rather
+        than working around: it is a real invariant of the engine, and a test
+        fixture that violates it would be testing a state production cannot
+        reach.
+        """
+        existing = ERPSignatoryLayer.objects.filter(engine=self.engine)
+        highest = max(existing.values_list('layer_number', flat=True), default=0)
+        for number in range(highest + 1, sequence + 1):
+            ERPSignatoryLayer.objects.create(
+                engine=self.engine, layer_number=number, name=f'Layer {number}',
+            )
+        return ERPSignatoryLayer.objects.get(engine=self.engine, layer_number=sequence)
+
+    def actionable_for(self, employee, company_ids=None):
+        return PendingApprovalQuery(
+            employee=employee,
+            company_ids=company_ids if company_ids is not None else (str(self.company.id),),
+        ).actionable()
+
+
+class ActionableRowsTest(ApprovalQueryTestBase):
+
+    def test_the_first_layer_is_actionable(self):
+        approval = self._approval(1, self.alice)
+
+        self.assertEqual([row.pk for row in self.actionable_for(self.alice)], [approval.pk])
+
+    def test_a_later_layer_waits_for_the_one_below(self):
+        self._approval(1, self.bob)
+        self._approval(2, self.alice)
+
+        self.assertEqual(self.actionable_for(self.alice), [])
+
+    def test_a_later_layer_opens_once_the_one_below_is_approved(self):
+        self._approval(1, self.bob, status='Approved')
+        mine = self._approval(2, self.alice)
+
+        self.assertEqual([row.pk for row in self.actionable_for(self.alice)], [mine.pk])
+
+    def test_an_overridden_layer_below_does_not_open_the_one_above(self):
+        """
+        The case that rules out "my sequence is the lowest pending sequence".
+
+        With layer 1 Overridden and layer 2 Pending, layer 2 IS the lowest
+        pending sequence -- so that shortcut would offer it. `is_previous_approved`
+        refuses, because an overridden row is not an approved one, and this
+        query must refuse for the same reason.
+        """
+        self._approval(1, self.bob, status='Overridden')
+        mine = self._approval(2, self.alice)
+
+        self.assertEqual(self.actionable_for(self.alice), [])
+        # And the engine agrees -- which is the point.
+        self.assertFalse(mine.can_be_actioned_by(self.alice)[0])
+
+    def test_a_rejection_in_my_own_layer_closes_it(self):
+        self._approval(1, self.bob, status='Rejected')
+        self._approval(1, self.alice)
+
+        self.assertEqual(self.actionable_for(self.alice), [])
+
+    def test_a_resolved_layer_above_makes_a_pending_row_below_stale(self):
+        self._approval(1, self.alice)
+        self._approval(2, self.bob, status='Approved')
+
+        self.assertEqual(self.actionable_for(self.alice), [])
+
+    def test_only_my_own_rows_are_returned(self):
+        self._approval(1, self.bob)
+
+        self.assertEqual(self.actionable_for(self.alice), [])
+
+    def test_an_approver_id_that_looks_like_a_user_id_is_not_confused(self):
+        """
+        The disclosure. `ERPUser.pk` is an integer HRM user id;
+        `EmployeeModelSnapshot.pk` is a business id string. Matching on the
+        wrong one returns this employee's approvals to whoever happens to carry
+        that number as a user id.
+        """
+        theirs = self._approval(1, self.numeric)
+
+        self.assertEqual(self.actionable_for(self.alice), [])
+        self.assertEqual([row.pk for row in self.actionable_for(self.numeric)], [theirs.pk])
+
+    def test_a_superseded_round_is_not_offered(self):
+        approval = self._approval(1, self.alice)
+        ERPSignatoryApproval.objects.filter(pk=approval.pk).update(
+            is_current_round=False, submission_round=1,
+        )
+
+        self.assertEqual(self.actionable_for(self.alice), [])
+
+    def test_an_employee_with_no_snapshot_gets_an_empty_queue(self):
+        self._approval(1, self.alice)
+
+        self.assertEqual(PendingApprovalQuery(employee=None).actionable(), [])
+
+
+class CompanyScopeTest(ApprovalQueryTestBase):
+
+    def test_rows_from_another_companys_engine_are_excluded(self):
+        other_engine = ERPSignatoryEngine.objects.create(
+            company=self.other_company, task_content_type=self.content_type,
+        )
+        other_layer = ERPSignatoryLayer.objects.create(
+            engine=other_engine, layer_number=1, name='Other L1',
+        )
+        self._approval(1, self.alice, layer=other_layer)
+
+        self.assertEqual(self.actionable_for(self.alice), [])
+
+    def test_layerless_rows_survive_scoping(self):
+        """
+        Submitter, line-manager and department-head rows carry no layer, so they
+        have no engine to read a company from. They are already restricted to
+        the caller by the approver match, so dropping them would delete most of
+        a manager's queue to no benefit.
+        """
+        mine = self._approval(1, self.alice, layer=None)
+
+        self.assertEqual([row.pk for row in self.actionable_for(self.alice)], [mine.pk])
+
+
+class ParityWithTheEngineTest(ApprovalQueryTestBase):
+    """
+    The property that matters: this query and the engine agree, both ways.
+
+    Written as a sweep over a set of deliberately awkward arrangements rather
+    than as one example, because the failure mode being guarded against is a
+    predicate that is right for the common shape and wrong for an unusual one.
+    """
+
+    def _all_pending(self):
+        return list(ERPSignatoryApproval.objects.filter(status='Pending'))
+
+    def assert_parity(self, employee):
+        engine_says = {
+            row.pk for row in self._all_pending()
+            if row.can_be_actioned_by(employee)[0]
+        }
+        query_says = {row.pk for row in self.actionable_for(employee)}
+
+        self.assertEqual(
+            query_says - engine_says, set(),
+            'The query offered approvals the engine would refuse.',
+        )
+        self.assertEqual(
+            engine_says - query_says, set(),
+            'The query hid approvals the engine would allow.',
+        )
+
+    def test_parity_across_awkward_arrangements(self):
+        tasks = []
+        for index in range(6):
+            tasks.append(CompanyModelSnapShot.objects.create(
+                reference_id=f'T{index}', company_name=f'Task {index}',
+            ))
+
+        # 0: single layer, mine, pending
+        self._approval(1, self.alice, task=tasks[0])
+
+        # 1: mine sits above a pending layer
+        self._approval(1, self.bob, task=tasks[1])
+        self._approval(2, self.alice, task=tasks[1])
+
+        # 2: mine sits above an approved layer
+        self._approval(1, self.bob, status='Approved', task=tasks[2])
+        self._approval(2, self.alice, task=tasks[2])
+
+        # 3: mine sits above an OVERRIDDEN layer
+        self._approval(1, self.bob, status='Overridden', task=tasks[3])
+        self._approval(2, self.alice, task=tasks[3])
+
+        # 4: two approvers share my layer and the other one rejected
+        self._approval(1, self.bob, status='Rejected', task=tasks[4])
+        self._approval(1, self.alice, task=tasks[4])
+
+        # 5: a gap in sequence numbers, approved below
+        self._approval(1, self.bob, status='Approved', task=tasks[5])
+        self._approval(5, self.alice, task=tasks[5])
+
+        self.assert_parity(self.alice)
+        self.assert_parity(self.bob)
+
+    def test_parity_when_a_layer_is_only_partly_approved(self):
+        task = CompanyModelSnapShot.objects.create(
+            reference_id='TP', company_name='Partial',
+        )
+        # Layer 1 has two approvers; only one has approved.
+        self._approval(1, self.bob, status='Approved', task=task)
+        self._approval(1, self.numeric, status='Pending', task=task)
+        self._approval(2, self.alice, task=task)
+
+        self.assert_parity(self.alice)
+        self.assert_parity(self.bob)
+        self.assert_parity(self.numeric)
+        # Alice must still be waiting: her previous layer is not fully approved.
+        self.assertEqual(self.actionable_for(self.alice), [])
+
+
+class SummaryShapeTest(ApprovalQueryTestBase):
+
+    def test_counts_and_aging_are_grouped_by_module(self):
+        now = timezone.now()
+        self._approval(1, self.alice, task=self.task,
+                       created_at=now - dt.timedelta(days=1))
+        second = CompanyModelSnapShot.objects.create(reference_id='S2', company_name='S2')
+        self._approval(1, self.alice, task=second,
+                       created_at=now - dt.timedelta(days=20))
+
+        query = PendingApprovalQuery(
+            employee=self.alice, company_ids=(str(self.company.id),), now=now,
+        )
+        summary = query.counts_by_content_type()
+
+        self.assertEqual(len(summary), 1)
+        entry = summary[0]
+        self.assertEqual(entry['count'], 2)
+        self.assertEqual(entry['oldest_days'], 20)
+        self.assertEqual(entry['aging']['0_3'], 1)
+        self.assertEqual(entry['aging']['15_plus'], 1)
+
+    def test_aging_buckets_partition_the_rows(self):
+        now = timezone.now()
+        for index, days in enumerate((0, 3, 4, 7, 8, 14, 15, 400)):
+            task = CompanyModelSnapShot.objects.create(
+                reference_id=f'A{index}', company_name=f'A{index}',
+            )
+            self._approval(1, self.alice, task=task,
+                           created_at=now - dt.timedelta(days=days))
+
+        query = PendingApprovalQuery(
+            employee=self.alice, company_ids=(str(self.company.id),), now=now,
+        )
+        summary = query.counts_by_content_type()[0]
+
+        self.assertEqual(sum(summary['aging'].values()), summary['count'])
+        self.assertEqual(summary['aging'], {'0_3': 2, '4_7': 2, '8_14': 2, '15_plus': 2})
+
+
+class QueryBudgetTest(ApprovalQueryTestBase):
+    """The old read looped one query per content type; this one must not."""
+
+    def test_cost_does_not_grow_with_the_number_of_tasks(self):
+        def build(count, prefix):
+            for index in range(count):
+                task = CompanyModelSnapShot.objects.create(
+                    reference_id=f'{prefix}{index}', company_name=f'{prefix}{index}',
+                )
+                self._approval(1, self.alice, task=task)
+
+        def count_queries():
+            from django.test.utils import CaptureQueriesContext
+            from django.db import connection
+
+            with CaptureQueriesContext(connection) as captured:
+                self.actionable_for(self.alice)
+            return len(captured)
+
+        build(3, 'SMALL')
+        small = count_queries()
+
+        build(40, 'LARGE')
+        large = count_queries()
+
+        self.assertEqual(
+            small, large,
+            f'Query count grew from {small} to {large} when the queue grew by 40 tasks',
+        )

@@ -36,6 +36,7 @@ _CONSUMPTION_TYPES = [
     StockMovementType.SALES_ISSUE,
 ]
 from snapshot.serializers import CompanyModelSnapshotListSerializer
+from system_manager.utils.system_manager_utils import SystemManager
 
 class InventoryAnalyticsUtils:
 
@@ -49,9 +50,20 @@ class InventoryAnalyticsUtils:
         return UserAccessServiceUtils(self.request)
 
     def _company_id(self, params):
+        """
+        The requested company, checked against the caller's own grant.
+
+        `self.user_companies` was already resolved in `__init__` and then used
+        only to populate a dropdown -- every analytic below filtered on whatever
+        `company_id` arrived in the query string. So `stock-analytics:view` on
+        one company was `stock-analytics:view` on all of them: valuation, ageing,
+        ABC and the GL reconciliation all answered for a company the caller had
+        no grant for. Confirmed against a live deployment before this was added.
+        """
         company_id = params.get('company_id')
         if not company_id:
             raise ValidationError('Company ID is required')
+        SystemManager._check_user_company_permission(self.user_companies, company_id)
         return company_id
     
     def utils(self):
@@ -61,6 +73,11 @@ class InventoryAnalyticsUtils:
             information['stock_statuses'] = dict(StockStatus.choices)
             information['comapanies'] = CompanyModelSnapshotListSerializer(self.user_companies, many=True).data
             if company_id:
+                # Same check as every analytic below. The location filter that
+                # follows narrows the leak but does not close it: a warehouse of
+                # another company standing in a location this caller does hold
+                # would still be named.
+                SystemManager._check_user_company_permission(self.user_companies, company_id)
                 information['warehouses'] = list(Warehouse.objects.filter(project__project_type__company__id=company_id,
                                                                           project__project_location__in=self.user_locations).values('id','code','name'))
             return information
