@@ -636,6 +636,7 @@ class ERPSignatoryApproval(models.Model):
         self.save()
         if previous_status == 'Pending':
             self._auto_approve_same_layer(employee)
+            self._auto_approve_consecutive_layers(employee, comments)
         if self.all_layers_approved() or ERPSignatoryApproval._is_current_approval_last_layer(self):
             ERPSignatoryApprovalUtils.post_signatory_approval_business_logic(self.task_content_type,self.task_object_id, employee.employee_id)
 
@@ -646,16 +647,18 @@ class ERPSignatoryApproval(models.Model):
 
         ERPSignatoryApproval.notify_current_layer(self.task,title,description,model_name)
 
-    def _auto_approve_same_layer(self, approved_by):
+    def _auto_approve_same_layer(self, approved_by, sequence=None):
         from django.utils import timezone
-        
+
+        target_sequence = self.sequence if sequence is None else sequence
+
         same_layer_pending = ERPSignatoryApproval.objects.filter(
             task_content_type=self.task_content_type,
             task_object_id=self.task_object_id,
-            sequence=self.sequence,
+            sequence=target_sequence,
             status='Pending'
         ).exclude(pk=self.pk)
-        
+
         for approval in same_layer_pending:
             approval.status = 'Approved'
             approval.action_by = approved_by
@@ -670,6 +673,75 @@ class ERPSignatoryApproval(models.Model):
                 'auto': "Auto Approved, as approved by other signatory in the same layer"
             })
             approval.save()
+
+    def _auto_approve_consecutive_layers(self, employee, comments=''):
+        """Cascade approval up through the immediately following layers on which
+        the acting employee is also a signatory.
+
+        If an employee sits in consecutive layers (e.g. layers 1, 2, 3 or
+        3, 4), approving the lowest one auto-approves each consecutive higher
+        layer they are a signatory of. The cascade stops at the first layer
+        the employee is not on, or the first gap in sequence numbering.
+        """
+        from django.utils import timezone
+
+        next_sequences = list(
+            ERPSignatoryApproval.objects.filter(
+                task_content_type=self.task_content_type,
+                task_object_id=self.task_object_id,
+                sequence__gt=self.sequence,
+            ).order_by('sequence').values_list('sequence', flat=True).distinct()
+        )
+
+        expected_sequence = self.sequence
+        for seq in next_sequences:
+            # Only cascade through immediately consecutive layers.
+            if seq != expected_sequence + 1:
+                break
+            expected_sequence = seq
+
+            employee_rows = ERPSignatoryApproval.objects.filter(
+                task_content_type=self.task_content_type,
+                task_object_id=self.task_object_id,
+                sequence=seq,
+                status='Pending',
+                role_approvers__employee_id=employee.employee_id,
+            )
+            if not employee_rows.exists():
+                # Employee is not a signatory on this consecutive layer - stop.
+                break
+
+            for approval in employee_rows:
+                previous_status = approval.status
+                approval.status = 'Approved'
+                approval.action_by = employee
+                approval.action_by_employee_id = employee.employee_id
+                approval.action_by_name = employee.employee_full_name
+                approval.action_by_department = employee.employee_department_name
+                approval.action_by_designation = employee.employee_designation_title
+                approval.action_at = timezone.now()
+                approval.comments = comments
+                approval.meta_data.setdefault(f'{timezone.now().isoformat()}', {}).update({
+                    'employee_id': employee.employee_id,
+                    'employee_name': employee.employee_full_name,
+                    'employee_company': employee.company_name,
+                    'layer_previous_status': previous_status,
+                    'layer_new_status': approval.status,
+                    'role_type': approval.role_type,
+                    'role_approver': approval.role_approvers.first().employee_full_name,
+                    'role_approver_id': approval.role_approvers.first().employee_id,
+                    'layer_number': approval.sequence,
+                    'comment': comments,
+                    'auto': "Auto Approved, as the same signatory approved a lower consecutive layer",
+                    'changed_from': None,
+                    'override': False,
+                })
+                approval.save()
+
+            # One signatory approving carries the whole layer - approve the
+            # remaining pending signatories of this layer too, same as a
+            # normal approval does.
+            self._auto_approve_same_layer(employee, sequence=seq)
 
     @transaction.atomic
     def reject(self,employee, comments=''):
