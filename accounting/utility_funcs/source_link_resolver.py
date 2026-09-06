@@ -237,6 +237,14 @@ def _hrm_related_documents(entry, company_id):
     """
     The instruments a payroll-family voucher produced: its cheques, and its bank movement.
 
+    Deliberately *not* the HRM documents the voucher covers. A consolidated accrual carries
+    one ``HRMVoucherDocumentLink`` per payslip — sixty-three for a single month's run — and
+    listing them here filled the panel with sixty-three chips that all said the same thing
+    the Source Document chip already says: this voucher is that payroll run. The links are
+    still written, because they are the double-post guard
+    (:func:`~accounting.payroll_accounting.utils.payment_mechanism.live_linked_object_ids`);
+    they are simply not a *related document*, they are the voucher's own contents.
+
     Best-effort and never raises, matching the rest of this module — a related-documents
     panel is an aid, and failing to build one must not take a voucher page down with it.
     """
@@ -253,69 +261,7 @@ def _hrm_related_documents(entry, company_id):
     except Exception:
         pass
 
-    related.extend(hrm_document_descriptors(entry, company_id=company_id))
     return related
-
-
-#: How many document links go into a voucher's detail payload before it stops being a panel
-#: and starts being a download. A consolidated backfill voucher can carry five hundred; the
-#: page shows the first slice and says how many more there are, and
-#: ``journal-entry/{id}/hrm-documents/`` pages through the rest.
-HRM_DOCUMENT_PREVIEW_LIMIT = 50
-
-
-def hrm_document_descriptors(entry, *, company_id=None, offset=0,
-                             limit=HRM_DOCUMENT_PREVIEW_LIMIT):
-    """
-    The HRM documents a payroll voucher covers, as click-through descriptors.
-
-    A per-object voucher has one of these and it says the same thing as the Source Document
-    panel. A consolidated one has hundreds, and they are the only way to answer the first
-    question anyone asks of it: which loans is this, and can I open one.
-
-    Best-effort and never raises, matching the rest of this module — a related-documents
-    panel is an aid, and failing to build one must not take a voucher page down with it.
-    """
-    try:
-        from accounting.payroll_accounting.models import HRMVoucherDocumentLink
-
-        if company_id is None:
-            company_id = getattr(entry.company, 'id', '') or ''
-
-        rows = []
-        links = HRMVoucherDocumentLink.objects.filter(journal_entry=entry)
-        if limit is not None:
-            links = links[offset:offset + limit]
-        elif offset:
-            links = links[offset:]
-
-        for link in links:
-            cfg = HRM_SOURCE_ROUTE_MAP.get(link.source_type)
-            if not cfg:
-                continue
-            obj_id = link.route_id
-            rows.append({
-                'source_type': cfg['label'],
-                'source_model': link.source_type.lower(),
-                'source_id': str(obj_id),
-                'source_label': link.label or str(obj_id),
-                'employee_id': link.employee_id or None,
-                'amount': str(link.amount),
-                'frontend_route': cfg['route'].format(id=obj_id, company_id=company_id),
-            })
-        return rows
-    except Exception:
-        return []
-
-
-def hrm_document_count(entry):
-    """How many HRM documents this voucher covers, for the "and N more" line."""
-    try:
-        from accounting.payroll_accounting.models import HRMVoucherDocumentLink
-
-        return HRMVoucherDocumentLink.objects.filter(journal_entry=entry).count()
-    except Exception:
-        return 0
 
 
 def resolve_related_documents(entry):

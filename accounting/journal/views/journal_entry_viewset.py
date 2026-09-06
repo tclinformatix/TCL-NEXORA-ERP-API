@@ -375,50 +375,6 @@ class JournalEntryViewset(viewsets.ViewSet):
             return Response({'error': message},
                             status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @require_hrm_permission('voucher-management', 'view')
-    @action(detail=True, methods=['GET'], url_path='hrm-documents', permission_classes=[IsAuthenticated])
-    def fetch_hrm_documents(self, request, pk=None):
-        """
-        Page through the HRM documents a payroll voucher covers.
-
-        The detail response carries only a preview of these, because a consolidated
-        opening-balance voucher can cover five hundred loans and serialising all of them into
-        every voucher page would slow down the many to serve the few. This is where the rest
-        come from.
-
-        Query params: ``offset`` (default 0), ``limit`` (default 50, capped at 500).
-        """
-        from accounting.utility_funcs.source_link_resolver import (
-            hrm_document_count, hrm_document_descriptors,
-        )
-
-        try:
-            entry = SystemManager.validate_user_access(
-                JournalEntry, pk, self.journal_entry_utils.user_companies,
-            )
-            try:
-                offset = max(int(request.query_params.get('offset') or 0), 0)
-                limit = min(max(int(request.query_params.get('limit') or 50), 1), 500)
-            except (TypeError, ValueError):
-                return Response({'error': "'offset' and 'limit' must be whole numbers."},
-                                status=STATUS.HTTP_400_BAD_REQUEST)
-
-            return Response({
-                'count': hrm_document_count(entry),
-                'offset': offset,
-                'limit': limit,
-                'results': hrm_document_descriptors(entry, offset=offset, limit=limit),
-            }, status=STATUS.HTTP_200_OK)
-        except JournalEntry.DoesNotExist:
-            return Response({'error': f"Voucher with id {pk} was not found."},
-                            status=STATUS.HTTP_404_NOT_FOUND)
-        except Exception as e:
-            message = flatten_error(e)
-            logger.error(f"Unable to fetch HRM documents for voucher {pk}. {message}",
-                         exc_info=True)
-            return Response({'error': message},
-                            status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
-
     # ########## Journal Lines #########
 
     # TODO: Add separate permission for journal lines instead of same voucher-management

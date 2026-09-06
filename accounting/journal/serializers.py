@@ -155,7 +155,6 @@ class JournalEntryDetailSerializer(serializers.ModelSerializer):
     external_model_name = serializers.SerializerMethodField()
     source_document = serializers.SerializerMethodField()
     related_documents = serializers.SerializerMethodField()
-    hrm_documents = serializers.SerializerMethodField()
     signatory_details = serializers.SerializerMethodField()
     signatory_history = serializers.SerializerMethodField()
     can_resubmit = serializers.SerializerMethodField()
@@ -169,7 +168,6 @@ class JournalEntryDetailSerializer(serializers.ModelSerializer):
             'external_id','external_object_display','external_model_name','reversal_of','coa_entity_type',
             'coa_entity_id','coa_entity_name','reference_id',
             'is_system_generated','system_source','source_document','related_documents',
-            'hrm_documents',
             'total_debit','total_credit','can_resubmit',
             'lines','signatory_details','signatory_history',
         ]
@@ -181,27 +179,6 @@ class JournalEntryDetailSerializer(serializers.ModelSerializer):
     def get_related_documents(self, obj):
         from accounting.utility_funcs.source_link_resolver import resolve_related_documents
         return resolve_related_documents(obj)
-
-    def get_hrm_documents(self, obj):
-        """
-        The HRM documents a payroll voucher covers — the first page of them, and the total.
-
-        A consolidated backfill voucher can cover five hundred loans. Serialising all of
-        them into every detail response would make the page slower for the ninety-nine
-        percent of vouchers that cover one thing, so the panel gets a preview and
-        ``journal-entry/{id}/hrm-documents/`` pages through the rest.
-        """
-        from accounting.utility_funcs.source_link_resolver import (
-            HRM_DOCUMENT_PREVIEW_LIMIT, hrm_document_count, hrm_document_descriptors,
-        )
-        total = hrm_document_count(obj)
-        if not total:
-            return {'count': 0, 'preview_limit': HRM_DOCUMENT_PREVIEW_LIMIT, 'results': []}
-        return {
-            'count': total,
-            'preview_limit': HRM_DOCUMENT_PREVIEW_LIMIT,
-            'results': hrm_document_descriptors(obj),
-        }
 
     def get_can_resubmit(self,obj):
         try:
@@ -405,7 +382,6 @@ class JournalEntrySerializer(serializers.ModelSerializer):
     external_model_name = serializers.SerializerMethodField(read_only=True)
     source_document = serializers.SerializerMethodField(read_only=True)
     related_documents = serializers.SerializerMethodField(read_only=True)
-    hrm_documents = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = JournalEntry
@@ -416,7 +392,6 @@ class JournalEntrySerializer(serializers.ModelSerializer):
             'currency', 'currency_code',
             'external_model_content_type', 'external_id', 'external_object_display', 'external_model_name',  # Updated
             'is_system_generated', 'system_source', 'source_document', 'related_documents',
-            'hrm_documents',
             'reversal_of',
             'coa_entity_type', 'coa_entity_id','coa_entity_name', 'reference_id',
             'can_submit','can_resubmit','can_reverse',
@@ -436,21 +411,6 @@ class JournalEntrySerializer(serializers.ModelSerializer):
     def get_related_documents(self, obj):
         from accounting.utility_funcs.source_link_resolver import resolve_related_documents
         return resolve_related_documents(obj)
-
-    def get_hrm_documents(self, obj):
-        """See ``JournalEntryDetailSerializer.get_hrm_documents`` — a preview and a count,
-        because a consolidated payroll voucher can cover hundreds of HRM documents."""
-        from accounting.utility_funcs.source_link_resolver import (
-            HRM_DOCUMENT_PREVIEW_LIMIT, hrm_document_count, hrm_document_descriptors,
-        )
-        total = hrm_document_count(obj)
-        if not total:
-            return {'count': 0, 'preview_limit': HRM_DOCUMENT_PREVIEW_LIMIT, 'results': []}
-        return {
-            'count': total,
-            'preview_limit': HRM_DOCUMENT_PREVIEW_LIMIT,
-            'results': hrm_document_descriptors(obj),
-        }
 
     def get_can_submit(self,obj):
         if obj.status.lower() == 'draft' and not obj.can_resubmit:
