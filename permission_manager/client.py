@@ -71,6 +71,49 @@ def resolve_hrm_user_id(user):
         return employee_id
     return getattr(user, 'pk', None) or getattr(user, 'id', None)
 
+
+class UnknownCompany(LookupError):
+    """An ERP company id with no counterpart in HRM."""
+
+
+def resolve_hrm_company_id(company_id):
+    """
+    The company id HRM should be asked about.
+
+    ERP addresses a company by `CompanyModelSnapShot.id`, a local UUID; HRM
+    knows only its own integer pk, which the snapshot carries as
+    `reference_id`. The UUID used to be forwarded unchanged, so every
+    company-scoped question was asked about a company HRM has never heard of.
+
+    Returns `None` for "no company" (an unscoped question), and raises
+    `UnknownCompany` when an id was given but cannot be mapped -- callers must
+    fail safe rather than silently widen the question to every company.
+    """
+    if company_id in (None, ''):
+        return None
+
+    # Already an HRM id (int, or the digits of one).
+    try:
+        return int(company_id)
+    except (TypeError, ValueError):
+        pass
+
+    from snapshot.models import CompanyModelSnapShot
+
+    reference_id = CompanyModelSnapShot.objects.filter(
+        pk=company_id, reference_source='hrm',
+    ).values_list('reference_id', flat=True).first()
+
+    if reference_id is None:
+        raise UnknownCompany(f"No company snapshot for {company_id!r}")
+
+    try:
+        return int(reference_id)
+    except (TypeError, ValueError):
+        raise UnknownCompany(
+            f"Company snapshot {company_id!r} has a non-numeric reference_id {reference_id!r}"
+        )
+
 class PermissionError(Exception):
     """
     Custom exception for permission-related errors
@@ -97,7 +140,7 @@ class HRMPermissionClient:
     and comprehensive error handling.
     
     Configuration Requirements (settings.py):
-        - HRM_BASE_URL: Base URL of HRM service
+        - HRM_API_BASE_URL: Base URL of HRM service, including the `/api/` segment
         - SERVICE_NAME: Name of this service
         - SERVICE_AUTH_SECRET: Shared secret for HMAC signing
         - PERMISSION_REQUEST_TIMEOUT: Request timeout (default: 10s)
@@ -326,6 +369,14 @@ class HRMPermissionClient:
                 company_id=5
             )
         """
+        # Translate before the cache key is built, so the same company asked
+        # about by either id space lands on one entry rather than two.
+        try:
+            company_id = resolve_hrm_company_id(company_id)
+        except UnknownCompany as exc:
+            logger.error(f"Permission check denied, unmappable company: {exc} (user: {user_id})")
+            return False
+
         # Build cache key
         cache_key = cls._get_cache_key(
             cls.CACHE_PREFIX_FEATURE_CHECK,
@@ -419,6 +470,12 @@ class HRMPermissionClient:
                 # User can create projects
         """
         
+        try:
+            company_id = resolve_hrm_company_id(company_id)
+        except UnknownCompany as exc:
+            logger.error(f"No permissions returned, unmappable company: {exc} (user: {user_id})")
+            return {}
+
         cache_key = cls._get_cache_key(
             cls.CACHE_PREFIX_USER_PERMISSIONS,
             user_id, company_id or ''
