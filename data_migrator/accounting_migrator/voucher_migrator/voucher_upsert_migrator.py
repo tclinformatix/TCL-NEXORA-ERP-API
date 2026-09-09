@@ -20,11 +20,12 @@ The upsert unit is the *entry*: lines are rebuilt wholesale whenever the
 voucher's hash moves, because a line has no stable identity of its own worth
 mapping and nothing outside the entry references a line.
 """
+from datetime import datetime, time
 from decimal import Decimal
 
 from ...base.quantities import QUANTUM, ZERO as _ZERO, dec as _dec, money
 from ...base.mapping_store import MappingStore, is_pending
-from ...base.upsert_migrator import SkipRow, UpsertMigrator
+from ...base.upsert_migrator import SkipRow, UpsertMigrator, as_aware
 
 ACCOUNTS_MODULE = 'accounting_foundation'
 PROJECT_MODULE = 'project_cost_center'
@@ -69,6 +70,9 @@ class VoucherUpsertMigrator(UpsertMigrator):
         self._currency = None
         self._periods = None
         self._integrated_from = None
+        #: {VoucherId: KGeCom creation timestamp}, filled by fetch_source and
+        #: written in post_migrate — see UpsertMigrator.backdate.
+        self._created_dates = {}
         #: running tallies for the wave report
         self.plugged = []
         self.drafted = []
@@ -215,8 +219,28 @@ class VoucherUpsertMigrator(UpsertMigrator):
             by_voucher.setdefault(int(line['VoucherId']), []).append(line)
 
         for voucher in vouchers:
-            voucher['_lines'] = by_voucher.get(int(voucher['VoucherId']), [])
+            old_id = int(voucher['VoucherId'])
+            voucher['_lines'] = by_voucher.get(old_id, [])
+            self._created_dates[old_id] = self._creation_stamp(voucher)
         return vouchers
+
+    @staticmethod
+    def _creation_stamp(row):
+        """
+        When the voucher was raised in KGeCom, as an aware datetime.
+
+        ``CreateDate`` is null on some rows; the voucher date at midnight is the
+        closest honest answer there, and is still vastly better than the day the
+        migration happened to run.
+        """
+        stamp = row.get('CreateDate')
+        if stamp is None:
+            stamp = row.get('VoucherDate')
+        if stamp is None:
+            return None
+        if not isinstance(stamp, datetime):
+            stamp = datetime.combine(stamp, time.min)
+        return as_aware(stamp)
 
     def source_pk(self, row):
         return int(row['VoucherId'])
@@ -501,6 +525,11 @@ class VoucherUpsertMigrator(UpsertMigrator):
         }
 
     def post_migrate(self):
+        # created_at is auto_now_add, so it holds the migration date until this
+        # runs. The voucher list shows it as 'Created Date', which is only
+        # meaningful once it is KGeCom's.
+        self.backdate(self._created_dates)
+
         if self.plugged:
             self.log(
                 f"[{self.module}.{self.entity}]   {len(self.plugged)} entries plugged to Suspense"

@@ -80,17 +80,18 @@ def location_of(employee, location_names, cost_center=None):
 
     ``location_names`` is ``CostCenterMap.location_names`` — ``{location_reference_id:
     name}``, already built by ``build_cost_center_map`` on its way to resolving the cost
-    centers. Reused rather than re-queried, and keyed on the HRM *reference id* because
-    that is what an employee snapshot's ``working_location_id`` holds; the ERP-side UUID
-    on ``LocationModelSnapshot.id`` is a different number entirely.
+    centers. Reused rather than re-queried, and keyed on the same reference id
+    ``payroll_location_ref`` resolves — salary location, falling back to working location —
+    because that is the dimension ``build_cost_center_map`` actually indexed it by; the
+    ERP-side UUID on ``LocationModelSnapshot.id`` is a different number entirely.
 
     Location name → cost center name → ``'Unassigned location'``. The cost center is a
     real fallback rather than a placeholder: it is the dimension the line posts to, so a
     reader who follows it lands somewhere true.
     """
-    name = (location_names or {}).get(
-        str(getattr(employee, 'working_location_id', '') or '')
-    )
+    from accounting.payroll_accounting.utils.config_resolver import payroll_location_ref
+
+    name = (location_names or {}).get(payroll_location_ref(employee))
     if name:
         return name
     if cost_center is not None:
@@ -258,6 +259,26 @@ def control_disbursement_narration(*, document_label, who, method, bank_account=
     )
 
 
+def control_batch_narration(*, document_label, count, total=None, on_date=None,
+                            reference=None):
+    """
+    ``Employee loan disbursement — 37 loans paid out · on 2026-09-04 · 4,120,000.00``
+
+    The batch counterpart of ``control_disbursement_narration``. It names no employee and no
+    single method, because a batch may mix them; what it can say — and what someone opening
+    a voucher of two hundred lines actually wants first — is how many payments it is and
+    what they came to. The method lives on each funding line, where it is true.
+    """
+    noun = 'loan' if 'loan' in document_label.lower() else 'advance'
+    plural = f"{count} {noun}{'' if count == 1 else 's'} paid out"
+    return _clauses(
+        f"{document_label} — {plural}",
+        f"on {on_date}" if on_date else None,
+        money(total) if total else None,
+        f"ref {reference}" if reference else None,
+    )
+
+
 def control_receivable_line(*, document_label, who, amount=None):
     """``Loan receivable raised — Md. Imran Islam (TCL-0042) · 1,50,000.00``"""
     noun = 'Loan receivable raised' if 'loan' in document_label.lower() \
@@ -309,8 +330,34 @@ def opening_balance_control_line(*, document_label, who, amount=None):
 
 
 def opening_balance_contra_line(*, who, as_of_date=None):
-    """``Opening balance brought forward — Md. Imran Islam (TCL-0042) · as at 2026-06-30``"""
+    """
+    ``Opening balance brought forward — Md. Imran Islam (TCL-0042) · as at 2026-06-30``
+
+    ``who=None`` on a batch voucher, where the contra side is one merged line per cost center
+    rather than one per employee — naming an employee on a line that covers forty of them
+    would be worse than naming nobody.
+    """
+    head = f"Opening balance brought forward — {who}" if who \
+        else 'Opening balance brought forward'
+    return _clauses(head, f"as at {as_of_date}" if as_of_date else None)
+
+
+def opening_balance_batch_narration(*, document_label, count, as_of_date, total=None,
+                                    reference=None):
+    """
+    ``Employee loan opening balance — 412 loans brought forward · disbursed before ledger
+    integration · as at 2026-06-30 · 18,430,500.00``
+
+    The batch counterpart of ``opening_balance_narration``. It cannot name an employee, so it
+    says how many there are instead: the first question anyone asks of a voucher with four
+    hundred lines is what it is a batch *of*, and the narration is where that belongs.
+    """
+    noun = 'loan' if 'loan' in document_label.lower() else 'advance'
+    plural = f"{count} {noun}{'' if count == 1 else 's'} brought forward"
     return _clauses(
-        f"Opening balance brought forward — {who}",
+        f"{document_label} — {plural}",
+        'disbursed before ledger integration',
         f"as at {as_of_date}" if as_of_date else None,
+        money(total) if total else None,
+        f"ref {reference}" if reference else None,
     )

@@ -10,7 +10,7 @@ def assign_default_company(apps, schema_editor):
     if not orphaned_pos.exists():
         return
 
-    company = CompanyModelSnapShot.objects.get(reference_id='1', reference_source='hrm')
+    company = CompanyModelSnapShot.objects.get(reference_id='2', reference_source='hrm')
     orphaned_pos.update(company=company)
 
 

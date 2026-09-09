@@ -103,9 +103,10 @@ class PayrollAccountingConfigUtils:
                     CostCenter.objects.filter(company__id=company_id, is_active=True)
                     .values('id', 'cost_center_name', 'cost_center_location__reference_id')
                 )
-                # Locations are offered so an admin can map the ambiguous ones. The
-                # cost_center_count is the whole point: a location with more than one needs an
-                # explicit PayrollLocationCostCenterMap row or payroll cannot resolve it.
+                # Locations are offered so an admin can spot the ambiguous ones. The
+                # cost_center_count is the whole point: a location with more than one active
+                # center resolves to the first by id unless one of them is marked
+                # CostCenter.is_payroll_default — see build_cost_center_map.
                 company = CompanyModelSnapShot.objects.filter(id=company_id).first()
                 if company:
                     locations = []

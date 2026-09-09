@@ -19,9 +19,13 @@ from .hrm_signatory_views import (
 from .hrm_payroll_views import (
     HRMPayrollPostAccrualView,
     HRMPayrollPostDisbursementView,
+    HRMPayrollPostLoanDisbursementBatchView,
     HRMPayrollPostLoanDisbursementView,
+    HRMPayrollPostAdvanceDisbursementBatchView,
     HRMPayrollPostAdvanceDisbursementView,
+    HRMPayrollPostLoanOpeningBalanceBatchView,
     HRMPayrollPostLoanOpeningBalanceView,
+    HRMPayrollPostAdvanceOpeningBalanceBatchView,
     HRMPayrollPostAdvanceOpeningBalanceView,
     HRMPayrollReverseVoucherView,
     HRMPayrollBankAccountsView,
@@ -29,6 +33,7 @@ from .hrm_payroll_views import (
     HRMPayrollChequeBooksView,
     HRMPayrollCostCentersView,
     HRMPayrollConfigStatusView,
+    HRMPayrollVoucherStatusView,
 )
 
 urlpatterns = [
@@ -55,10 +60,18 @@ urlpatterns = [
     path('hrm-payroll/post-disbursement/', HRMPayrollPostDisbursementView.as_view(), name='hrm-payroll-post-disbursement'),
     path('hrm-payroll/post-loan-disbursement/', HRMPayrollPostLoanDisbursementView.as_view(), name='hrm-payroll-post-loan-disbursement'),
     path('hrm-payroll/post-advance-disbursement/', HRMPayrollPostAdvanceDisbursementView.as_view(), name='hrm-payroll-post-advance-disbursement'),
+    # Paying out an approved batch of loans or advances: one voucher for the batch,
+    # not one per employee. The single-disbursement routes above are unchanged.
+    path('hrm-payroll/post-loan-disbursement-batch/', HRMPayrollPostLoanDisbursementBatchView.as_view(), name='hrm-payroll-post-loan-disbursement-batch'),
+    path('hrm-payroll/post-advance-disbursement-batch/', HRMPayrollPostAdvanceDisbursementBatchView.as_view(), name='hrm-payroll-post-advance-disbursement-batch'),
     # Legacy debt brought onto the ledger. Run once per company from HRM's
     # backfill_employee_opening_balances; idempotent on the loan or advance id.
     path('hrm-payroll/post-loan-opening-balance/', HRMPayrollPostLoanOpeningBalanceView.as_view(), name='hrm-payroll-post-loan-opening-balance'),
     path('hrm-payroll/post-advance-opening-balance/', HRMPayrollPostAdvanceOpeningBalanceView.as_view(), name='hrm-payroll-post-advance-opening-balance'),
+    # The batch forms of the same two postings, and the ones the backfill actually uses:
+    # one voucher covering every legacy loan (or advance) instead of one voucher each.
+    path('hrm-payroll/post-loan-opening-balance-batch/', HRMPayrollPostLoanOpeningBalanceBatchView.as_view(), name='hrm-payroll-post-loan-opening-balance-batch'),
+    path('hrm-payroll/post-advance-opening-balance-batch/', HRMPayrollPostAdvanceOpeningBalanceBatchView.as_view(), name='hrm-payroll-post-advance-opening-balance-batch'),
     path('hrm-payroll/reverse-voucher/', HRMPayrollReverseVoucherView.as_view(), name='hrm-payroll-reverse-voucher'),
     path('hrm-payroll/bank-accounts/', HRMPayrollBankAccountsView.as_view(), name='hrm-payroll-bank-accounts'),
     # Pickers for the disbursement modal: which cash float, which cheque book, which cost
@@ -67,4 +80,5 @@ urlpatterns = [
     path('hrm-payroll/cheque-books/', HRMPayrollChequeBooksView.as_view(), name='hrm-payroll-cheque-books'),
     path('hrm-payroll/cost-centers/', HRMPayrollCostCentersView.as_view(), name='hrm-payroll-cost-centers'),
     path('hrm-payroll/config-status/', HRMPayrollConfigStatusView.as_view(), name='hrm-payroll-config-status'),
+    path('hrm-payroll/voucher-status/', HRMPayrollVoucherStatusView.as_view(), name='hrm-payroll-voucher-status'),
 ]

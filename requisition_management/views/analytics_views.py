@@ -272,6 +272,22 @@ class RequisitionAnalyticsViewSet(viewsets.ViewSet):
         Get budget overview for a specific project.
         """
         try:
+            # The project must be one the caller's company owns. Without this
+            # the code came straight off the URL into
+            # `Project.objects.get(project_code=...)` with no scoping of any
+            # kind, so anyone holding `requisition:view` could read any
+            # project's planned cost, consumption and variance by guessing a
+            # code -- and project codes are short and sequential.
+            #
+            # Checked here rather than inside `BudgetUtils`, which is a
+            # request-free helper shared with the project module and has no
+            # caller to scope against.
+            if not self.analytics_utils.owns_project(project_code):
+                return Response(
+                    {'error': 'You do not have access to this project.'},
+                    status=STATUS.HTTP_403_FORBIDDEN
+                )
+
             data = BudgetUtils.get_project_budget_overview(project_code)
             if data:
                 return Response(data, status=STATUS.HTTP_200_OK)

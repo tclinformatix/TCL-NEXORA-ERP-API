@@ -13,7 +13,6 @@ from .models import (
     PayrollAccountingConfig,
     PayrollComponentAccountMap,
     PayrollEmployeeCostCenter,
-    PayrollLocationCostCenterMap,
 )
 
 
@@ -98,13 +97,3 @@ class PayrollEmployeeCostCenterAdmin(admin.ModelAdmin):
     )
     readonly_fields = ('id', 'created_at', 'updated_at')
     autocomplete_fields = ()
-
-
-@admin.register(PayrollLocationCostCenterMap)
-class PayrollLocationCostCenterMapAdmin(admin.ModelAdmin):
-    list_display = (
-        'company', 'location_label', 'location_reference_id', 'cost_center', 'is_active',
-    )
-    list_filter = ('is_active',)
-    search_fields = ('location_label', 'location_reference_id', 'company__company_name')
-    readonly_fields = ('id', 'created_at', 'updated_at')

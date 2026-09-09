@@ -1,35 +1,32 @@
 """
-Wave 5 foundation — the two things that must exist before bank accounts and
+Wave 5 foundation — the one thing that must exist before bank accounts and
 cheques can be written.
 
-**1. GL accounts for the 6 unmapped bank accounts.** ``BankAccount.save()``
+**GL accounts for the 6 unmapped bank accounts.** ``BankAccount.save()``
 calls ``validate()``, which hard-requires a tagged **ASSET** ledger account.
 Six of the 33 old rows have ``AccountHeadId = 0``, and they carry 19 cheque
 books and 162 cheques between them. All 27 mapped accounts hang off one parent —
 ``Cash at Bank`` (old HeadGL ``50625214``) — so the missing ones are created
 there rather than somewhere invented.
 
-**2. Sub-ledger policies.** ``AccountSubLedgerPolicy`` was completely empty, so
-Nexora's subsidiary-ledger architecture was modelled but never configured: no
-account offered or validated a party tag. This seeds ``allow_supplier`` on the
-AP control account and on every vendor leaf account, at ``OPTIONAL`` strictness
-so migrated history can never fail validation for want of a tag.
+**Sub-ledger policies are deliberately NOT seeded.** This step used to write an
+``OPTIONAL`` ``AccountSubLedgerPolicy`` on the AP/AR control accounts and every
+vendor leaf, on the reasoning that the subsidiary dimension should be configured
+rather than merely modelled. That is a business decision, not a migration one,
+and it is not wanted: policies are for a human to set up in Nexora. Nothing here
+depends on them — both consumers treat a missing policy as "no constraint"
+(``SubLedgerResolver.validate_journal_entry_subledger`` and
+``JournalLine.clean()`` each return early), so wave 6 still writes its vendor
+subsidiary tags exactly as before; they are simply not validated against a
+policy. ``reset_module bank`` removes any that earlier runs created.
 """
 from ..base.mapping_store import MappingStore, is_pending
 
 #: Old HeadGL id of 'Cash at Bank', the shared parent of all 27 mapped bank heads.
 BANK_PARENT_OLD_ID = 50625214
 
-#: Old HeadGL id of 'General Accounts Payable' — parent of the 330 vendor leaves.
-AP_CONTROL_OLD_ID = 50625261
-
-#: Old HeadGL id of the parent the 3 customer-typed vendors hang under.
-AR_CONTROL_OLD_ID = 50625476
-
 ACCOUNTS_MODULE = 'accounting_foundation'
 ACCOUNTS_ENTITY = 'accounts'
-SUPPLIER_MODULE = 'supplier'
-SUPPLIER_ENTITY = 'vendors'
 
 
 def _marker(old_branch_id):
@@ -50,8 +47,6 @@ class BankFoundation:
         self._accounts = None
         self.stats = {
             'gl_accounts_created': 0,
-            'subledger_policies_created': 0,
-            'subledger_policies_updated': 0,
         }
 
     def log(self, message):
@@ -168,66 +163,7 @@ class BankFoundation:
             )
         return created
 
-    # -------------------------------------------------- 2. sub-ledger policies
-
-    def policy_accounts(self):
-        """The AP/AR control accounts plus every vendor's own leaf account."""
-        from accounting.models import Account
-
-        targets = {}
-        for old_id in (AP_CONTROL_OLD_ID, AR_CONTROL_OLD_ID):
-            account = self.account_for(old_id)
-            if account is not None:
-                targets[account.pk] = account
-
-        vendors = MappingStore(SUPPLIER_MODULE)
-        vendors.load(SUPPLIER_ENTITY)
-        leaf_pks = {
-            extra.get('account_uuid')
-            for extra in vendors.as_extra_dict(SUPPLIER_ENTITY).values()
-            if extra.get('account_uuid')
-        }
-        for account in Account.objects.filter(pk__in=leaf_pks):
-            targets[account.pk] = account
-        return list(targets.values())
-
-    def ensure_subledger_policies(self):
-        """
-        Make the subsidiary dimension real on the accounts a supplier can be
-        tagged against. ``OPTIONAL``, never ``REQUIRED`` — migrated history
-        predates the tag and must not fail validation for lacking one.
-        """
-        from accounting.subsidiary_ledger_management.models import (
-            AccountSubLedgerPolicy, SubLedgerStrictness,
-        )
-
-        accounts = self.policy_accounts()
-        if self.dry_run:
-            self.stats['subledger_policies_created'] = len(accounts)
-            return
-
-        for account in accounts:
-            _, created = AccountSubLedgerPolicy.objects.update_or_create(
-                company=self.company, account=account,
-                defaults={
-                    'strictness': SubLedgerStrictness.OPTIONAL,
-                    'allow_supplier': True,
-                    'is_active': True,
-                },
-            )
-            if created:
-                self.stats['subledger_policies_created'] += 1
-            else:
-                self.stats['subledger_policies_updated'] += 1
-
-        self.log(
-            f"  sub-ledger policies: {self.stats['subledger_policies_created']} created, "
-            f"{self.stats['subledger_policies_updated']} already present"
-        )
-
     # -------------------------------------------------------------------- run
 
     def run(self):
-        gl_accounts = self.ensure_gl_accounts()
-        self.ensure_subledger_policies()
-        return gl_accounts, self.stats
+        return self.ensure_gl_accounts(), self.stats

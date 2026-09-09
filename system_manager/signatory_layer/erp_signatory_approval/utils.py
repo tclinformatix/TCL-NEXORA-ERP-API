@@ -137,40 +137,68 @@ class ERPSignatoryApprovalUtils:
             raise
 
     def fetch_approvals_for_employee_based_on_status(self,status,task_content_type):
-        """Fetch approvals where employee is an approver"""
+        """
+        Fetch approvals where employee is an approver.
+
+        `task_content_type` is optional. It used to be mandatory, which meant
+        answering "what is waiting on me" required looping over all thirty-one
+        approval-enabled content types; `analytics/approvals/query.py` now does
+        that in two queries, and this method is the per-module drill-down.
+
+        The approver match is on `role_approvers__employee_id`. It was
+        `role_approvers__in=[employee]` with `employee = self.request.user` --
+        an `ERPUser`, whose `pk` is the HRM *user* id, while
+        `EmployeeModelSnapshot.pk` is the `employee_id` CharField. Django
+        rendered that as `employee_id IN ('<user id>')`: normally empty, but
+        wherever an employee id happens to be numeric it matched a DIFFERENT
+        person's approvals. That is a disclosure, not merely a wrong result.
+        """
         try:
-            if not task_content_type:
-                raise ValidationError("Task Content Type ID is required")
-            
-            employee = self.request.user
+            employee_id = getattr(self.request.user, 'employee_id', None)
+            if not employee_id:
+                # A service account or a user with no linked employee is an
+                # approver for nothing. Empty, not an error.
+                return Pagination().get_paginated_response([])
+
             employee_approvals = ERPSignatoryApproval.objects.select_related(
                 'layer', 'action_by','layer__engine'
             ).prefetch_related('role_approvers').filter(
-                role_approvers__in=[employee],
-                task_content_type_id = task_content_type
+                role_approvers__employee_id=employee_id,
             ).order_by('-pk')
+            if task_content_type:
+                employee_approvals = employee_approvals.filter(
+                    task_content_type_id=task_content_type,
+                )
             has_override = employee_approvals.filter(
                 layer__can_override=True,
                 layer__engine__allow_roles_to_override=True,
             ).exists()
 
             if has_override:
-                task_ids_with_sequences = list(employee_approvals.values_list(
-                    'task_object_id', 'sequence'
+                # Carry the content type on every clause. `task_object_id` is a
+                # CharField holding another model's primary key, so it is only
+                # unique WITHIN a content type -- requisition '17' and purchase
+                # order '17' are different records with the same string. Keying
+                # the override reach on the id alone was survivable while this
+                # method demanded a single content type; now that it does not,
+                # it would reach across modules.
+                task_keys = list(employee_approvals.values_list(
+                    'task_content_type_id', 'task_object_id', 'sequence'
                 ))
 
-                if task_ids_with_sequences:
+                if task_keys:
                     override_filter = Q()
-                    for task_object_id, sequence in task_ids_with_sequences:
+                    for content_type_id, task_object_id, sequence in task_keys:
                         override_filter |= Q(
+                            task_content_type_id=content_type_id,
                             task_object_id=task_object_id,
                             sequence__lt=sequence,
                         )
 
                     lower_approval_ids = ERPSignatoryApproval.objects.filter(
-                        task_content_type_id=task_content_type,
-                    ).filter(override_filter).values(
-                        'task_object_id', 'sequence'
+                        override_filter
+                    ).values(
+                        'task_content_type_id', 'task_object_id', 'sequence'
                     ).annotate(
                         min_pk=Min('pk')
                     ).values_list('min_pk', flat=True)

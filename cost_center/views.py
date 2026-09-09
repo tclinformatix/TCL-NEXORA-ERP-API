@@ -3,6 +3,7 @@ import logging
 from rest_framework import viewsets, status as STATUS
 from rest_framework.decorators import action
 from rest_framework.response import Response
+from django.db import transaction
 from django.db.models import Q, ProtectedError
 
 from authentication.permissions import IsAuthenticated
@@ -88,6 +89,23 @@ class CostCenterViewSet(AuditLogMixin, viewsets.ViewSet):
     def _company(self):
         return UserAccessServiceUtils(self.request).get_scoped_company()
 
+    def _clear_other_payroll_defaults(self, location_id, keep_pk):
+        """One default per location: unsetting the old one is part of setting a new one.
+
+        Without this, saving a second ``is_payroll_default=True`` row at an already-defaulted
+        location hits the database's unique constraint as a raw IntegrityError - correct, but
+        not how "switch the default" should have to be expressed from the UI.
+        """
+        if not location_id:
+            return
+        (
+            CostCenter.objects
+            .filter(company=self._company, cost_center_location_id=location_id,
+                     is_payroll_default=True)
+            .exclude(pk=keep_pk)
+            .update(is_payroll_default=False)
+        )
+
     @action(detail=False, methods=['GET'], url_path='model-history', permission_classes=[IsAuthenticated])
     def model_history(self, request):
         """Change log for the CostCenter model (all records)."""
@@ -127,10 +145,17 @@ class CostCenterViewSet(AuditLogMixin, viewsets.ViewSet):
 
     @require_hrm_permission('accounting-configuration', 'create')
     @action(detail=False, methods=['POST'], url_path='create', permission_classes=[IsAuthenticated])
+    @transaction.atomic
     def create_center(self, request):
         try:
             serializer = CostCenterDetailSerializer(data=request.data)
             serializer.is_valid(raise_exception=True)
+            # Cleared before the insert, not after: the unique constraint is checked at
+            # statement time, so a second is_payroll_default=True row at an already-defaulted
+            # location would fail on insert if the old one were still flagged.
+            if serializer.validated_data.get('is_payroll_default'):
+                location = serializer.validated_data.get('cost_center_location')
+                self._clear_other_payroll_defaults(location.pk if location else None, keep_pk=None)
             obj = serializer.save(company=self._company)
             self.log_action(request, 'CREATE', obj,
                             changes={'created': CostCenterDetailSerializer(obj).data},
@@ -142,6 +167,7 @@ class CostCenterViewSet(AuditLogMixin, viewsets.ViewSet):
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update', permission_classes=[IsAuthenticated])
+    @transaction.atomic
     def update_center(self, request, pk=None):
         try:
             obj = CostCenter.objects.get(pk=pk, company=self._company)
@@ -151,6 +177,13 @@ class CostCenterViewSet(AuditLogMixin, viewsets.ViewSet):
             old_data = CostCenterDetailSerializer(obj).data
             serializer = CostCenterDetailSerializer(obj, data=request.data, partial=True)
             serializer.is_valid(raise_exception=True)
+            if serializer.validated_data.get('is_payroll_default'):
+                location = serializer.validated_data.get(
+                    'cost_center_location', obj.cost_center_location,
+                )
+                self._clear_other_payroll_defaults(
+                    location.pk if location else None, keep_pk=obj.pk,
+                )
             serializer.save()
             changes = self._get_changes(old_data, CostCenterDetailSerializer(obj).data)
             if changes:
@@ -182,10 +215,17 @@ class CostCenterViewSet(AuditLogMixin, viewsets.ViewSet):
     def deactivate_center(self, request, pk=None):
         try:
             obj = CostCenter.objects.get(pk=pk, company=self._company)
+            was_payroll_default = obj.is_payroll_default
             obj.is_active = False
-            obj.save(update_fields=['is_active'])
-            self.log_action(request, 'UPDATE', obj,
-                            changes={'is_active': {'old': True, 'new': False}},
+            # An inactive centre cannot remain a payroll default: the constraint only
+            # applies to active rows, so leaving the flag set here would not error - it
+            # would just point payroll's resolver at a centre it has to skip.
+            obj.is_payroll_default = False
+            obj.save(update_fields=['is_active', 'is_payroll_default'])
+            changes = {'is_active': {'old': True, 'new': False}}
+            if was_payroll_default:
+                changes['is_payroll_default'] = {'old': True, 'new': False}
+            self.log_action(request, 'UPDATE', obj, changes=changes,
                             operation=f'Deactivated cost center {obj.cost_center_name}')
             return Response({'message': 'Cost center deactivated.'})
         except CostCenter.DoesNotExist:

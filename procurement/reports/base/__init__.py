@@ -23,7 +23,10 @@ from report_engine.pdf_export_utils import SectionReportPDFExportUtil
 from report_engine.excel_export_utils import SectionReportExcelExportUtil
 
 from .report_context import ProcurementReportContext
-from .domain import company_q, scope_to_company, po_signatory_approvals_for
+from .domain import (
+    company_q, companies_q, scope_to_company, scope_to_companies,
+    po_signatory_approvals_for,
+)
 from .renderer import BaseProcurementReport, render_pdf, render_excel
 from .views import ProcurementReportViewSet
 
@@ -36,6 +39,7 @@ __all__ = [
     'group_row', 'subtotal_row', 'is_marker',
     'FMT_TEXT', 'FMT_NUMBER', 'FMT_INT', 'FMT_MONEY', 'FMT_PERCENT', 'FMT_DATE',
     'SectionReportPDFExportUtil', 'SectionReportExcelExportUtil',
-    'ProcurementReportContext', 'company_q', 'scope_to_company', 'po_signatory_approvals_for',
+    'ProcurementReportContext', 'company_q', 'companies_q', 'scope_to_company',
+    'scope_to_companies', 'po_signatory_approvals_for',
     'BaseProcurementReport', 'render_pdf', 'render_excel', 'ProcurementReportViewSet',
 ]

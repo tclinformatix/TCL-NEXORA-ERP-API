@@ -1,4 +1,6 @@
 from django.db import models
+from django.db.models import Q
+
 from project_management.models import Project
 from snapshot.models import *
 
@@ -38,9 +40,32 @@ class CostCenter(models.Model):
 
     is_active=models.BooleanField(default=True)
 
+    # Which centre payroll charges to, for a location that carries more than one active
+    # centre. Payroll's dimension is the employee's *location*, not a centre they pick, so
+    # when a location has several active centres the choice needs to live on one of them
+    # rather than on a separate mapping table - this is that flag. A location with exactly
+    # one active centre needs no default; payroll resolves it directly.
+    is_payroll_default = models.BooleanField(
+        default=False,
+        help_text=(
+            'Of the active cost centres at this location, the one payroll charges salary '
+            'to. Only meaningful when the location has more than one.'
+        ),
+    )
+
     class Meta:
         verbose_name='Cost Center'
         verbose_name_plural='Cost Centers'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['cost_center_location'],
+                condition=Q(
+                    is_active=True, is_payroll_default=True,
+                    cost_center_location__isnull=False,
+                ),
+                name='uniq_payroll_default_cost_center_per_location',
+            ),
+        ]
 
     def __str__(self):
         return f"Cost Center: Name:{self.cost_center_name} Type: {self.cost_center_type,''} Location {self.cost_center_location} Manager: {self.manager.employee_full_name if self.manager else ''} ID: {self.id}"

@@ -147,7 +147,7 @@ class VendorBillBase(TestCase):
             company=cls.company,
             po_no="VB-PO-001", supplier=cls.supplier,
             purchase_currency=cls.currency, exchange_currency=cls.currency,
-            exchange_rate=Decimal("1.000000"), purchaser=cls.employee,
+            exchange_rate=Decimal("1.000"), purchaser=cls.employee,
             created_by=cls.employee, expected_delivery_date=TOMORROW,
             delivery_address="Addr", status=PurchaseOrderStatusChoices.FULLY_RECEIVED,
         )

@@ -150,11 +150,10 @@ class AssetPostingService:
         )
 
         # Generate doc_no without advancing the sequence yet
-        tx_year = post_date.year
-        doc_no, _ = self.je_utils.get_next_doc_no_for_journal(journal=journal, tx_year=tx_year)
+        doc_no, _ = self.je_utils.get_next_doc_no_for_journal(journal=journal, tx_date=post_date)
 
         # Advance the sequence atomically
-        JournalSequence.next_doc_no(journal=journal, tx_year=tx_year)
+        JournalSequence.next_doc_no(journal=journal, tx_date=post_date)
 
         # Create DRAFT entry
         entry_data = self.je_utils.create_draft_entry(

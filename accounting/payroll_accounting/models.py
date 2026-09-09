@@ -5,14 +5,20 @@ HRM owns the payroll calculation; ERP owns the ledger. These models are the cont
 between them — they say which GL account each payroll component lands in, which journal
 carries the voucher, and which cost center the expense is charged to.
 
-Three models:
+Two models:
 
 * ``PayrollAccountingConfig``  — one per company. The account roles every posting needs,
   plus the fallbacks used when nothing more specific is mapped.
 * ``PayrollComponentAccountMap`` — per-allowance-type / per-deduction-type account override,
   keyed on the HRM type id. Falls back to the config's ``*_default`` accounts.
-* ``PayrollLocationCostCenterMap`` — per-working-location cost center override. Needed only
-  where a location carries more than one cost center (see the class docstring).
+
+Which cost center a payroll expense lands in is *not* configured here. It is tagged in one
+place — ``cost_center.models.CostCenter``, via ``cost_center_location`` and
+``is_payroll_default`` — and resolved by ``utils/config_resolver.py:build_cost_center_map``.
+A ``PayrollEmployeeCostCenter`` below still exists for the individual employee a location
+cannot answer for, but there is no second table mapping locations to centers; there used to
+be one (``PayrollLocationCostCenterMap``), and the two could disagree about which centre a
+location charged to.
 
 Nothing here posts. The posting services in ``utils/`` read this configuration and the
 resolvers in ``utils/config_resolver.py`` turn a missing value into a ValidationError that
@@ -303,78 +309,6 @@ class PayrollComponentAccountMap(models.Model):
 
 
 # =============================================================================
-# LOCATION → COST CENTER MAPPING
-# =============================================================================
-
-class PayrollLocationCostCenterMap(models.Model):
-    """
-    Per-working-location cost center override.
-
-    ``JournalLine.cost_center`` is not nullable, so every payroll expense line needs one, and
-    the dimension chosen is the employee's working location. Resolution order is:
-
-      1. this table, if a row exists for the location;
-      2. a ``CostCenter`` at that location — the only one if there is one, else the first by
-         id (stable across months, since names can be edited but ids cannot);
-      3. ``PayrollAccountingConfig.default_cost_center``;
-      4. ValidationError naming the employee and the location.
-
-    Step 2 is why this table is usually empty and entirely optional. Where a location carries
-    several cost centers the payroll data cannot say which is meant — an employee record has
-    a working location, not a cost center — so one is picked rather than blocking the run,
-    and the location stays traceable from whichever is charged. This table exists for the
-    case where a *specific* center should be charged instead of the one picked.
-    """
-
-    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    company = models.ForeignKey(
-        CompanyModelSnapShot, null=False, blank=False,
-        on_delete=models.PROTECT,
-        related_name='payroll_location_cost_center_maps',
-    )
-
-    location_reference_id = models.CharField(
-        max_length=50, null=False, blank=False,
-        help_text=(
-            'HRM location id, matching EmployeeModelSnapshot.working_location_id and '
-            'LocationModelSnapshot.reference_id.'
-        ),
-    )
-    location_label = models.CharField(
-        max_length=255, null=True, blank=True,
-        help_text='Denormalised location name, for the configuration UI only.',
-    )
-
-    cost_center = models.ForeignKey(
-        'cost_center.CostCenter', null=False, blank=False,
-        on_delete=models.PROTECT,
-        related_name='payroll_location_maps',
-    )
-    is_active = models.BooleanField(default=True)
-
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
-
-    class Meta:
-        verbose_name = 'Payroll Location Cost Center Map'
-        verbose_name_plural = 'Payroll Location Cost Center Maps'
-        ordering = ['company', 'location_label']
-        constraints = [
-            models.UniqueConstraint(
-                fields=['company', 'location_reference_id'],
-                name='uniq_payroll_location_cost_center_map',
-            ),
-        ]
-        indexes = [
-            models.Index(fields=['company', 'location_reference_id']),
-        ]
-
-    def __str__(self):
-        label = self.location_label or self.location_reference_id
-        return f"Location {label} → {getattr(self.cost_center, 'cost_center_name', 'N/A')}"
-
-
-# =============================================================================
 # EMPLOYEE → COST CENTER ASSIGNMENT
 # =============================================================================
 
@@ -488,11 +422,20 @@ class HRMVoucherSourceLink(models.Model):
     SOURCE_EMP_ADV_DISB = 'EMP_ADV_DISB'
     SOURCE_BANK_ADVICE = 'BANK_ADVICE'
 
+    # Legacy debt brought onto the ledger. Present on rows written by
+    # ``posting_support.post_employee_control_opening`` since that service shipped, but
+    # missing from these choices until now — so admin and any ``full_clean`` path flagged
+    # perfectly valid rows as invalid.
+    SOURCE_EMP_LOAN_OPENING = 'EMP_LOAN_OPENING'
+    SOURCE_EMP_ADV_OPENING = 'EMP_ADV_OPENING'
+
     SOURCE_TYPE_CHOICES = [
         (SOURCE_PAYROLL_ACCRUAL, 'Payroll Accrual'),
         (SOURCE_PAYROLL_DISB, 'Payroll Disbursement'),
         (SOURCE_EMP_LOAN_DISB, 'Employee Loan Disbursement'),
         (SOURCE_EMP_ADV_DISB, 'Employee Advance Disbursement'),
+        (SOURCE_EMP_LOAN_OPENING, 'Employee Loan Opening Balance'),
+        (SOURCE_EMP_ADV_OPENING, 'Employee Advance Opening Balance'),
         (SOURCE_BANK_ADVICE, 'Bank Advice'),
     ]
 
@@ -535,6 +478,94 @@ class HRMVoucherSourceLink(models.Model):
 
     def __str__(self):
         return f"{self.source_type}:{self.hrm_object_id} -> {self.journal_entry_id}"
+
+    @property
+    def route_id(self):
+        """The id the frontend route should address — the parent where there is one."""
+        return self.hrm_parent_id or self.hrm_object_id
+
+
+class HRMVoucherDocumentLink(models.Model):
+    """
+    Every HRM document that a voucher covers — one row per document, many per voucher.
+
+    ``HRMVoucherSourceLink`` above answers "what raised this voucher" and is deliberately
+    one-to-one: a voucher has a single origin. That was enough while every payroll voucher
+    covered exactly one HRM object, which stopped being true the moment the opening-balance
+    backfill and the batch disbursements started folding hundreds of loans into a single
+    entry. A consolidated voucher has one origin *and* several hundred documents, and the
+    two are not the same question.
+
+    So this table answers the second one. It exists for two reasons, and the second is the
+    load-bearing one:
+
+    1. **Readability.** The voucher's Related Documents panel can list every loan, advance
+       or payroll record behind it, each a link back into HRM — otherwise a consolidated
+       voucher is an opaque wall of employee-tagged lines.
+
+    2. **It is the double-post guard.** A per-object voucher was protected by
+       ``JournalEntry.external_id``: the key *was* the object id, so a second voucher for the
+       same loan could not be created. A consolidated voucher keys on a batch hash instead,
+       which protects the batch but says nothing about its members — two overlapping batches
+       would each post happily and debit the same loan twice. Before building any batch
+       voucher the posting service asserts that no member already carries a **live** link
+       (one whose voucher is neither ARCHIVED nor REVERSED), and drops the ones that do.
+       That check is what makes the guarantee hold; see
+       ``posting_support.filter_unlinked_items``.
+
+    Not enforced as a database unique constraint, deliberately: a loan legitimately holds
+    several links over its life — one reversed, one live — and the rule is "at most one
+    live", which a plain unique index cannot express across the join to the voucher's status.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+
+    journal_entry = models.ForeignKey(
+        'accounting.JournalEntry',
+        on_delete=models.CASCADE,
+        related_name='hrm_document_links',
+        help_text='The voucher this document is covered by.',
+    )
+    company = models.ForeignKey(
+        CompanyModelSnapShot,
+        on_delete=models.CASCADE,
+        related_name='hrm_voucher_document_links',
+    )
+
+    source_type = models.CharField(
+        max_length=30,
+        choices=HRMVoucherSourceLink.SOURCE_TYPE_CHOICES,
+        db_index=True,
+    )
+
+    # The HRM object covered — a loan, an advance, a disbursement, a payroll record.
+    hrm_object_id = models.CharField(max_length=64, db_index=True)
+    # Where a reader should be sent when that is not the object itself. A disbursement has
+    # no page of its own; the loan behind it does.
+    hrm_parent_id = models.CharField(max_length=64, blank=True, default='')
+
+    employee_id = models.CharField(max_length=64, blank=True, default='')
+    amount = models.DecimalField(max_digits=18, decimal_places=2, default=0)
+
+    # Stored rather than derived: the source lives in another service, so resolving it from
+    # a serializer would mean a network call per row.
+    label = models.CharField(max_length=255, blank=True, default='')
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'HRM Voucher Document Link'
+        verbose_name_plural = 'HRM Voucher Document Links'
+        indexes = [
+            models.Index(fields=['source_type', 'hrm_object_id']),
+            models.Index(fields=['journal_entry', 'source_type']),
+            models.Index(fields=['company', 'source_type']),
+            models.Index(fields=['source_type', 'hrm_parent_id']),
+        ]
+        ordering = ['employee_id', 'created_at']
+
+    def __str__(self):
+        return f"{self.source_type}:{self.hrm_object_id} on {self.journal_entry_id}"
 
     @property
     def route_id(self):

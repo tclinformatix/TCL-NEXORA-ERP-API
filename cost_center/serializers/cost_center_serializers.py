@@ -26,7 +26,7 @@ class CostCenterListSerializer(serializers.ModelSerializer):
             'cost_center_type', 'cost_center_type_name',
             'cost_center_location', 'cost_center_location_name',
             'cost_center_project', 'cost_center_project_name',
-            'manager', 'manager_name',
+            'manager', 'manager_name', 'is_payroll_default',
         ]
         read_only_fields = ['id']
 
@@ -51,6 +51,27 @@ class CostCenterDetailSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'company', 'cost_center_name', 'short_name', 'is_active',
             'cost_center_type', 'cost_center_location', 'cost_center_project', 'manager',
+            'is_payroll_default',
         ]
         read_only_fields = ['id']
         extra_kwargs = {'company': {'required': False}}
+
+    def validate(self, attrs):
+        """A location's payroll-default centre must actually be active.
+
+        The model's partial unique index enforces "at most one default per location"; it
+        cannot express "and that default is active", because the constraint is keyed on
+        ``is_active`` itself. Flipping a default centre inactive without this check would
+        leave the location pointing at a centre payroll would then have to skip.
+        """
+        is_payroll_default = attrs.get(
+            'is_payroll_default',
+            getattr(self.instance, 'is_payroll_default', False),
+        )
+        is_active = attrs.get('is_active', getattr(self.instance, 'is_active', True))
+        if is_payroll_default and not is_active:
+            raise serializers.ValidationError(
+                'An inactive cost centre cannot be the payroll default for its location. '
+                'Reassign the default before deactivating it.'
+            )
+        return attrs

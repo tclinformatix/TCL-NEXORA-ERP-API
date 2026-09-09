@@ -351,9 +351,13 @@ class JournalEntryListSerializer(serializers.ModelSerializer):
         return obj.lines.count()
 
     def get_can_be_resubmitted(self,obj):
-        request = self.context.get('request')
-        journal_entry_utils = JournalEntryUtils(request)
-        return journal_entry_utils.can_resubmit_journal(obj)[0]
+        # Reads the flag the entry already carries rather than rebuilding a JournalEntryUtils
+        # per row. That constructor resolves the user's companies over the network, so a page
+        # of twenty vouchers made twenty of those calls to answer a question the row itself
+        # already holds. `can_resubmit_journal` is the same two conditions.
+        if obj.status.lower() in ('submitted', 'resubmitted', 'posted', 'reversed', 'archived'):
+            return False
+        return bool(obj.can_resubmit)
 
     def get_total_debit(self, obj):
         return sum(line.debit for line in obj.lines.all())
@@ -391,6 +395,7 @@ class JournalEntrySerializer(serializers.ModelSerializer):
             'reversal_of',
             'coa_entity_type', 'coa_entity_id','coa_entity_name', 'reference_id',
             'can_submit','can_resubmit','can_reverse',
+            'created_at',
             'lines','signatory_details','signatory_history'
         ]
         read_only_fields = [

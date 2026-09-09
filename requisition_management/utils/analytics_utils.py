@@ -23,24 +23,80 @@ class RequisitionAnalyticsUtils:
     def user_access_service_utils(self):
         return UserAccessServiceUtils(self.request)
 
+    def _get_user_companies(self):
+        """
+        The companies these analytics answer for.
+
+        `get_user_company()` returns `(own_company, permitted_companies)` and
+        this used to read `[0]` alone. That is `None` for a superuser -- of
+        either service -- so every endpoint in this module raised "User company
+        not found" for an administrator, which is the caller most likely to open
+        them.
+
+        So: the caller's own company where they have one, and otherwise the
+        companies they are permitted to see. This never widens what an ordinary
+        user sees -- their own company is still exactly one company -- it only
+        stops the superuser case from being an error.
+        """
+        own, permitted = self.user_access_service_utils.get_user_company()
+        if own is not None:
+            return [own]
+        if permitted:
+            return list(permitted)
+        raise ValidationError("User company not found.")
+
     def _get_user_company(self):
-        """Get the user's company from request"""
-        try:
-            company = self.user_access_service_utils.get_user_company()[0]
-            if not company:
-                raise ValidationError("User company not found.")
-            return company
-        except CompanyModelSnapShot.DoesNotExist:
-            raise ValidationError("Active company not found for user.")
-        except Exception:
-            raise
+        """The single company these analytics answer for, where one is needed."""
+        return self._get_user_companies()[0]
+
+    def scope_description(self):
+        """
+        Which companies the figures cover.
+
+        Reported on the payload because this module takes no company parameter:
+        it answers for whoever is asking. A dashboard that lets the reader pick
+        a company would otherwise show one company's requisitions under
+        another's heading, with nothing on the page to say so.
+        """
+        companies = self._get_user_companies()
+        return {
+            'companies': [
+                {'id': str(company.id), 'name': company.company_name}
+                for company in companies
+            ],
+            'note': (
+                'Requisition analytics cover the company you belong to. This '
+                'module takes no company parameter, so a company selected '
+                'elsewhere on the dashboard does not narrow them.'
+            ),
+        }
+
+
+    def owns_project(self, project_code):
+        """
+        Whether `project_code` belongs to a company the caller may see.
+
+        The same `project__project_type__company` route every queryset in this
+        module scopes by -- nullable the whole way down, so a project with no
+        project_type reaches no company and is correctly refused rather than
+        waved through.
+        """
+        from project_management.models import Project
+
+        if not project_code:
+            return False
+        return Project.objects.filter(
+            project_code=project_code,
+            project_type__company__in=self._get_user_companies(),
+        ).exists()
+
 
     def _get_base_queryset(self, params=None):
         """Get base queryset with optional date and project filters"""
-        company = self._get_user_company()
+        companies = self._get_user_companies()
         
         queryset = Requisition.objects.filter(
-            project__project_type__company=company
+            project__project_type__company__in=companies
         )
         
         if params:
@@ -62,10 +118,10 @@ class RequisitionAnalyticsUtils:
 
     def _get_line_item_queryset(self, params=None):
         """Get base line item queryset"""
-        company = self._get_user_company()
+        companies = self._get_user_companies()
         
         queryset = RequisitionLineItem.objects.filter(
-            requisition__project__project_type__company=company
+            requisition__project__project_type__company__in=companies
         )
         
         if params:
@@ -177,14 +233,28 @@ class RequisitionAnalyticsUtils:
         try:
             queryset = self._get_base_queryset(params)
             
-            project_data = queryset.values(
+            # `total_amount=Sum('total_amount')` shadows the model field, so the
+            # `Avg('total_amount')` that followed it resolved to the annotation
+            # and raised `FieldError: 'total_amount' is an aggregate`. This
+            # endpoint had never returned a response at all.
+            #
+            # The mean is derived from the two figures already here rather than
+            # aggregated a second time: `total_amount` is non-null with a default
+            # of 0, so sum over count is exactly what `Avg` would have produced,
+            # and it cannot collide with an alias.
+            project_data = list(queryset.values(
                 'project__project_code',
                 'project__project_name'
             ).annotate(
                 count=Count('id'),
                 total_amount=Coalesce(Sum('total_amount'), Decimal('0')),
-                avg_amount=Coalesce(Avg('total_amount'), Decimal('0'))
-            ).order_by('-total_amount')[:20]  # Top 20 projects
+            ).order_by('-total_amount')[:20])  # Top 20 projects
+
+            for item in project_data:
+                item['avg_amount'] = (
+                    item['total_amount'] / item['count'] if item['count']
+                    else Decimal('0')
+                )
             
             # Format for charts
             labels = []
@@ -507,10 +577,17 @@ class RequisitionAnalyticsUtils:
             
             # Overdue requisitions
             today = timezone.now().date()
-            overdue = queryset.filter(
-                requisition_status__in=['DRAFT', 'SUBMITTED', 'APPROVED'],
-                required_by_date__lt=today
-            ).count()
+            # Overdue is only answerable where a required-by date exists, and on
+            # this deployment not one of the 15,293 requisitions has one. A bare
+            # `overdue_count: 0` then reads as "nothing is late" when the truth is
+            # that nothing can be late or early -- so the number of open
+            # requisitions that HAVE a date is reported beside it, and a caller
+            # showing zero out of zero can say which of the two it is.
+            open_statuses = ['DRAFT', 'SUBMITTED', 'APPROVED']
+            open_qs = queryset.filter(requisition_status__in=open_statuses)
+            open_with_required_date = open_qs.filter(
+                required_by_date__isnull=False).count()
+            overdue = open_qs.filter(required_by_date__lt=today).count()
             
             return {
                 'draft_count': draft_count,
@@ -518,6 +595,7 @@ class RequisitionAnalyticsUtils:
                 'pending_po_count': pending_po,
                 'urgent_pending_count': urgent_pending,
                 'overdue_count': overdue,
+                'open_with_required_date': open_with_required_date,
                 'total_pending': draft_count + submitted_count + pending_po
             }
             
@@ -568,6 +646,7 @@ class RequisitionAnalyticsUtils:
         """
         try:
             return {
+                'scope': self.scope_description(),
                 'status_analytics': self.get_status_analytics(params),
                 'priority_analytics': self.get_priority_analytics(params),
                 'pending_summary': self.get_pending_requisitions_summary(params),

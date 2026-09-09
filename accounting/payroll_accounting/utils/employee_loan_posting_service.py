@@ -21,7 +21,9 @@ from accounting.payroll_accounting.utils.posting_support import (
     SOURCE_EMP_LOAN_DISB,
     SOURCE_EMP_LOAN_OPENING,
     post_employee_control_disbursement,
+    post_employee_control_disbursement_batch,
     post_employee_control_opening,
+    post_employee_control_opening_batch,
 )
 
 
@@ -85,4 +87,55 @@ def post_employee_loan_opening_balance(*, company, payload):
         control_purpose='employee loan receivable',
         document_label='Employee loan opening balance',
         id_field='loan_id',
+    )
+
+
+def post_employee_loan_opening_balance_batch(*, company, payload):
+    """
+    Bring a whole batch of legacy loans onto the ledger in one voucher.
+
+    The batch counterpart of ``post_employee_loan_opening_balance`` above, which stays for
+    the single-loan endpoint. One employee-tagged debit line per loan, one merged contra
+    credit per cost center — see ``posting_support.post_employee_control_opening_batch`` for
+    why consolidating costs the employee sub-ledger nothing.
+
+    ``payload``: ``{'as_of_date', 'batch_id'?, 'reference'?, 'items': [{'loan_id',
+    'employee_id', 'amount', 'reference'?}, ...]}``.
+
+    Returns ``(JournalEntry|None, total, results)``.
+    """
+    return post_employee_control_opening_batch(
+        company=company,
+        payload=payload,
+        source=SOURCE_EMP_LOAN_OPENING,
+        control_account_field='employee_loan_receivable',
+        control_purpose='employee loan receivable',
+        document_label='Employee loan opening balance',
+        id_field='loan_id',
+    )
+
+
+def post_employee_loan_disbursement_batch(*, company, payload):
+    """
+    Pay out many approved loans on one voucher.
+
+    The batch counterpart of ``post_employee_loan_disbursement`` above, which stays for the
+    one-at-a-time path — a single payment somebody makes deliberately still deserves a
+    voucher of its own. This is for paying out an approved batch, where a voucher each would
+    mean hundreds of them for one act of paying people.
+
+    Employees are grouped by what actually pays them, so a batch mixing bank and cash credits
+    each account correctly; cheque items still get a cheque each, because a cheque is made
+    out to a person.
+
+    Returns ``(JournalEntry|None, total, results)``.
+    """
+    return post_employee_control_disbursement_batch(
+        company=company,
+        payload=payload,
+        source=SOURCE_EMP_LOAN_DISB,
+        control_account_field='employee_loan_receivable',
+        control_purpose='employee loan receivable',
+        document_label='Employee loan disbursement',
+        id_field='loan_disbursement_id',
     )

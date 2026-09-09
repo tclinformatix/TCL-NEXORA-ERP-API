@@ -1,9 +1,10 @@
 """Voucher (JournalEntry) numbering: doc_no is committed at creation and post_entry is
 idempotent — it assigns a code only when missing, never overwrites, never burns numbers."""
 
+from datetime import date
 from decimal import Decimal
 
-from accounting.models import JournalEntry, JournalLine, JournalSequence
+from accounting.models import FiscalYear, JournalEntry, JournalLine, JournalSequence
 from accounting.journal.posting_engine import PostingEngine
 from tests.bank_treasury.base import BankTreasuryBase, TODAY
 
@@ -29,16 +30,56 @@ class TestVoucherNumbering(BankTreasuryBase):
     def _seq(self):
         return JournalSequence.objects.get(journal=self.cheque_journal).current_no
 
+    def _july_to_june_calendar(self):
+        """
+        Replace the base class's Jan-Dec fiscal year with two real July->June
+        ones, so the boundary this numbering actually has to respect exists.
+        Returns (fy_2025_26, fy_2026_27).
+        """
+        FiscalYear.objects.filter(company=self.company).delete()
+        first = FiscalYear.objects.create(
+            company=self.company, start_date=date(2025, 7, 1),
+            end_date=date(2026, 6, 30), is_closed=False)
+        second = FiscalYear.objects.create(
+            company=self.company, start_date=date(2026, 7, 1),
+            end_date=date(2027, 6, 30), is_closed=False)
+        return first, second
+
     def test_next_doc_no_is_consecutive(self):
-        a = JournalSequence.next_doc_no(self.cheque_journal, TODAY.year)
-        b = JournalSequence.next_doc_no(self.cheque_journal, TODAY.year)
+        a = JournalSequence.next_doc_no(self.cheque_journal, TODAY)
+        b = JournalSequence.next_doc_no(self.cheque_journal, TODAY)
         self.assertTrue(a.endswith('000001'), a)
         self.assertTrue(b.endswith('000002'), b)
 
     def test_next_doc_no_recreates_missing_sequence(self):
         JournalSequence.objects.filter(journal=self.cheque_journal).delete()
-        code = JournalSequence.next_doc_no(self.cheque_journal, TODAY.year)
+        code = JournalSequence.next_doc_no(self.cheque_journal, TODAY)
         self.assertTrue(code.endswith('000001'), code)
+
+    def test_label_is_the_fiscal_year_end_year(self):
+        self._july_to_june_calendar()
+        self.assertEqual(FiscalYear.label_for(self.company, date(2025, 8, 10)), 2026)
+        self.assertEqual(FiscalYear.label_for(self.company, date(2026, 6, 30)), 2026)
+        self.assertEqual(FiscalYear.label_for(self.company, date(2026, 7, 1)), 2027)
+
+    def test_numbering_resets_on_the_fiscal_year_boundary_not_the_calendar_one(self):
+        self._july_to_june_calendar()
+        prefix = self.cheque_journal.sequence_prefix
+
+        # Same fiscal year, either side of 1 January: the run continues.
+        first = JournalSequence.next_doc_no(self.cheque_journal, date(2025, 8, 10))
+        second = JournalSequence.next_doc_no(self.cheque_journal, date(2026, 5, 30))
+        self.assertEqual(first, f"{prefix}-2026-000001")
+        self.assertEqual(second, f"{prefix}-2026-000002")
+
+        # Next fiscal year: back to 1.
+        third = JournalSequence.next_doc_no(self.cheque_journal, date(2026, 7, 2))
+        self.assertEqual(third, f"{prefix}-2027-000001")
+
+    def test_date_outside_every_fiscal_year_falls_back_to_the_calendar_year(self):
+        self._july_to_june_calendar()
+        code = JournalSequence.next_doc_no(self.cheque_journal, date(2019, 3, 4))
+        self.assertEqual(code, f"{self.cheque_journal.sequence_prefix}-2019-000001")
 
     def test_post_entry_assigns_doc_no_when_missing(self):
         before = self._seq()

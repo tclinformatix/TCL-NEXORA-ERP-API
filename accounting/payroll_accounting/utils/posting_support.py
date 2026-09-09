@@ -41,6 +41,28 @@ SOURCE_EMP_LOAN_OPENING = 'EMP_LOAN_OPENING'
 SOURCE_EMP_ADV_OPENING = 'EMP_ADV_OPENING'
 
 
+def build_batch_id(*parts):
+    """
+    A stable 12-hex digest of what a batch contains.
+
+    Content-hashed rather than counted, for the same reason
+    ``utils_payroll_accounting.build_batch_seq`` is: a counter needs somewhere to keep the
+    count and gets it wrong the moment two callers race, while a digest of the members is
+    the same value every time the same batch is sent and a different one the moment the
+    membership changes. That is exactly the property the idempotency key needs — a retry
+    after a timeout must land on the voucher that already exists, and a genuinely different
+    batch must not.
+
+    Callers pass the discriminators that define the batch (the cut-off date, the sorted
+    object ids); ordering inside the digest is the caller's job, because "the same set in a
+    different order" must hash the same.
+    """
+    import hashlib
+
+    material = '|'.join(str(p) for p in parts)
+    return hashlib.sha256(material.encode('utf-8')).hexdigest()[:12]
+
+
 def build_external_id(source, *parts):
     """``SOURCE:part:part`` — the voucher's idempotency key. Max 120 chars in the column."""
     key = ':'.join([source] + [str(p) for p in parts if p not in (None, '')])
@@ -226,6 +248,7 @@ def post_employee_control_disbursement(
         build_cost_center_map,
         get_base_currency,
         get_payroll_config,
+        payroll_location_ref,
         require_account,
         resolve_cost_center_for_employee,
         resolve_disbursement_journal,
@@ -241,8 +264,8 @@ def post_employee_control_disbursement(
         who_is,
     )
     from accounting.payroll_accounting.utils.payment_mechanism import (
-        CASH, CHEQUE, create_bank_transaction, issue_cheque, record_source_link,
-        resolve_funding,
+        CASH, CHEQUE, create_bank_transaction, issue_cheque, record_document_links,
+        record_source_link, resolve_funding,
     )
 
     disbursement_id = payload.get(id_field)
@@ -279,7 +302,7 @@ def post_employee_control_disbursement(
     employee = get_employees_by_id(company, [employee_id])[employee_id]
     subsidiary = get_employee_subsidiary(company, employee)
     cost_center_map = build_cost_center_map(
-        company, config, {getattr(employee, 'working_location_id', None)},
+        company, config, {payroll_location_ref(employee)}, employees=[employee],
     )
     cost_center = _resolve_cost_center(
         payload.get('erp_cost_center_id'), employee, cost_center_map, config,
@@ -340,6 +363,20 @@ def post_employee_control_disbursement(
         # The disbursement has no page of its own; the loan or advance does.
         hrm_parent_id=payload.get('hrm_parent_id') or '',
         label=f"{document_label} — {who}",
+    )
+    # A single-object voucher has exactly one document, and writing it here is not
+    # redundant with the source link above: the document links are what the batch guard
+    # reads, so a disbursement posted through this path must be visible to it. Otherwise a
+    # batch could later cover a disbursement that already has a voucher of its own.
+    record_document_links(
+        entry=entry, company=company, source_type=source,
+        documents=[{
+            'hrm_object_id': disbursement_id,
+            'hrm_parent_id': payload.get('hrm_parent_id') or '',
+            'employee_id': employee_id,
+            'amount': amount,
+            'label': f"{document_label} — {who}",
+        }],
     )
 
     # ── The instrument the method actually implies ───────────────────────────
@@ -431,6 +468,7 @@ def post_employee_control_opening(
         build_cost_center_map,
         get_base_currency,
         get_payroll_config,
+        payroll_location_ref,
         require_account,
         resolve_cost_center_for_employee,
         resolve_payroll_journal,
@@ -445,7 +483,9 @@ def post_employee_control_opening(
         opening_balance_narration,
         who_is,
     )
-    from accounting.payroll_accounting.utils.payment_mechanism import record_source_link
+    from accounting.payroll_accounting.utils.payment_mechanism import (
+        record_document_links, record_source_link,
+    )
 
     parent_id = payload.get(id_field)
     if not parent_id:
@@ -490,7 +530,7 @@ def post_employee_control_opening(
     employee = get_employees_by_id(company, [employee_id])[employee_id]
     subsidiary = get_employee_subsidiary(company, employee)
     cost_center_map = build_cost_center_map(
-        company, config, {getattr(employee, 'working_location_id', None)},
+        company, config, {payroll_location_ref(employee)}, employees=[employee],
     )
     cost_center = _resolve_cost_center(
         payload.get('erp_cost_center_id'), employee, cost_center_map, config,
@@ -539,6 +579,19 @@ def post_employee_control_opening(
         hrm_parent_id=parent_id,
         label=f"{document_label} — {who}",
     )
+    # Written for the batch guard's benefit as much as the reader's: a loan brought forward
+    # through this single-object path must be visible to the batch service, or a later batch
+    # would bring it forward a second time.
+    record_document_links(
+        entry=entry, company=company, source_type=source,
+        documents=[{
+            'hrm_object_id': parent_id,
+            'hrm_parent_id': parent_id,
+            'employee_id': employee_id,
+            'amount': amount,
+            'label': f"{document_label} — {who}",
+        }],
+    )
 
     from accounting.payroll_accounting.utils.voucher_approval import route_for_approval
 
@@ -548,6 +601,653 @@ def post_employee_control_opening(
         submitted_by_name=payload.get('submitted_by_name') or '',
     )
     return entry, total
+
+
+def post_employee_control_opening_batch(
+    *, company, payload, source, control_account_field, control_purpose,
+    document_label, id_field,
+):
+    """
+    Bring a whole batch of legacy loans or advances onto the ledger in **one** voucher.
+
+        Dr  <control account>  [EMP A]   outstanding at the cut-off
+        Dr  <control account>  [EMP B]   outstanding at the cut-off
+        ...
+            Cr  Opening balance / suspense   the total
+
+    The single-object ``post_employee_control_opening`` above is unchanged and still serves
+    its own endpoint. This exists because the backfill it was written for is not a one-object
+    operation: a company with four hundred staff each holding a loan and an advance produced
+    eight hundred separate vouchers, every one of them SUBMITTED into the same approval
+    queue, for what is a single accounting event — "here is the debt we are carrying in from
+    the old system". Nobody reviews eight hundred vouchers, and the ledger is no more
+    accurate for having them.
+
+    **Consolidating costs the sub-ledger nothing, which is the only reason it is safe.** Each
+    employee keeps a debit line of their own, tagged to their own subsidiary entity
+    (``merge=False``), so ``Σ subsidiary balances == the control account balance`` exactly as
+    before. Only the contra side collapses, and it collapses per cost center rather than to a
+    single line, so a cost-center report still reads true.
+
+    ``payload``:
+
+        {
+          'batch_id':   str,            # optional; derived from the members if absent
+          'as_of_date': 'YYYY-MM-DD',
+          'reference':  str,            # optional, batch-level
+          'items': [
+            {
+              '<id_field>':         str,          # loan / advance pk
+              'employee_id':        str,
+              'amount':             Decimal-ish,  # outstanding, not originally disbursed
+              'reference':          str,          # optional, per item
+              'erp_cost_center_id': uuid|None,    # optional override
+            },
+            ...
+          ],
+        }
+
+    Returns ``(JournalEntry|None, total, results)``. The entry is ``None`` when every member
+    was already covered by a voucher that still stands — a re-run of a finished backfill,
+    which is a success and not an error. ``results`` carries the per-member outcome either
+    way, because the caller has to record what happened to each one.
+    """
+    from accounting.bank_management.utils.posting_common import post_entry_lines, to_date
+
+    from accounting.payroll_accounting.utils.config_resolver import (
+        build_cost_center_map,
+        get_base_currency,
+        get_payroll_config,
+        payroll_location_ref,
+        require_account,
+        resolve_cost_center_for_employee,
+        resolve_payroll_journal,
+    )
+    from accounting.payroll_accounting.utils.employee_subsidiary_resolver import (
+        get_employee_subsidiaries,
+        get_employees_by_id,
+    )
+    from accounting.payroll_accounting.utils.narration_builder import (
+        opening_balance_batch_narration,
+        opening_balance_contra_line,
+        opening_balance_control_line,
+        who_is,
+    )
+    from accounting.payroll_accounting.utils.payment_mechanism import (
+        live_linked_object_ids, record_document_links, record_source_link,
+    )
+
+    as_of_date = to_date(payload.get('as_of_date'))
+    if not as_of_date:
+        raise ValidationError(
+            f"as_of_date is required to post a batch {document_label.lower()} — it is the "
+            "date the balances are being brought forward at."
+        )
+
+    candidates = _validate_batch_items(
+        payload.get('items') or [], id_field=id_field, document_label=document_label,
+    )
+
+    # The key is derived from the batch as sent, before anything is dropped. Order matters:
+    # deriving it from the survivors instead would mean an exact retry hashed to a different
+    # key every time, because the first attempt's own voucher covers every member.
+    batch_id = str(payload.get('batch_id') or '').strip() or build_batch_id(
+        as_of_date.isoformat(), *sorted(c['object_id'] for c in candidates),
+    )
+    external_id = build_external_id(source, batch_id)
+    existing = find_existing_entry(external_id)
+    if existing:
+        # An exact retry of this batch. Hand back the voucher it already made.
+        existing._payroll_batch_id = batch_id
+        existing._payroll_batch_items = [
+            {
+                'id': c['object_id'], 'employee_id': c['employee_id'],
+                'amount': str(c['amount']), 'outcome': 'POSTED',
+                'detail': f"Already posted on voucher {existing.doc_no}.",
+            }
+            for c in candidates
+        ]
+        return existing, entry_debit_total(existing), existing._payroll_batch_items
+
+    members, results = _drop_live_linked(
+        candidates, source=source, live_lookup=live_linked_object_ids,
+    )
+    if not members:
+        # Every member is already covered by some other voucher. A finished backfill re-run
+        # answers "nothing to do" rather than failing — the same contract the single-object
+        # path has.
+        return None, ZERO, results
+
+    config = get_payroll_config(company)
+    # The payroll journal, not the disbursement one: no money moves here. See the
+    # single-object service above for the full reasoning.
+    journal = resolve_payroll_journal(config)
+    currency = get_base_currency(company)
+
+    control_account = require_account(config, control_account_field, control_purpose)
+    contra_account = require_account(
+        config, 'employee_control_opening_balance',
+        'opening balance contra account for legacy employee debt',
+    )
+
+    # Resolved once for the whole batch rather than once per member, for the same reason the
+    # accrual service bulk-resolves: four hundred members is otherwise four hundred trips.
+    employee_ids = sorted({m['employee_id'] for m in members})
+    employees = get_employees_by_id(company, employee_ids)
+    subsidiaries = get_employee_subsidiaries(company, list(employees.values()))
+    cost_center_map = build_cost_center_map(
+        company, config,
+        {payroll_location_ref(e) for e in employees.values()},
+        employees=list(employees.values()),
+    )
+
+    lines = LineAccumulator()
+    documents = []
+    for member in members:
+        employee = employees[member['employee_id']]
+        subsidiary = subsidiaries.get(member['employee_id'])
+        cost_center = _resolve_cost_center(
+            member['erp_cost_center_id'], employee, cost_center_map, config,
+            resolve_cost_center_for_employee,
+        )
+        who = who_is(employee, member['employee_id'])
+
+        # merge=False: one visible line per loan, even where two loans belong to the same
+        # employee and would otherwise collapse. The point of consolidating the voucher is
+        # that nothing is lost by doing so.
+        lines.add(
+            side='debit', merge=False,
+            account=control_account, cost_center=cost_center, amount=member['amount'],
+            subsidiary_entity=subsidiary,
+            description=opening_balance_control_line(
+                document_label=document_label, who=who, amount=member['amount']),
+        )
+        # The contra side merges per cost center, which is what keeps the voucher readable.
+        lines.credit(
+            account=contra_account, cost_center=cost_center, amount=member['amount'],
+            description=opening_balance_contra_line(who=None, as_of_date=as_of_date),
+        )
+
+        documents.append({
+            'hrm_object_id': member['object_id'],
+            # A loan is both the thing keyed on and the page to open.
+            'hrm_parent_id': member['object_id'],
+            'employee_id': member['employee_id'],
+            'amount': member['amount'],
+            'label': f"{document_label} — {who}",
+        })
+        results.append({
+            'id': member['object_id'],
+            'employee_id': member['employee_id'],
+            'amount': str(member['amount']),
+            'outcome': 'POSTED',
+            'detail': '',
+        })
+
+    total = assert_balanced(lines, f"{document_label} batch of {len(members)} item(s)")
+
+    entry = post_entry_lines(
+        company=company,
+        journal=journal,
+        date=as_of_date,
+        currency=currency,
+        narration=opening_balance_batch_narration(
+            document_label=document_label, count=len(members), as_of_date=as_of_date,
+            total=total, reference=payload.get('reference'),
+        ),
+        reference=payload.get('reference') or f"{source}-{batch_id}",
+        lines=lines.as_lines(),
+        external_id=external_id,
+        external_object_display=(
+            f"HRM {document_label} — {len(members)} item(s) as at {as_of_date}"
+        ),
+        is_system_generated=True,
+        system_source=source,
+        finalize=False,
+    )
+
+    record_source_link(
+        entry=entry, company=company,
+        source_type=source,
+        # A batch has no single HRM object behind it, so the batch id identifies it.
+        # hrm_parent_id stays blank: there is no one page to send a reader to, which is
+        # exactly what the document links below are for.
+        hrm_object_id=batch_id,
+        hrm_parent_id='',
+        label=f"{document_label} — {len(members)} item(s) as at {as_of_date}",
+    )
+    record_document_links(
+        entry=entry, company=company, source_type=source, documents=documents,
+    )
+
+    from accounting.payroll_accounting.utils.voucher_approval import route_for_approval
+
+    entry._payroll_approval = route_for_approval(
+        entry, company,
+        submitted_by_employee_id=payload.get('submitted_by_employee_id'),
+        submitted_by_name=payload.get('submitted_by_name') or '',
+    )
+    entry._payroll_batch_id = batch_id
+    entry._payroll_batch_items = results
+    return entry, total, results
+
+
+def post_employee_control_disbursement_batch(
+    *, company, payload, source, control_account_field, control_purpose,
+    document_label, id_field,
+):
+    """
+    Pay out many loans or advances on **one** voucher, and create the instruments behind it.
+
+        Dr  <control account>  [EMP A]   disbursed to A
+        Dr  <control account>  [EMP B]   disbursed to B
+        ...
+            Cr  Bank / Cash ledger        per funding account and cost center
+
+    The single-disbursement service above is unchanged and still serves the one-at-a-time
+    path, which is the right shape for a payment somebody makes deliberately. This is for the
+    case that shape cannot cover: paying out an approved batch of loans in one go, where a
+    voucher each would mean hundreds of vouchers for one act of paying people.
+
+    Employees are grouped by what actually pays them — method and account — exactly as the
+    salary disbursement service groups them, so each account's balance stays true when a
+    batch mixes bank and cash. Each group produces its own ``BankTransaction``; cheque groups
+    write a cheque per employee, because a cheque is made out to a person.
+
+    ``payload``:
+
+        {
+          'batch_id':        str,          # optional; derived from the members if absent
+          'disbursement_date': 'YYYY-MM-DD',
+          'reference':       str,          # optional, batch-level
+          'payment_method':  'BANK' | 'CASH' | 'CHEQUE',   # batch default
+          'erp_bank_account_id', 'erp_cash_account_id',    # batch defaults
+          'cheque':          {'cheque_book_id', 'is_post_dated'},
+          'items': [
+            {
+              '<id_field>':  str,            # the disbursement row's pk
+              'employee_id': str,
+              'amount':      Decimal-ish,
+              'hrm_parent_id': str,          # the loan or advance — the page to open
+              'reference':   str,
+              'payment_method', 'erp_bank_account_id', 'erp_cash_account_id',
+              'erp_cost_center_id', 'erp_project_id',
+              'cheque':      {'cheque_number', 'cheque_date', 'payee_name'},
+            }, ...
+          ],
+        }
+
+    Returns ``(JournalEntry|None, total, results)``. ``results`` carries each member's
+    outcome, and for a cheque or bank payment the instrument that was created for it, so HRM
+    can store the ids against its own rows.
+    """
+    from accounting.bank_management.utils.posting_common import post_entry_lines, to_date
+
+    from accounting.payroll_accounting.utils.config_resolver import (
+        build_cost_center_map,
+        get_base_currency,
+        get_payroll_config,
+        payroll_location_ref,
+        require_account,
+        resolve_cost_center_for_employee,
+        resolve_disbursement_journal,
+    )
+    from accounting.payroll_accounting.utils.employee_subsidiary_resolver import (
+        get_employee_subsidiaries,
+        get_employees_by_id,
+    )
+    from accounting.payroll_accounting.utils.narration_builder import (
+        control_batch_narration,
+        control_funding_line,
+        control_receivable_line,
+        who_is,
+    )
+    from accounting.payroll_accounting.utils.payment_mechanism import (
+        CASH, CHEQUE, create_bank_transaction, issue_cheque, live_linked_object_ids,
+        record_document_links, record_source_link, resolve_funding_for_methods,
+    )
+
+    disbursement_date = to_date(payload.get('disbursement_date'))
+    if not disbursement_date:
+        raise ValidationError(
+            f"disbursement_date is required to post a batch {document_label.lower()}."
+        )
+
+    candidates = _validate_batch_items(
+        payload.get('items') or [], id_field=id_field, document_label=document_label,
+    )
+
+    # Keyed on the batch as sent, before anything is dropped — see the opening-balance
+    # service for why that order is the one that makes a retry idempotent.
+    batch_id = str(payload.get('batch_id') or '').strip() or build_batch_id(
+        disbursement_date.isoformat(), *sorted(c['object_id'] for c in candidates),
+    )
+    external_id = build_external_id(source, batch_id)
+    existing = find_existing_entry(external_id)
+    if existing:
+        existing._payroll_batch_id = batch_id
+        existing._payroll_batch_items = [
+            {
+                'id': c['object_id'], 'employee_id': c['employee_id'],
+                'amount': str(c['amount']), 'outcome': 'POSTED',
+                'detail': f"Already posted on voucher {existing.doc_no}.",
+            }
+            for c in candidates
+        ]
+        return existing, entry_debit_total(existing), existing._payroll_batch_items
+
+    members, results = _drop_live_linked(
+        candidates, source=source, live_lookup=live_linked_object_ids,
+    )
+    if not members:
+        return None, ZERO, results
+
+    config = get_payroll_config(company)
+    journal = resolve_disbursement_journal(config)
+    currency = get_base_currency(company)
+    control_account = require_account(config, control_account_field, control_purpose)
+
+    employee_ids = sorted({m['employee_id'] for m in members})
+    employees = get_employees_by_id(company, employee_ids)
+    subsidiaries = get_employee_subsidiaries(company, list(employees.values()))
+    cost_center_map = build_cost_center_map(
+        company, config,
+        {payroll_location_ref(e) for e in employees.values()},
+        employees=list(employees.values()),
+    )
+
+    batch_cheque = payload.get('cheque') or {}
+    # Resolved once per method, not once per employee: a two-hundred-person bank batch needs
+    # one account lookup, not two hundred.
+    funding_by_method = resolve_funding_for_methods(
+        company, config,
+        [
+            (member['raw'].get('payment_method') or payload.get('payment_method') or 'BANK')
+            for member in members
+        ],
+        erp_bank_account_id=payload.get('erp_bank_account_id'),
+        erp_cash_account_id=payload.get('erp_cash_account_id'),
+    )
+
+    lines = LineAccumulator()
+    documents = []
+    prepared = []
+
+    for member in members:
+        item = member['raw']
+        employee = employees[member['employee_id']]
+        subsidiary = subsidiaries.get(member['employee_id'])
+        cost_center = _resolve_cost_center(
+            member['erp_cost_center_id'], employee, cost_center_map, config,
+            resolve_cost_center_for_employee,
+        )
+        who = who_is(employee, member['employee_id'])
+
+        method = item.get('payment_method') or payload.get('payment_method') or 'BANK'
+        # An employee paid from an account of their own gets their own FundingSource; the
+        # rest share the batch's, already resolved above.
+        if item.get('erp_bank_account_id') or item.get('erp_cash_account_id'):
+            from accounting.payroll_accounting.utils.payment_mechanism import resolve_funding
+            funding = resolve_funding(
+                company, config, method,
+                erp_bank_account_id=item.get('erp_bank_account_id'),
+                erp_cash_account_id=item.get('erp_cash_account_id'),
+            )
+        else:
+            from accounting.payroll_accounting.utils.payment_mechanism import (
+                normalise_method,
+            )
+            funding = funding_by_method[normalise_method(method)]
+
+        item_cheque = item.get('cheque') or {}
+        cheque_number = item_cheque.get('cheque_number')
+
+        # merge=False: one line per disbursement, so a second loan paid to the same employee
+        # in the same batch stays visible instead of collapsing into the first.
+        lines.add(
+            side='debit', merge=False,
+            account=control_account, cost_center=cost_center, amount=member['amount'],
+            subsidiary_entity=subsidiary,
+            description=control_receivable_line(
+                document_label=document_label, who=who, amount=member['amount']),
+        )
+        # The funding side merges per (account, cost center), which is what makes a
+        # two-hundred-person batch readable without losing whose money went where.
+        lines.credit(
+            account=funding.ledger_account, cost_center=cost_center,
+            amount=member['amount'],
+            description=control_funding_line(
+                method=funding.method, bank_account=funding.bank_account,
+                cash_account=funding.cash_account, cheque_number=None, who=None,
+            ),
+        )
+
+        prepared.append({
+            'member': member, 'item': item, 'employee': employee, 'who': who,
+            'funding': funding, 'cost_center': cost_center, 'subsidiary': subsidiary,
+            'cheque_number': cheque_number, 'item_cheque': item_cheque,
+        })
+        documents.append({
+            'hrm_object_id': member['object_id'],
+            'hrm_parent_id': item.get('hrm_parent_id') or '',
+            'employee_id': member['employee_id'],
+            'amount': member['amount'],
+            'label': f"{document_label} — {who}",
+        })
+
+    total = assert_balanced(lines, f"{document_label} batch of {len(members)} item(s)")
+
+    entry = post_entry_lines(
+        company=company,
+        journal=journal,
+        date=disbursement_date,
+        currency=currency,
+        narration=control_batch_narration(
+            document_label=document_label, count=len(members), total=total,
+            on_date=disbursement_date, reference=payload.get('reference'),
+        ),
+        reference=payload.get('reference') or f"{source}-{batch_id}",
+        lines=lines.as_lines(),
+        external_id=external_id,
+        external_object_display=(
+            f"HRM {document_label} — {len(members)} item(s) on {disbursement_date}"
+        ),
+        is_system_generated=True,
+        system_source=source,
+        # Left SUBMITTED for finance to post, like every other payroll voucher; the
+        # instruments below are created unposted to match.
+        finalize=False,
+    )
+
+    record_source_link(
+        entry=entry, company=company, source_type=source,
+        hrm_object_id=batch_id, hrm_parent_id='',
+        label=f"{document_label} — {len(members)} item(s) on {disbursement_date}",
+    )
+    record_document_links(
+        entry=entry, company=company, source_type=source, documents=documents,
+    )
+
+    # ── The instruments the methods actually imply ───────────────────────────
+    # A cheque is written per employee, because a cheque is made out to a person. A bank
+    # transfer is one movement per funding account, because that is what leaves the account.
+    instruments = {}
+    bank_totals = OrderedDict()
+
+    for row in prepared:
+        member, funding = row['member'], row['funding']
+        if funding.method == CHEQUE:
+            cheque = issue_cheque(
+                company=company, funding=funding, entry=entry, journal=journal,
+                amount=member['amount'],
+                cheque_date=to_date(row['item_cheque'].get('cheque_date'))
+                or disbursement_date,
+                cost_center=row['cost_center'], control_account=control_account,
+                project=_resolve_project(row['item'].get('erp_project_id')),
+                subsidiary_entity=row['subsidiary'],
+                cheque_book_id=(
+                    row['item_cheque'].get('cheque_book_id')
+                    or batch_cheque.get('cheque_book_id')
+                ),
+                cheque_number=row['cheque_number'],
+                payee_name=(
+                    row['item_cheque'].get('payee_name')
+                    or getattr(row['employee'], 'employee_full_name', '')
+                    or member['employee_id']
+                ),
+                is_post_dated=bool(
+                    row['item_cheque'].get('is_post_dated')
+                    if 'is_post_dated' in row['item_cheque']
+                    else batch_cheque.get('is_post_dated')
+                ),
+                remarks=f"{document_label} {member['object_id']}",
+            )
+            instruments[member['object_id']] = {
+                'cheque_id': str(cheque.pk) if cheque else None,
+                'cheque_number': getattr(cheque, 'cheque_number', None),
+            }
+        elif funding.method != CASH:
+            key = str(getattr(funding.bank_account, 'pk', '') or funding.method)
+            bucket = bank_totals.setdefault(
+                key, {'funding': funding, 'amount': ZERO, 'members': [],
+                      'cost_center': row['cost_center']},
+            )
+            bucket['amount'] += member['amount']
+            bucket['members'].append(member['object_id'])
+        else:
+            # Cash produces no instrument; there is none.
+            instruments[member['object_id']] = {}
+
+    for bucket in bank_totals.values():
+        bank_txn = create_bank_transaction(
+            company=company, funding=bucket['funding'], entry=entry,
+            amount=bucket['amount'], txn_date=disbursement_date, currency=currency,
+            narration=control_funding_line(
+                method=bucket['funding'].method,
+                bank_account=bucket['funding'].bank_account,
+                who=f"{len(bucket['members'])} employee(s)",
+            ),
+            reference=payload.get('reference') or f"{source}-{batch_id}",
+            cost_center=bucket['cost_center'], counterparty_account=control_account,
+        )
+        for object_id in bucket['members']:
+            instruments[object_id] = {
+                'bank_transaction_id': str(bank_txn.pk) if bank_txn else None,
+                'bank_transaction_no': getattr(bank_txn, 'txn_no', None),
+            }
+
+    for row in prepared:
+        member = row['member']
+        results.append({
+            'id': member['object_id'],
+            'employee_id': member['employee_id'],
+            'amount': str(member['amount']),
+            'outcome': 'POSTED',
+            'detail': '',
+            **(instruments.get(member['object_id']) or {}),
+        })
+
+    from accounting.payroll_accounting.utils.voucher_approval import route_for_approval
+
+    entry._payroll_approval = route_for_approval(
+        entry, company,
+        submitted_by_employee_id=payload.get('submitted_by_employee_id'),
+        submitted_by_name=payload.get('submitted_by_name') or '',
+    )
+    entry._payroll_batch_id = batch_id
+    entry._payroll_batch_items = results
+    return entry, total, results
+
+
+def _validate_batch_items(items, *, id_field, document_label, amount_key='amount'):
+    """
+    Normalise and check a batch's members. Returns them in payload order.
+
+    Everything that is a caller mistake — a missing id, a duplicate, a non-positive amount —
+    is raised rather than skipped: those are payload defects, and quietly posting the
+    remainder would hide them.
+
+    Deliberately does not consult existing vouchers. That check has to happen *after* the
+    batch's idempotency key is derived from these members, or an exact retry would find every
+    member already covered by the voucher it is retrying and conclude there was nothing to do
+    — instead of returning the voucher it already made. See ``_drop_live_linked``.
+    """
+    cleaned = []
+    seen = set()
+    for position, item in enumerate(items or [], start=1):
+        object_id = str(item.get(id_field) or '')
+        if not object_id:
+            raise ValidationError(
+                f"Item {position} of this batch has no {id_field}, so it could be neither "
+                "posted nor identified afterwards."
+            )
+        if object_id in seen:
+            raise ValidationError(
+                f"{id_field} {object_id} appears twice in this batch. Posting it twice in "
+                "one voucher would bring the same balance forward twice."
+            )
+        seen.add(object_id)
+
+        employee_id = str(item.get('employee_id') or '')
+        if not employee_id:
+            raise ValidationError(
+                f"Item {position} ({id_field} {object_id}) has no employee_id."
+            )
+
+        amount = quantize_amount(item.get(amount_key))
+        if amount <= ZERO:
+            raise ValidationError(
+                f"{id_field} {object_id} was sent with an amount of {amount}. A "
+                f"{document_label.lower()} must be for a positive amount; an item with "
+                "nothing outstanding does not belong in the batch."
+            )
+
+        cleaned.append({
+            'object_id': object_id,
+            'employee_id': employee_id,
+            'amount': amount,
+            'reference': item.get('reference') or '',
+            'erp_cost_center_id': item.get('erp_cost_center_id'),
+            'raw': item,
+        })
+
+    if not cleaned:
+        raise ValidationError(
+            f"A batch {document_label.lower()} needs at least one item to post."
+        )
+    return cleaned
+
+
+def _drop_live_linked(members, *, source, live_lookup):
+    """
+    Remove the members already covered by a voucher that still stands.
+
+    The double-post guard, and the reason batching is safe at all. A per-object voucher is
+    protected by ``JournalEntry.external_id`` — the key *is* the object id, so a second
+    voucher for the same loan cannot be created. A batch voucher keys on a digest of its
+    members instead, which protects a retry of *that* batch and says nothing about a member
+    arriving in a different one: two overlapping batches would each pass the key check and
+    debit the same loan twice.
+
+    Called only after the key check has already failed to find an existing voucher, so an
+    exact retry never reaches here.
+
+    Returns ``(remaining, skipped_results)``.
+    """
+    already = live_lookup(
+        source_type=source, hrm_object_ids=[m['object_id'] for m in members],
+    )
+    results = [
+        {
+            'id': m['object_id'],
+            'employee_id': m['employee_id'],
+            'amount': str(m['amount']),
+            'outcome': 'SKIPPED',
+            'detail': 'Already covered by a voucher that still stands.',
+        }
+        for m in members if m['object_id'] in already
+    ]
+    return [m for m in members if m['object_id'] not in already], results
 
 
 def _resolve_cost_center(named, employee, cost_center_map, config, fallback):

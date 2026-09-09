@@ -38,16 +38,25 @@
   (Trusted Connection). Note: `.env` originally said `localhost`, which fails —
   the instance is named `SQLEXPRESS`.
 - **Target (new):** PostgreSQL, resolved from Django settings. With
-  `PROJECT_ENVIRONMENT='true_test'` this is `NEXORA_ERP_TRUE_TEST` on
-  `103.23.42.186`. Credentials live in `ERP Backend/.env`.
-- **HRM:** `NEXORA_HRM_TRUE_TEST` on the same host. HRM Backend runs on port
-  8000, ERP Backend on port 4000.
+  `PROJECT_ENVIRONMENT='true_test'` this is **`NEXORA_ERP_TRUE_TEST_PROD`** on
+  `103.23.42.186`. Credentials live in `.env` at the repo root.
+- **HRM:** **`NEXORA_HRM_TRUE_TEST_PROD`** on the same host (repo
+  `../TCL-HRM-API`). HRM Backend runs on port 8000, ERP Backend on port 4000.
+
+> Corrected 2026-09-02: these previously read `NEXORA_ERP_TRUE_TEST` /
+> `NEXORA_HRM_TRUE_TEST`, which do not exist on this host. See
+> `20_PRE_RUN_DECISIONS.md` §4.
 
 ## Scope anchor
 
 - Old company: `CompanyId = 2` (Tanvir Constructions Ltd)
-- New company: `6fc45781-09ec-4a26-be04-ffa6c2ef1fa7` (Tanvir Constructions
-  Limited) in `NEXORA_ERP_TRUE_TEST`
+- New company: **`618e41db-f484-490e-ac7d-a7fe62c9e1ba`** (Tanvir Constructions
+  Limited) in `NEXORA_ERP_TRUE_TEST_PROD`, set as `COMPANY_ID_NEW` in `.env`
+
+> Corrected 2026-09-02: this previously read
+> `6fc45781-09ec-4a26-be04-ffa6c2ef1fa7`, which exists in no database on this
+> host. **Always confirm the target with the user before the first live write**
+> — see `20_PRE_RUN_DECISIONS.md` §0.
 
 `NEXORA_ERP_TEST` holds a **previous, abandoned** migration run against a
 different company UUID (`9dbef4fc-…`). Treat it as a read-only reference copy.
@@ -57,7 +66,7 @@ Do not write to it.
 
 | Decision | Choice |
 |---|---|
-| Target DB | Fresh full migration into `NEXORA_ERP_TRUE_TEST` |
+| Target DB | Fresh full migration into `NEXORA_ERP_TRUE_TEST_PROD` |
 | Posting depth | Full replay via the service layer — stock ledger, balances, cost layers and GL rebuilt as the app would |
 | Upsert rule | Old DB wins, field-level diff via source-row hash |
 | Scope | Every missing module: procurement, inventory transactions, bank reconciliation, delivery challan |

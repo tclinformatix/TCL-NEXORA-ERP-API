@@ -279,6 +279,7 @@ class SyncService:
                     'company_name': data.get('company_name', ''),
                     'appointment_location_id': _ref(data.get('appointment_location_id')),
                     'working_location_id': _ref(data.get('working_location_id')),
+                    'salary_location_id': _ref(data.get('salary_location_id')),
                     'employee_department_id': _ref(data.get('employee_department_id')),
                     'employee_department_name': _ref(data.get('employee_department_name')),
                     'employee_designation_id': _ref(data.get('employee_designation_id')),

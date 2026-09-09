@@ -237,6 +237,14 @@ def _hrm_related_documents(entry, company_id):
     """
     The instruments a payroll-family voucher produced: its cheques, and its bank movement.
 
+    Deliberately *not* the HRM documents the voucher covers. A consolidated accrual carries
+    one ``HRMVoucherDocumentLink`` per payslip — sixty-three for a single month's run — and
+    listing them here filled the panel with sixty-three chips that all said the same thing
+    the Source Document chip already says: this voucher is that payroll run. The links are
+    still written, because they are the double-post guard
+    (:func:`~accounting.payroll_accounting.utils.payment_mechanism.live_linked_object_ids`);
+    they are simply not a *related document*, they are the voucher's own contents.
+
     Best-effort and never raises, matching the rest of this module — a related-documents
     panel is an aid, and failing to build one must not take a voucher page down with it.
     """

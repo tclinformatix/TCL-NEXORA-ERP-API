@@ -52,11 +52,25 @@ def _num(value):
         return 0.0
 
 
-def _pairs(rows, label_key, value_key, limit=None, drop_zero=True):
-    """(label, value) pairs, zero/negative-free and optionally top-N by magnitude."""
+def _pairs(rows, label_key, value_key, limit=None, drop_zero=True, positive_only=True):
+    """
+    (label, value) pairs, optionally top-N by magnitude.
+
+    ``positive_only`` is about what the *shape* can express, not about the data.
+    A pie or donut slice of a negative number is meaningless, and so is a
+    cumulative percentage built from one, so those keep it on. A bar chart is
+    the opposite case: a negative bar is exactly the thing the reader is looking
+    for — a loss-making project's margin, an over-consumed budget — and dropping
+    it renders no chart at all on precisely the portfolio that most needs one.
+
+    ``drop_zero`` stays on throughout: a zero bar carries no information and only
+    eats axis space, and the paired table lists the row regardless.
+    """
     data = [(str(r.get(label_key) or '—'), _num(r.get(value_key))) for r in (rows or [])]
-    if drop_zero:
+    if positive_only:
         data = [(lbl, val) for lbl, val in data if val > 0]
+    elif drop_zero:
+        data = [(lbl, val) for lbl, val in data if val != 0]
     if limit and len(data) > limit:
         data = sorted(data, key=lambda p: abs(p[1]), reverse=True)[:limit]
     return data
@@ -157,7 +171,9 @@ def build_pie(rows, label_key, value_key, size=120, limit=8):
 
 def build_ranked_bar(rows, label_key, value_key, width=300, height=140, limit=10):
     """Horizontal ranked bar — the readable choice for long item/warehouse names."""
-    data = _pairs(rows, label_key, value_key, limit=limit)
+    # Negatives are kept — see `_pairs`. A ranked bar of margins is the one
+    # chart where a value below zero is the point of drawing it.
+    data = _pairs(rows, label_key, value_key, limit=limit, positive_only=False)
     if not data:
         return None
     data = sorted(data, key=lambda p: p[1])  # smallest at the bottom of the axis
@@ -173,7 +189,17 @@ def build_ranked_bar(rows, label_key, value_key, width=300, height=140, limit=10
     chart.categoryAxis.labels.fontSize = _AXIS_LABEL_SIZE
     chart.categoryAxis.labels.dx = -3
     chart.categoryAxis.labels.boxAnchor = 'e'
-    chart.valueAxis.valueMin = 0
+    # The axis has to reach whichever side the data is on. Pinning valueMin to 0
+    # (as this did) clips every negative bar to nothing, so a chart of losses
+    # drew an empty frame; pinning valueMax to 0 would do the same to an
+    # all-negative chart's baseline.
+    values = [val for _, val in data]
+    chart.valueAxis.valueMin = min(0, min(values))
+    if min(values) < 0:
+        # Only pinned when there is something on the negative side; leaving it
+        # automatic for the ordinary all-positive chart keeps ReportLab's nicer
+        # rounded upper bound, which is what every existing report renders with.
+        chart.valueAxis.valueMax = max(0, max(values))
     chart.valueAxis.labels.fontName = _AXIS_LABEL_FONT
     chart.valueAxis.labels.fontSize = _AXIS_LABEL_SIZE
     chart.barSpacing = 1.5

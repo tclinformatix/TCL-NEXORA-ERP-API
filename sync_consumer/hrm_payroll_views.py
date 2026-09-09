@@ -47,15 +47,20 @@ from snapshot.models import CompanyModelSnapShot
 from system_manager.error_flattener import flatten_error
 
 from accounting.bank_management.models import BankAccount, BankAccountStatus
+from accounting.models import JournalEntry
 from accounting.payroll_accounting.models import PayrollAccountingConfig
 from accounting.payroll_accounting.utils.config_resolver import build_config_status
 from accounting.payroll_accounting.utils.employee_advance_posting_service import (
     post_employee_advance_disbursement,
+    post_employee_advance_disbursement_batch,
     post_employee_advance_opening_balance,
+    post_employee_advance_opening_balance_batch,
 )
 from accounting.payroll_accounting.utils.employee_loan_posting_service import (
     post_employee_loan_disbursement,
+    post_employee_loan_disbursement_batch,
     post_employee_loan_opening_balance,
+    post_employee_loan_opening_balance_batch,
 )
 from accounting.payroll_accounting.utils.payroll_accrual_posting_service import (
     post_payroll_accrual,
@@ -230,6 +235,64 @@ class HRMPayrollBaseView(APIView):
             logger.error("%s failed: %s", self.log_label, e, exc_info=True)
             return self._error(e, STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    def _post_batch_voucher(self, service, **kwargs):
+        """
+        The batch counterpart of ``_post_voucher``: one voucher covering many HRM objects.
+
+        Differs in two ways, and the caller has to be told about both.
+
+        **The voucher may legitimately not exist.** A batch whose every member is already
+        covered by a standing voucher has nothing to post. That is the ordinary outcome of
+        re-running a finished backfill, so it answers 200 with ``voucher_no: null`` rather
+        than an error — the same idempotency contract the single-object endpoints have,
+        applied to a set instead of to one object.
+
+        **The per-member outcome comes back.** HRM records a voucher reference row per
+        member, so it has to know which ones landed on the voucher and which were skipped
+        and why. That is ``items``; without it HRM would assume the whole batch succeeded
+        and mark skipped rows as posted.
+        """
+        try:
+            with transaction.atomic():
+                entry, amount, items = service(**kwargs)
+            if entry is None:
+                return Response(
+                    {
+                        'success': True,
+                        'voucher_no': None,
+                        'journal_entry_id': None,
+                        'status': None,
+                        'amount': '0.00',
+                        'items': items,
+                        'detail': (
+                            'Every item in this batch is already covered by a voucher that '
+                            'still stands; nothing was posted.'
+                        ),
+                    },
+                    status=STATUS.HTTP_200_OK,
+                )
+            return Response(
+                {
+                    'success': True,
+                    **_voucher_payload(entry, amount),
+                    'batch_id': getattr(entry, '_payroll_batch_id', ''),
+                    'items': items,
+                },
+                status=STATUS.HTTP_200_OK,
+            )
+        except (DjangoValidationError, DRFValidationError) as e:
+            logger.warning("%s refused: %s", self.log_label, flatten_error(e))
+            return self._error(e)
+        except IntegrityError as e:
+            logger.error("%s conflicted: %s", self.log_label, e, exc_info=True)
+            return self._error(e, STATUS.HTTP_409_CONFLICT)
+        except DatabaseError as e:
+            logger.error("%s database error: %s", self.log_label, e, exc_info=True)
+            return self._error(e, STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+        except Exception as e:
+            logger.error("%s failed: %s", self.log_label, e, exc_info=True)
+            return self._error(e, STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
 
 # =============================================================================
 # WRITES
@@ -336,6 +399,57 @@ class HRMPayrollPostAdvanceDisbursementView(HRMPayrollBaseView):
         )
 
 
+class HRMPayrollPostLoanDisbursementBatchView(HRMPayrollBaseView):
+    """
+    POST — pay out many approved loans on **one** voucher.
+
+    Body: ``company_reference_id``, ``disbursement_date``, batch-default ``payment_method`` /
+    ``erp_bank_account_id`` / ``erp_cash_account_id`` / ``cheque``, and ``items[]`` of
+    ``{loan_disbursement_id, employee_id, amount, hrm_parent_id, ...}`` with optional
+    per-employee overrides of the method and account.
+
+    The single-disbursement endpoint above is unchanged and remains the right shape for one
+    payment made deliberately. This is for paying an approved batch, where a voucher each
+    would be hundreds of vouchers for one act of paying people. Employees are grouped by what
+    actually pays them, so a mixed batch credits each account correctly; cheque items still
+    get a cheque each.
+
+    Idempotent on a digest of the batch's members, and each member is checked against the
+    vouchers already standing, so no disbursement can be paid on two vouchers. ``items`` in
+    the response carries each member's outcome and whatever instrument was created for it.
+    """
+
+    log_label = 'hrm-payroll post-loan-disbursement-batch'
+
+    def post(self, request):
+        try:
+            company = _get_company(request.data)
+        except DjangoValidationError as e:
+            return self._error(e)
+        return self._post_batch_voucher(
+            post_employee_loan_disbursement_batch,
+            company=company, payload=request.data,
+        )
+
+
+class HRMPayrollPostAdvanceDisbursementBatchView(HRMPayrollBaseView):
+    """
+    POST — the advance counterpart, keyed on ``advance_disbursement_id``.
+    """
+
+    log_label = 'hrm-payroll post-advance-disbursement-batch'
+
+    def post(self, request):
+        try:
+            company = _get_company(request.data)
+        except DjangoValidationError as e:
+            return self._error(e)
+        return self._post_batch_voucher(
+            post_employee_advance_disbursement_batch,
+            company=company, payload=request.data,
+        )
+
+
 class HRMPayrollPostLoanOpeningBalanceView(HRMPayrollBaseView):
     """
     POST — bring a legacy loan's outstanding principal onto the ledger.
@@ -383,6 +497,59 @@ class HRMPayrollPostAdvanceOpeningBalanceView(HRMPayrollBaseView):
         )
 
 
+class HRMPayrollPostLoanOpeningBalanceBatchView(HRMPayrollBaseView):
+    """
+    POST — bring a whole batch of legacy loans onto the ledger in **one** voucher.
+
+    Body: ``company_reference_id``, ``as_of_date``, optional ``batch_id`` and ``reference``,
+    and ``items[]`` of ``{loan_id, employee_id, amount, reference?}``.
+
+    The single-loan endpoint above still exists and is unchanged. This one exists because the
+    backfill that calls it is not a one-loan operation: a company with four hundred staff was
+    producing four hundred separate vouchers for a single accounting event, all of them
+    landing in the same approval queue. One employee-tagged debit line per loan keeps the
+    sub-ledger exact; only the contra side merges.
+
+    Idempotent twice over. The voucher keys on a digest of the batch's members, so an exact
+    retry returns the voucher already posted; and any member already covered by a standing
+    voucher is dropped before lines are built, so two overlapping batches cannot debit the
+    same loan twice. The per-member outcome comes back in ``items``.
+    """
+
+    log_label = 'hrm-payroll post-loan-opening-balance-batch'
+
+    def post(self, request):
+        try:
+            company = _get_company(request.data)
+        except DjangoValidationError as e:
+            return self._error(e)
+        return self._post_batch_voucher(
+            post_employee_loan_opening_balance_batch,
+            company=company, payload=request.data,
+        )
+
+
+class HRMPayrollPostAdvanceOpeningBalanceBatchView(HRMPayrollBaseView):
+    """
+    POST — the advance counterpart of the loan opening-balance batch, keyed on ``advance_id``.
+
+    Covers both advances disbursed before the integration and HRM's legacy ``PAID`` status,
+    which counts as disbursed but has no ``AdvanceDisbursement`` row behind it.
+    """
+
+    log_label = 'hrm-payroll post-advance-opening-balance-batch'
+
+    def post(self, request):
+        try:
+            company = _get_company(request.data)
+        except DjangoValidationError as e:
+            return self._error(e)
+        return self._post_batch_voucher(
+            post_employee_advance_opening_balance_batch,
+            company=company, payload=request.data,
+        )
+
+
 class HRMPayrollReverseVoucherView(HRMPayrollBaseView):
     """
     POST ``{company_reference_id, source_type, hrm_object_id, batch_seq?, reversal_date?,
@@ -424,6 +591,9 @@ class HRMPayrollReverseVoucherView(HRMPayrollBaseView):
                     source_type=data.get('source_type'),
                     hrm_object_id=data.get('hrm_object_id'),
                     batch_seq=data.get('batch_seq'),
+                    # How a consolidated voucher is named: its key is a digest of its
+                    # members, so no single member id can address it.
+                    journal_entry_id=data.get('journal_entry_id'),
                     reversal_date=data.get('reversal_date'),
                     reason=data.get('reason'),
                     release_key=bool(data.get('release_key', False)),
@@ -476,6 +646,12 @@ class HRMPayrollBankAccountsView(HRMPayrollBaseView):
 
     ``is_default`` marks the config's default, so HRM can preselect it and send no
     ``erp_bank_account_id`` at all.
+
+    Each row also carries what a salary advice letter needs to address the branch —
+    ``bank_short``, ``branch_city``, ``routing_number`` and ``swift_code`` — so HRM can
+    derive the letter's bank block from the account instead of having it typed. Note
+    ``branch_city`` is the *account's* city: a branch has an address but no city column,
+    and the account is where the mandate's address is actually recorded.
     """
 
     log_label = 'hrm-payroll bank-accounts'
@@ -488,7 +664,7 @@ class HRMPayrollBankAccountsView(HRMPayrollBaseView):
 
             accounts = (
                 BankAccount.objects
-                .select_related('bank', 'currency', 'tagged_ledger_account')
+                .select_related('bank', 'branch', 'currency', 'tagged_ledger_account')
                 .filter(
                     company=company,
                     is_active=True,
@@ -508,7 +684,14 @@ class HRMPayrollBankAccountsView(HRMPayrollBaseView):
                         {
                             'id': str(account.id),
                             'bank_name': account.bank.name if account.bank_id else '',
+                            'bank_short': account.bank.short_name if account.bank_id else '',
+                            'swift_code': account.bank.swift_code if account.bank_id else '',
                             'branch_name': account.branch_name,
+                            # The account's own city — see the class docstring.
+                            'branch_city': account.city or '',
+                            # Blank for an account whose branch was typed rather than picked.
+                            'routing_number': (
+                                account.branch.bank_routing if account.branch_id else ''),
                             'account_name': account.account_name,
                             'account_number': account.account_number,
                             'account_type': account.account_type,
@@ -723,6 +906,73 @@ class HRMPayrollCostCentersView(HRMPayrollBaseView):
                             ),
                         }
                         for center in centers
+                    ],
+                },
+                status=STATUS.HTTP_200_OK,
+            )
+        except DjangoValidationError as e:
+            return self._error(e)
+        except Exception as e:
+            logger.error("%s failed: %s", self.log_label, e, exc_info=True)
+            return self._error(e, STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class HRMPayrollVoucherStatusView(HRMPayrollBaseView):
+    """
+    GET ``?company_reference_id=&journal_entry_ids=<uuid>,<uuid>`` — where these
+    vouchers currently stand.
+
+    HRM records a voucher's status at the moment it posts one and has, until now, had no
+    way to hear about it again. But that first status is the *least* final thing about a
+    payroll voucher: it is raised SUBMITTED and sits there until a finance user posts it,
+    which happens in ERP, days later, with nothing sent back. HRM's run page consequently
+    went on reporting "awaiting posting" for a voucher that had been in the ledger for a
+    week, and no amount of reloading fixed it — the staleness was in the database, not the
+    browser.
+
+    A read rather than a push on purpose. A webhook would have to be delivered, retried and
+    de-duplicated to be trusted, and would still leave HRM wrong whenever one was missed.
+    Asking is idempotent, self-healing, and answers for the rows on screen right now.
+
+    Scoped to the company, so one tenant cannot read another's vouchers by guessing a uuid.
+    Unknown ids are simply absent from the response rather than an error: a voucher deleted
+    in ERP is a thing HRM has to be able to survive being told about.
+    """
+
+    log_label = 'hrm-payroll voucher-status'
+
+    #: How many ids one call may ask about. A payroll run has an accrual plus a voucher per
+    #: payment batch — a few dozen at the very most — so this is a guard against a
+    #: malformed caller, not a paging limit.
+    MAX_IDS = 200
+
+    def get(self, request):
+        try:
+            company = _get_company(request.query_params)
+            raw = (request.query_params.get('journal_entry_ids')
+                   or request.query_params.get('journal_entry_id') or '')
+            ids = [part.strip() for part in str(raw).split(',') if part.strip()]
+            # Non-uuids would make the queryset raise rather than return nothing, and HRM
+            # may hold a blank id for a voucher whose posting failed.
+            ids = [value for value in ids if _looks_like_uuid(value)][:self.MAX_IDS]
+
+            entries = (JournalEntry.objects
+                       .filter(company=company, pk__in=ids)
+                       .only('id', 'doc_no', 'status', 'date', 'created_at')
+                       if ids else JournalEntry.objects.none())
+
+            return Response(
+                {
+                    'success': True,
+                    'company_reference_id': company.reference_id,
+                    'vouchers': [
+                        {
+                            'journal_entry_id': str(entry.pk),
+                            'voucher_no': entry.doc_no or '',
+                            'status': entry.status,
+                            'voucher_date': entry.date.isoformat() if entry.date else None,
+                        }
+                        for entry in entries
                     ],
                 },
                 status=STATUS.HTTP_200_OK,
