@@ -42,7 +42,10 @@ class PayrollAccountingConfigAdmin(admin.ModelAdmin):
             ),
         }),
         ('Liability / control accounts', {
-            'fields': ('salary_payable', 'tax_payable', 'other_deductions_payable_default'),
+            'fields': (
+                'salary_payable', 'tax_payable', 'other_deductions_payable_default',
+                'mess_fooding_payable',
+            ),
         }),
         ('Employee control accounts', {
             'description': (

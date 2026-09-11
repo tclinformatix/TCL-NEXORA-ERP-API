@@ -67,6 +67,8 @@ class PayrollAccountingConfigDetailSerializer(serializers.ModelSerializer):
     tax_payable_code = serializers.CharField(source='tax_payable.code', read_only=True, default=None)
     other_deductions_payable_default_name = serializers.CharField(source='other_deductions_payable_default.name', read_only=True, default=None)
     other_deductions_payable_default_code = serializers.CharField(source='other_deductions_payable_default.code', read_only=True, default=None)
+    mess_fooding_payable_name = serializers.CharField(source='mess_fooding_payable.name', read_only=True, default=None)
+    mess_fooding_payable_code = serializers.CharField(source='mess_fooding_payable.code', read_only=True, default=None)
 
     # Employee control
     employee_loan_receivable_name = serializers.CharField(source='employee_loan_receivable.name', read_only=True, default=None)
@@ -107,6 +109,7 @@ class PayrollAccountingConfigDetailSerializer(serializers.ModelSerializer):
             'tax_payable', 'tax_payable_name', 'tax_payable_code',
             'other_deductions_payable_default', 'other_deductions_payable_default_name',
             'other_deductions_payable_default_code',
+            'mess_fooding_payable', 'mess_fooding_payable_name', 'mess_fooding_payable_code',
             # Employee control
             'employee_loan_receivable', 'employee_loan_receivable_name', 'employee_loan_receivable_code',
             'employee_advance', 'employee_advance_name', 'employee_advance_code',
@@ -147,6 +150,15 @@ class _PayrollConfigValidationMixin:
         'salary_payable': (('LIABILITY', 'EQUITY & LIABILITIES'), 'a liability account'),
         'tax_payable': (('LIABILITY', 'EQUITY & LIABILITIES'), 'a liability account'),
         'other_deductions_payable_default': (('LIABILITY', 'EQUITY & LIABILITIES'), 'a liability account'),
+        # Both directions are real, so both are accepted. A company that collects from
+        # salary first and settles with the caterer afterwards is holding the money, and
+        # credits a liability. A company that pays the caterer up front and recovers the
+        # money from salary afterwards is being repaid an advance, and credits that asset
+        # down — which is how TCL books it (9073 Advance for Mess Fooding, carrying manual
+        # entries reading "Adj. of Mess Fooding Advance from Salary of April-26 - DNCC").
+        # Refusing the asset would refuse the only account such a company has for this.
+        'mess_fooding_payable': (
+            ('LIABILITY', 'EQUITY & LIABILITIES', 'ASSET'), 'a liability or asset account'),
         'employee_loan_receivable': (('ASSET',), 'an asset account'),
         'employee_advance': (('ASSET',), 'an asset account'),
         'default_cash_account': (('ASSET',), 'an asset account'),
@@ -221,7 +233,7 @@ class _PayrollConfigValidationMixin:
 _ALL_WRITABLE_FIELDS = [
     'payroll_journal', 'disbursement_journal',
     'basic_salary_expense', 'allowance_expense_default', 'overtime_expense', 'bonus_expense',
-    'salary_payable', 'tax_payable', 'other_deductions_payable_default',
+    'salary_payable', 'tax_payable', 'other_deductions_payable_default', 'mess_fooding_payable',
     'employee_loan_receivable', 'employee_advance', 'loan_interest_income',
     'employee_control_opening_balance',
     'default_payroll_bank_account', 'default_cash_account',
@@ -249,7 +261,7 @@ _EXPENSE_FIELDS = [
     'basic_salary_expense', 'allowance_expense_default', 'overtime_expense', 'bonus_expense',
 ]
 _LIABILITY_FIELDS = [
-    'salary_payable', 'tax_payable', 'other_deductions_payable_default',
+    'salary_payable', 'tax_payable', 'other_deductions_payable_default', 'mess_fooding_payable',
     'employee_loan_receivable', 'employee_advance', 'loan_interest_income',
     'employee_control_opening_balance',
 ]

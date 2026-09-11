@@ -9,7 +9,8 @@ liability to each employee — no money has moved yet; that is the DISBURSEMENT 
     Dr  Overtime Expense              [CC]                 Σ overtime
     Dr  Bonus Expense                 [CC]                 Σ bonus
         Cr  Salary Payable              [EMP, per employee] net pay
-        Cr  Tax Payable                 [CC]               Σ tax withheld
+        Cr  Tax Payable                 [EMP, per employee] tax withheld
+        Cr  Mess Fooding Payable        [CC]               Σ meals withheld
         Cr  Deductions Payable (per type)                  Σ other deductions
         Cr  Employee Loan Receivable    [EMP, per employee] loan principal recovered
         Cr  Loan Interest Income        [CC]               Σ loan interest recovered
@@ -22,17 +23,29 @@ than creating a liability, which is why they credit an asset account.
 Every line carries the employee's cost center, so each cost center's slice of the voucher
 balances on its own — grouped lines group by (account, cost center), not by account alone.
 
+**Which lines carry an employee and which do not is a deliberate distinction**, because
+``LineAccumulator`` keys on (account, cost center, subsidiary, side): a line with a
+subsidiary stays one per employee, and a line without one merges across everyone in the cost
+centre. The four employee-tagged credits are the balances that belong to a *person* — what
+they are owed, what they owe, and the tax withheld against their name — and each has to be
+answerable for one employee. Everything else is the company's own expense or income and
+belongs to a *place*, so it merges and its description names no one.
+
 No ``@transaction.atomic`` here: the caller owns the transaction, matching every other
 posting service in the codebase (see ``GRNJournalPostingService``).
 """
 
+import logging
 from decimal import Decimal
 
 from django.core.exceptions import ValidationError
 
 from accounting.bank_management.utils.posting_common import post_entry_lines, to_date
 
-from accounting.payroll_accounting.models import PayrollComponentKind
+from accounting.payroll_accounting.models import (
+    MESS_FOODING_REF_ID,
+    PayrollComponentKind,
+)
 from accounting.payroll_accounting.utils.config_resolver import (
     build_component_account_map,
     build_cost_center_map,
@@ -55,6 +68,8 @@ from accounting.payroll_accounting.utils.payment_mechanism import (
     record_source_link,
 )
 from accounting.payroll_accounting.utils.voucher_approval import route_for_approval
+
+logger = logging.getLogger(__name__)
 from accounting.payroll_accounting.utils.narration_builder import (
     accrual_employee_line,
     accrual_expense_line,
@@ -141,10 +156,20 @@ def post_payroll_accrual(*, company, payload):
 
     employees = get_employees_by_id(company, employee_ids)
     subsidiaries = get_employee_subsidiaries(company, list(employees.values()))
+    # Employee locations, plus every mess fooding location referenced by a deduction. The
+    # mess is usually a site the run already pays from, but it need not be — someone can be
+    # fed by a mess whose own site has nobody on this run — and a location missing from the
+    # map resolves to None, which would silently drop that credit back onto the eater's
+    # cost centre.
+    location_refs = {payroll_location_ref(e) for e in employees.values()}
+    for row in employee_rows:
+        for deduction in row.get('deductions') or []:
+            mess_ref = deduction.get('cost_center_location_ref')
+            if mess_ref:
+                location_refs.add(str(mess_ref))
+
     cost_center_map = build_cost_center_map(
-        company, config,
-        {payroll_location_ref(e) for e in employees.values()},
-        employees=employees.values(),
+        company, config, location_refs, employees=employees.values(),
     )
     # Fail the whole run before building any line, naming every employee who still needs a
     # cost center rather than one per retry.
@@ -243,13 +268,22 @@ def post_payroll_accrual(*, company, payload):
             )
             net_side += net_salary
 
+        # Tax withheld is employee-tagged, like the other three balances that belong to a
+        # person rather than to a place.
+        #
+        # It used to pass no subsidiary, and `LineAccumulator` keys on
+        # (account, cost_center, subsidiary_entity, side) — so every employee's tax merged
+        # into one credit line per cost centre, described by a sentence that named no
+        # person. Withheld tax is money held on behalf of a named individual and remitted
+        # against their TIN; "Head Office owes 412,000 of tax" cannot answer who it was
+        # withheld from, and the sub-ledger statement that could had nothing in it.
         tax = _amount(row.get('tax'))
         if tax:
             lines.credit(
                 account=require_account(config, 'tax_payable', 'payroll tax withheld'),
-                cost_center=cost_center, amount=tax,
-                description=accrual_expense_line(
-                    component='Income tax withheld', location=location, run_label=run_label),
+                cost_center=cost_center, amount=tax, subsidiary_entity=subsidiary,
+                description=accrual_employee_line(
+                    what='Income tax withheld', who=who, location=location),
             )
             net_side += tax
 
@@ -258,15 +292,61 @@ def post_payroll_accrual(*, company, payload):
             if not amount:
                 continue
             label = deduction.get('label') or 'Deduction'
+            ref_id = deduction.get('component_ref_id')
+
+            # Mess fooding gets its own account, and stays merged per cost centre.
+            #
+            # It arrives with a sentinel ref id rather than a DeductionType id because it is
+            # not built from a DeductionType at all — see MESS_FOODING_REF_ID on the HRM
+            # side. Without the sentinel it was indistinguishable from any other regular
+            # deduction and posted to the catch-all, so what the canteen had collected could
+            # not be read off the ledger.
+            #
+            # Only the *fallback* changes: an explicit PayrollComponentAccountMap row still
+            # wins, and a company that has not configured a mess fooding account still falls
+            # through to the catch-all rather than failing to post.
+            fallback = config.other_deductions_payable_default
+            if ref_id == MESS_FOODING_REF_ID:
+                fallback = config.mess_fooding_payable or fallback
+
             account = resolve_component_account(
-                component_accounts, PayrollComponentKind.DEDUCTION,
-                deduction.get('component_ref_id'),
-                config.other_deductions_payable_default, label,
+                component_accounts, PayrollComponentKind.DEDUCTION, ref_id,
+                fallback, label,
             )
+
+            # Mess fooding credits the cost centre of the *mess*, not of the employee.
+            #
+            # The company advances the mess's money against the site that runs it, and this
+            # credit is what clears that advance — so it has to come back to the same site
+            # or the advance never nets to zero there. People do eat at a mess that is not
+            # their own site, so the two differ often enough to matter. Only this line
+            # moves: the salary expense stays on the employee's own cost centre, because
+            # that cost does belong to the project employing them.
+            #
+            # HRM sends the mess's location per component. An unrecognised location falls
+            # back to the employee's cost centre rather than failing the run — a credit on a
+            # less precise cost centre still leaves the ledger correct in total.
+            line_cost_center = cost_center
+            line_location = location
+            mess_location_ref = deduction.get('cost_center_location_ref')
+            if mess_location_ref:
+                mess_cost_center = cost_center_map.get(str(mess_location_ref))
+                if mess_cost_center:
+                    line_cost_center = mess_cost_center
+                    line_location = location_names.get(
+                        str(mess_location_ref)) or line_location
+                else:
+                    logger.warning(
+                        "Payroll run %s: no cost center for mess fooding location %s; "
+                        "crediting the employee's own cost center instead.",
+                        run_id, mess_location_ref,
+                    )
+
             lines.credit(
-                account=account, cost_center=cost_center, amount=amount,
+                account=account, cost_center=line_cost_center, amount=amount,
                 description=accrual_expense_line(
-                    component=f"{label} withheld", location=location, run_label=run_label),
+                    component=f"{label} withheld", location=line_location,
+                    run_label=run_label),
             )
             net_side += amount
 
@@ -283,13 +363,19 @@ def post_payroll_accrual(*, company, payload):
             )
             net_side += loan_principal
 
+        # Interest is the company's income, not a balance owed to or by the employee, so it
+        # stays merged per cost centre like the other income and expense lines. Its
+        # description has to match that: it used to use `accrual_employee_line`, which names
+        # a person — and on a line that merges across every employee sharing a cost centre,
+        # the surviving name is whichever employee happened to be processed first. A
+        # merged figure gets a description that names no one; see narration_builder.
         loan_interest = _amount(row.get('loan_interest'))
         if loan_interest:
             lines.credit(
                 account=require_account(config, 'loan_interest_income', 'employee loan interest'),
                 cost_center=cost_center, amount=loan_interest,
-                description=accrual_employee_line(
-                    what='Loan interest earned', who=who, location=location),
+                description=accrual_expense_line(
+                    component='Loan interest earned', location=location, run_label=run_label),
             )
             net_side += loan_interest
 

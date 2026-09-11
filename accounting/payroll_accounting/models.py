@@ -45,6 +45,16 @@ class PayrollComponentKind(models.TextChoices):
     OVERTIME = 'OVERTIME', 'Overtime'
 
 
+#: Sentinel ``component_ref_id`` HRM sends for a mess fooding deduction.
+#:
+#: Not a DeductionType id: a mess fooding charge is not built from one. HRM's payroll engine
+#: emits it straight from the mess_fooding module's tables, so the line item carries no
+#: deduction type and the deduction arrived here as an anonymous label. This is the agreed
+#: name for it, and it has to match ``MESS_FOODING_REF_ID`` in HRM's
+#: ``_utils_erp_accounting.utils_payroll_accounting`` exactly.
+MESS_FOODING_REF_ID = 'MESS_FOODING'
+
+
 # =============================================================================
 # COMPANY CONFIGURATION
 # =============================================================================
@@ -147,6 +157,21 @@ class PayrollAccountingConfig(models.Model):
         help_text=(
             'ROLE = OTHER PAYROLL DEDUCTIONS, a LIABILITY. Fallback for any deduction type '
             'with no PayrollComponentAccountMap row of its own.'
+        ),
+    )
+    mess_fooding_payable = models.ForeignKey(
+        'accounting.Account', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='payroll_mess_fooding_payable_config',
+        help_text=(
+            'ROLE = MESS FOODING COLLECTED, a LIABILITY or an ASSET. Credited with what '
+            'payroll withheld for meals, per cost centre. Which type it is depends on the '
+            'order the company does things in: collect from salary first and settle with '
+            'the caterer later, and this is a liability holding the money; pay the caterer '
+            'first and recover from salary later, and this is the advance being repaid, so '
+            'the credit reduces an asset. Optional: left empty, mess fooding falls back to '
+            'OTHER PAYROLL DEDUCTIONS, which is where it went before it had an account of '
+            'its own — so an unconfigured company keeps posting rather than failing.'
         ),
     )
 

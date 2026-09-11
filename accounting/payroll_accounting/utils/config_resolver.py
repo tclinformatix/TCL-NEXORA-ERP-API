@@ -55,7 +55,7 @@ _ACCOUNT_SELECT_RELATED = (
     'company',
     'payroll_journal', 'disbursement_journal',
     'basic_salary_expense', 'allowance_expense_default', 'overtime_expense', 'bonus_expense',
-    'salary_payable', 'tax_payable', 'other_deductions_payable_default',
+    'salary_payable', 'tax_payable', 'other_deductions_payable_default', 'mess_fooding_payable',
     'employee_loan_receivable', 'employee_advance', 'loan_interest_income',
     'employee_control_opening_balance',
     'default_payroll_bank_account', 'default_payroll_bank_account__tagged_ledger_account',
