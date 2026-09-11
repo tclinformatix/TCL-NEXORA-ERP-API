@@ -31,7 +31,7 @@ class RequisitionAnalyticsViewSet(viewsets.ViewSet):
             'group_by': request.query_params.get('group_by', 'monthly'),
         }
 
-    @require_hrm_permission('requisition', 'view')
+    @require_hrm_permission('requisition-list', 'view')
     @action(detail=False, methods=['GET'], url_path='dashboard', permission_classes=[IsAuthenticated])
     def get_dashboard(self, request):
         """
@@ -57,7 +57,7 @@ class RequisitionAnalyticsViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    @require_hrm_permission('requisition', 'view')
+    @require_hrm_permission('requisition-list', 'view')
     @action(detail=False, methods=['GET'], url_path='by-status', permission_classes=[IsAuthenticated])
     def get_status_analytics(self, request):
         """
@@ -77,7 +77,7 @@ class RequisitionAnalyticsViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    @require_hrm_permission('requisition', 'view')
+    @require_hrm_permission('requisition-list', 'view')
     @action(detail=False, methods=['GET'], url_path='by-priority', permission_classes=[IsAuthenticated])
     def get_priority_analytics(self, request):
         """
@@ -97,7 +97,7 @@ class RequisitionAnalyticsViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    @require_hrm_permission('requisition', 'view')
+    @require_hrm_permission('requisition-list', 'view')
     @action(detail=False, methods=['GET'], url_path='by-project', permission_classes=[IsAuthenticated])
     def get_project_analytics(self, request):
         """
@@ -117,7 +117,7 @@ class RequisitionAnalyticsViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    @require_hrm_permission('requisition', 'view')
+    @require_hrm_permission('requisition-list', 'view')
     @action(detail=False, methods=['GET'], url_path='by-item-type', permission_classes=[IsAuthenticated])
     def get_item_type_analytics(self, request):
         """
@@ -137,7 +137,7 @@ class RequisitionAnalyticsViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    @require_hrm_permission('requisition', 'view')
+    @require_hrm_permission('requisition-list', 'view')
     @action(detail=False, methods=['GET'], url_path='top-items', permission_classes=[IsAuthenticated])
     def get_top_items(self, request):
         """
@@ -165,7 +165,7 @@ class RequisitionAnalyticsViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    @require_hrm_permission('requisition', 'view')
+    @require_hrm_permission('requisition-list', 'view')
     @action(detail=False, methods=['GET'], url_path='by-category', permission_classes=[IsAuthenticated])
     def get_category_analytics(self, request):
         """
@@ -185,7 +185,7 @@ class RequisitionAnalyticsViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    @require_hrm_permission('requisition', 'view')
+    @require_hrm_permission('requisition-list', 'view')
     @action(detail=False, methods=['GET'], url_path='trends', permission_classes=[IsAuthenticated])
     def get_trend_analytics(self, request):
         """
@@ -207,7 +207,7 @@ class RequisitionAnalyticsViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    @require_hrm_permission('requisition', 'view')
+    @require_hrm_permission('requisition-list', 'view')
     @action(detail=False, methods=['GET'], url_path='order-receive', permission_classes=[IsAuthenticated])
     def get_order_receive_analytics(self, request):
         """
@@ -227,7 +227,7 @@ class RequisitionAnalyticsViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    @require_hrm_permission('requisition', 'view')
+    @require_hrm_permission('requisition-list', 'view')
     @action(detail=False, methods=['GET'], url_path='pending-summary', permission_classes=[IsAuthenticated])
     def get_pending_summary(self, request):
         """
@@ -246,7 +246,7 @@ class RequisitionAnalyticsViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    @require_hrm_permission('requisition', 'view')
+    @require_hrm_permission('requisition-list', 'view')
     @action(detail=False, methods=['GET'], url_path='by-warehouse', permission_classes=[IsAuthenticated])
     def get_warehouse_analytics(self, request):
         """
@@ -265,7 +265,7 @@ class RequisitionAnalyticsViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    @require_hrm_permission('requisition', 'view')
+    @require_hrm_permission('requisition-list', 'view')
     @action(detail=False, methods=['GET'], url_path='project-budget/(?P<project_code>[^/.]+)', permission_classes=[IsAuthenticated])
     def get_project_budget_overview(self, request, project_code=None):
         """
