@@ -511,6 +511,21 @@ class SyncService:
         if not task_type_key or hrm_object_id is None:
             raise ValueError("hrm_task payload requires 'task_type' and 'hrm_object_id'")
 
+        if data.get('status_only'):
+            # HRM announcing that a record it already submitted has closed (paid,
+            # disbursed, ...) or reopened. Only the status moves. The full upsert below
+            # would replace the payload create-approvals stored with {} and create a
+            # snapshot for a record that was never submitted for approval.
+            from django.utils import timezone
+
+            status_value = data.get('status')
+            if status_value not in {choice for choice, _ in TASK_STATUS_CHOICES}:
+                raise ValueError(f"hrm_task status_only push has unknown status {status_value!r}")
+            updated = HRMTaskSnapshot.objects.filter(
+                task_type__key=task_type_key, hrm_object_id=str(hrm_object_id),
+            ).update(status=status_value, last_synced_at=timezone.now())
+            return 'updated' if updated else 'skipped'
+
         with transaction.atomic():
             task_type, _ = HRMTaskType.objects.get_or_create(
                 key=task_type_key,

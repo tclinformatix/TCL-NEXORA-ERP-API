@@ -2,9 +2,15 @@ from django.db import models
 
 from snapshot.models import CompanyModelSnapShot, EmployeeModelSnapshot
 
-# Statuses considered terminal on the HRM side — mirrors what get_main_status()
-# checks before allowing an approve()/reject() to proceed (see
-# ERPSignatoryApproval.approve/reject in system_manager.signatory_layer.models).
+# What get_main_status() returns for an HRM task, and so what
+# ERPSignatoryApproval.approve/reject (system_manager.signatory_layer.models) check before
+# letting a signatory act.
+#
+# ERP writes pending/approved/rejected itself as the chain moves. HRM pushes the rest —
+# the statuses only it can know, meaning money has moved or the record is closed (paid,
+# disbursed, completed, cancelled) — via upsert_hrm_task with status_only. Those are
+# absent from both allowed lists, which is what stops a signatory approving a payroll
+# run that has already been paid.
 TASK_STATUS_CHOICES = (
     ('draft', 'Draft'),
     ('pending', 'Pending'),
@@ -15,7 +21,10 @@ TASK_STATUS_CHOICES = (
     ('approved', 'Approved'),
     ('rejected', 'Rejected'),
     ('cancelled', 'Cancelled'),
-    ('calculated','Calculated')
+    ('calculated','Calculated'),
+    ('paid', 'Paid'),
+    ('disbursed', 'Disbursed'),
+    ('completed', 'Completed'),
 )
 
 

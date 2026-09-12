@@ -21,6 +21,7 @@ from rest_framework.views import APIView
 
 from snapshot.models import EmployeeModelSnapshot, CompanyModelSnapShot
 from hrm_bridge.models import HRMTaskSnapshot, HRMTaskType
+from hrm_bridge.utils import chain_outcome, mark_snapshot_status
 from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 from system_manager.serializers.signatory_layer.erp_signatory_approval_serializer import (
@@ -384,6 +385,10 @@ class HRMSignatoryResetApprovalsView(HRMSignatoryBaseView):
             ok, message = ERPSignatoryApproval.reset_all_approvals(snapshot)
             if not ok:
                 raise DjangoValidationError(message)
+            # A fresh round is awaiting a decision again, whatever the last round ended as.
+            # Left 'rejected' (or 'calculated', for a run reversed and re-finalized) the
+            # new round's approvals would be judged against the old round's outcome.
+            mark_snapshot_status(snapshot.pk, 'pending')
             ERPSignatoryApproval.notify_current_layer(snapshot, None, None, None)
             return Response({'success': True, 'message': message}, status=STATUS.HTTP_200_OK)
         except DjangoValidationError as e:
@@ -443,13 +448,28 @@ class HRMSignatoryDetailsView(HRMSignatoryBaseView):
             # not specified.
             all_false_param = request.query_params.get('all_false')
             all_false = (all_false_param.lower() == 'true') if all_false_param is not None else not employee_id
+            if all_false and not employee_id:
+                # A read-only look at the chain by a service — HRM's display pages,
+                # reconcile_signatory_states — rather than by a signatory.
+                # get_signatory_details refuses a caller with neither an employee
+                # profile nor superuser, so every such read failed. As superuser it
+                # lists the chain, and all_false still forces every can_* flag off,
+                # so nothing is granted.
+                fake_request.user.is_superuser = True
             details = ERPSignatoryApprovalUtils.get_signatory_details(
                 fake_request, snapshot, all_false=all_false
             )
             content_type = ContentType.objects.get_for_model(HRMTaskSnapshot)
+            # Where the current round stands, read from the layer rows. HRM's
+            # reconcile_signatory_states uses this to apply a decision whose
+            # callback never arrived.
+            overall_status, final_actor = chain_outcome(snapshot)
             return Response(
                 {
                     'success': True,
+                    'overall_status': overall_status,
+                    'final_actor': final_actor,
+                    'snapshot_status': snapshot.status,
                     # Same identifiers the override-approve/override-reject
                     # endpoints expect as task_content_type_id/task_object_id
                     # — included here so the caller never has to derive them

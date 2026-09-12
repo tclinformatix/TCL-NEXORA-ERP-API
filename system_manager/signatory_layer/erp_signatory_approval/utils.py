@@ -1061,6 +1061,10 @@ class ERPSignatoryApprovalUtils:
             from hrm_bridge.models import HRMTaskSnapshot
             snapshot = HRMTaskSnapshot.objects.filter(pk=task_object_id).first()
             if snapshot:
+                from hrm_bridge.utils import mark_snapshot_status
+                # Before notifying: get_main_status reads this, and it is what refuses a
+                # second approval of a task whose chain has already resolved.
+                mark_snapshot_status(snapshot.pk, 'approved')
                 notify_hrm(
                     snapshot.task_type.key, snapshot.hrm_object_id,
                     event='approved', overall_status='Approved', actor=actor_employee_id,
@@ -1170,6 +1174,8 @@ class ERPSignatoryApprovalUtils:
             from hrm_bridge.models import HRMTaskSnapshot
             snapshot = HRMTaskSnapshot.objects.filter(pk=task_object_id).first()
             if snapshot:
+                from hrm_bridge.utils import mark_snapshot_status
+                mark_snapshot_status(snapshot.pk, 'rejected')
                 notify_hrm(
                     snapshot.task_type.key, snapshot.hrm_object_id,
                     event='rejected', overall_status='Rejected',

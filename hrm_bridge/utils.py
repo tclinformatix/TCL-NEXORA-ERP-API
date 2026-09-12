@@ -1,4 +1,5 @@
 import logging
+import time
 
 from sync_consumer.utils import HRMServiceClient
 
@@ -11,6 +12,11 @@ HRM_BRIDGE_APP_LABEL = 'hrm_bridge'
 HRM_TASK_SNAPSHOT_MODEL = 'hrmtasksnapshot'
 
 SIGNATORY_CALLBACK_ENDPOINT = 'sync_provider/signatory-callback/'
+
+#: Attempts to deliver one signatory callback, and the pause before each retry. Kept
+#: short: the caller is an approve/reject request holding its transaction open.
+CALLBACK_ATTEMPTS = 3
+CALLBACK_RETRY_DELAYS = (1, 2)
 
 
 def is_hrm_bridge_content_type(content_type):
@@ -28,6 +34,69 @@ def approver_payload(employee):
     }
 
 
+def mark_snapshot_status(snapshot_pk, status):
+    """
+    Record the status ERP itself has just decided for an HRM task.
+
+    ``get_main_status`` reads this field for every HRM task, and nothing wrote it after
+    create-approvals set ``pending`` — so a resolved chain still read as pending and the
+    "Already approved, cannot approve now" guard never fired for HRM work.
+    """
+    from django.utils import timezone
+
+    from .models import HRMTaskSnapshot
+
+    HRMTaskSnapshot.objects.filter(pk=snapshot_pk).update(
+        status=status, last_synced_at=timezone.now(),
+    )
+
+
+def _actor_of(approval):
+    if approval.action_by_employee_id:
+        return approval.action_by_employee_id
+    return approval.action_by.employee_id if approval.action_by_id else None
+
+
+def chain_outcome(snapshot):
+    """
+    Where the current approval round for ``snapshot`` stands: ``(overall_status, actor)``.
+
+    ``overall_status`` is ``'Approved'``, ``'Rejected'`` or ``'Pending'``, the same words
+    ``notify_hrm`` sends; ``actor`` is the employee_id behind the deciding action, or None.
+
+    Read from the layer rows rather than the snapshot's status, because this is what
+    decides whether HRM missed a decision — the snapshot is the thing that was not kept
+    current. A rejection counts only if it is the most recent action: a rejected layer
+    can be re-approved, and a last-layer override approves over it.
+    """
+    from django.contrib.contenttypes.models import ContentType
+
+    from system_manager.signatory_layer.models import ERPSignatoryApproval
+
+    from .models import HRMTaskSnapshot
+
+    approvals = list(
+        ERPSignatoryApproval.objects.filter(
+            task_content_type=ContentType.objects.get_for_model(HRMTaskSnapshot),
+            task_object_id=str(snapshot.pk),
+        ).select_related('action_by').order_by('sequence', 'pk')
+    )
+    if not approvals:
+        return 'Pending', None
+
+    acted = [approval for approval in approvals if approval.action_at]
+    latest = max(acted, key=lambda approval: approval.action_at) if acted else None
+    if latest is not None and latest.status == 'Rejected':
+        return 'Rejected', _actor_of(latest)
+
+    last_sequence = approvals[-1].sequence
+    last_layer = [approval for approval in approvals if approval.sequence == last_sequence]
+    if (all(approval.status in ('Approved', 'Overridden') for approval in approvals)
+            or all(approval.status == 'Approved' for approval in last_layer)):
+        return 'Approved', _actor_of(latest) if latest is not None else None
+    return 'Pending', None
+
+
 def notify_hrm(task_type_key, hrm_object_id, event, overall_status=None,
                 pending_approvers=None, actor=None, comments=''):
     """
@@ -36,9 +105,15 @@ def notify_hrm(task_type_key, hrm_object_id, event, overall_status=None,
     HRM owns everything downstream of this call — updating the real record's
     status, running post-approval/post-rejection business logic, and sending
     notifications to ``pending_approvers`` — so ERP's responsibility ends at
-    delivering this event. Never raises: a failed delivery is logged and left
-    for HRM's own reconciliation to catch up on, same as every other
-    HRM<->ERP sync path in this codebase.
+    delivering this event.
+
+    Retried a few times, because a single failed delivery used to be final: the decision
+    stood in ERP and the HRM record stayed pending with nothing left to move it. Repeating
+    a delivery is safe — HRM's handlers lock the record and ignore a decision it has
+    already applied. If every attempt fails, HRM's ``reconcile_signatory_states`` command
+    finds and applies the decision from the layer rows.
+
+    Never raises. Returns whether HRM acknowledged the event.
     """
     payload = {
         'task_type': task_type_key,
@@ -49,15 +124,21 @@ def notify_hrm(task_type_key, hrm_object_id, event, overall_status=None,
         'actor': actor,
         'comments': comments,
     }
-    try:
-        response = HRMServiceClient().post(SIGNATORY_CALLBACK_ENDPOINT, payload)
-        if response is None:
-            logger.warning(
-                "HRM signatory callback not delivered for %s:%s (%s)",
-                task_type_key, hrm_object_id, event,
+    for attempt in range(1, CALLBACK_ATTEMPTS + 1):
+        try:
+            if HRMServiceClient().post(SIGNATORY_CALLBACK_ENDPOINT, payload) is not None:
+                return True
+        except Exception:
+            logger.exception(
+                "HRM signatory callback raised for %s:%s (%s), attempt %s",
+                task_type_key, hrm_object_id, event, attempt,
             )
-    except Exception:
-        logger.exception(
-            "HRM signatory callback failed for %s:%s (%s)",
-            task_type_key, hrm_object_id, event,
-        )
+        if attempt < CALLBACK_ATTEMPTS:
+            time.sleep(CALLBACK_RETRY_DELAYS[attempt - 1])
+
+    logger.error(
+        "HRM signatory callback not delivered for %s:%s (%s) after %s attempts. "
+        "Run `manage.py reconcile_signatory_states` on HRM to apply it.",
+        task_type_key, hrm_object_id, event, CALLBACK_ATTEMPTS,
+    )
+    return False

@@ -327,6 +327,18 @@ class ERPSignatoryApproval(models.Model):
     objects = CurrentRoundManager()
     all_objects = models.Manager()
 
+    #: The task's own (main) status must be one of these for a layer to be approved or
+    #: rejected. For an HRM task the main status is HRMTaskSnapshot.status, so HRM's
+    #: closing statuses (paid, disbursed, completed, cancelled) block both.
+    APPROVABLE_MAIN_STATUSES = (
+        'draft', 'pending', 'pending_approval', 'submitted', 'resubmitted', 'rejected',
+        'under_review',
+    )
+    REJECTABLE_MAIN_STATUSES = (
+        'draft', 'pending', 'pending_approval', 'submitted', 'resubmitted', 'posted',
+        'approved', 'rejected',
+    )
+
     class Meta:
         ordering = ['sequence']
         indexes = [
@@ -598,7 +610,7 @@ class ERPSignatoryApproval(models.Model):
         from .erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 
         main_status = ERPSignatoryApprovalUtils.get_main_status(self.task_content_type,self.task_object_id)
-        if  main_status.lower() not in ['draft','pending','pending_approval','submitted','resubmitted','rejected','under_review']:
+        if  main_status.lower() not in self.APPROVABLE_MAIN_STATUSES:
             raise ValidationError(f"Already {main_status}. Cannot Approve Now")
         
         if not self._allows_time_limit() and self.status in ['Approved','Rejected']:
@@ -749,7 +761,7 @@ class ERPSignatoryApproval(models.Model):
         from .erp_signatory_approval.utils import ERPSignatoryApprovalUtils
         
         main_status = ERPSignatoryApprovalUtils.get_main_status(self.task_content_type,self.task_object_id)
-        if  main_status.lower() not in ['draft','pending','pending_approval','submitted','resubmitted','posted','approved','rejected']:
+        if  main_status.lower() not in self.REJECTABLE_MAIN_STATUSES:
             raise ValidationError(f"Already {main_status}. Cannot Reject now")
         
         if not self._allows_time_limit() and self.status == 'Rejected':
@@ -1137,9 +1149,30 @@ class ERPSignatoryApproval(models.Model):
             }
             approval.save()
 
+    @staticmethod
+    def _refuse_if_hrm_task_closed(task, allowed_main_statuses, action):
+        """
+        Hold overrides of an HRM task to the same main-status rule approve()/reject() apply.
+
+        The overrides never checked the task's own status, so a last-layer signatory could
+        approve a payroll run HRM had already paid, and HRM would be told to run approval
+        a second time. Limited to HRM tasks: ERP-native overrides keep their existing
+        behaviour.
+        """
+        from hrm_bridge.utils import is_hrm_bridge_content_type
+        from .erp_signatory_approval.utils import ERPSignatoryApprovalUtils
+
+        content_type = ContentType.objects.get_for_model(task)
+        if not is_hrm_bridge_content_type(content_type):
+            return
+        main_status = ERPSignatoryApprovalUtils.get_main_status(content_type, str(task.pk))
+        if main_status.lower() not in allowed_main_statuses:
+            raise ValidationError(f"Already {main_status}. Cannot {action} Now")
+
     @classmethod
     @transaction.atomic
     def override_approve(cls, task, employee, comments=''):
+        cls._refuse_if_hrm_task_closed(task, cls.APPROVABLE_MAIN_STATUSES, 'Approve')
         from django.utils import timezone
         from .erp_signatory_approval.utils import ERPSignatoryApprovalUtils
         
@@ -1213,6 +1246,7 @@ class ERPSignatoryApproval(models.Model):
     @transaction.atomic
     def override_reject(cls, task, employee, comments=''):
         """Override entire task to Rejected. Only last layer signatories can do this."""
+        cls._refuse_if_hrm_task_closed(task, cls.REJECTABLE_MAIN_STATUSES, 'Reject')
         from django.utils import timezone
         from .erp_signatory_approval.utils import ERPSignatoryApprovalUtils
         
