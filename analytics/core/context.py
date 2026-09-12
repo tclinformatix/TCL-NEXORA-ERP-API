@@ -27,6 +27,7 @@ from snapshot.models import EmployeeModelSnapshot
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 
 from . import params as param_utils
+from . import periods
 from .errors import ScopeDenied
 
 
@@ -67,6 +68,25 @@ class ERPAnalyticsContext:
     date_to: date = None
     as_of: date = None
     refresh: bool = False
+
+    # How a series is bucketed. `None` means "let the provider choose from the
+    # span" via `periods.default_granularity`, which is the right default: a
+    # caller who has not expressed an opinion wants a readable chart, not a
+    # 400-point one.
+    granularity: str = None
+
+    # Cost centre is a ledger dimension, not a permission dimension. Like
+    # `warehouse_id` above it only ever narrows a queryset already scoped to the
+    # caller's companies, so a foreign id returns nothing rather than returning
+    # somebody else's ledger -- and `GLQuery(cost_center=...)` is where it lands.
+    cost_center_id: str = None
+
+    # Include DRAFT/SUBMITTED/RESUBMITTED entries in the figures. Off by
+    # default, because every statement in this system is posted-only and a
+    # dashboard that silently disagreed with the trial balance would be worse
+    # than one that refused. When on, the provider's `basis` string must say
+    # PROVISIONAL -- see `domain.PROVISIONAL_NOTE`.
+    include_unposted: bool = False
 
     extra: dict = field(default_factory=dict)
 
@@ -125,6 +145,11 @@ class ERPAnalyticsContext:
             date_to=date_to,
             as_of=param_utils.get_date(query, 'as_of', default=today),
             refresh=param_utils.get_bool(query, 'refresh'),
+            granularity=param_utils.get_str(
+                query, 'granularity', choices=periods.GRANULARITIES),
+            cost_center_id=(param_utils.get_uuid(query, 'cost_center')
+                            or param_utils.get_uuid(query, 'cost_center_id')),
+            include_unposted=param_utils.get_bool(query, 'include_unposted'),
         )
 
     @staticmethod
@@ -198,13 +223,51 @@ class ERPAnalyticsContext:
     def has_scope(self):
         return bool(self.company_ids)
 
+    @property
+    def needs_company(self):
+        """
+        Whether the caller must pick a company before a figure means anything.
+
+        True whenever no company is selected AND the grant holds more than one.
+        A chart of accounts belongs to one company: two cannot be added
+        together, and `scoped_company_ids` returning the whole grant is exactly
+        how a multi-company user came to see assets summed across separate
+        charts of accounts. A single-company caller is never asked -- there is
+        nothing to choose.
+
+        Providers whose answer is genuinely cross-company (the approval queue,
+        for instance) simply do not consult this.
+        """
+        return self.company_id is None and len(self.company_ids) > 1
+
+    def resolved_range(self, today=None):
+        """
+        The window as (start, end), with the same precedence everywhere.
+
+        Providers call this rather than reading `date_from`/`date_to` directly,
+        so a half-open or absent range resolves identically on every widget
+        instead of each one inventing its own default.
+        """
+        return periods.resolve_range(
+            self.date_from, self.date_to, today=today or self.as_of)
+
+    def resolved_granularity(self, today=None):
+        """The requested bucket size, or one chosen from the span."""
+        if self.granularity:
+            return self.granularity
+        start, end = self.resolved_range(today=today)
+        return periods.default_granularity(start, end)
+
     def filters_applied(self):
         return {
             'company': self.company_id,
             'location': self.location_id,
             'project_code': self.project_code,
             'warehouse': self.warehouse_id,
+            'cost_center': self.cost_center_id,
             'date_from': self.date_from.isoformat() if self.date_from else None,
             'date_to': self.date_to.isoformat() if self.date_to else None,
             'as_of': self.as_of.isoformat() if self.as_of else None,
+            'granularity': self.granularity,
+            'include_unposted': self.include_unposted,
         }

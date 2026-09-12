@@ -31,28 +31,56 @@ having none, raising nothing at all.
 """
 import datetime as dt
 from decimal import Decimal
-from unittest import mock
 
 from accounting.reports.test_identities import LedgerFixture
+from analytics.core.context import ERPAnalyticsContext
 from analytics.finance.service import FinanceService
 
 
 class FinanceServiceTestBase(LedgerFixture):
 
-    def service(self, **params):
+    def context(self, **params):
         """
-        The service over a stubbed context.
+        A real `ERPAnalyticsContext`, built field by field.
 
-        `ERPAnalyticsContext.build` round-trips to HRM over HMAC for the caller's
-        grant, and none of these tests are about that transport -- they are about
-        what the service does with a scope once it has one.
+        It used to be a `mock.Mock()`, on the reasoning that `build()`
+        round-trips to HRM over HMAC and none of these tests are about that
+        transport. The reasoning was right and the mock was still wrong:
+        `Mock().needs_company` is a truthy `Mock`, `Mock().has(...)` likewise,
+        and `Mock().resolved_range()` returns another `Mock` that compares
+        equal to nothing. Every guard and every permission branch a provider
+        adds would pass under test while doing the opposite in production.
+
+        The dataclass is frozen with defaults on every field, so constructing
+        it directly skips `build()` -- and therefore skips the HMAC call --
+        without giving up a single real behaviour.
         """
-        context = mock.Mock()
-        context.scoped_company_ids = params.get('companies', (self.company.id,))
-        context.as_of = params.get('as_of', dt.date(2026, 12, 31))
-        context.date_from = params.get('date_from', dt.date(2026, 1, 1))
-        context.date_to = params.get('date_to', dt.date(2026, 12, 31))
-        return FinanceService(context)
+        companies = tuple(params.get('companies', (self.company.id,)))
+        # `company_id` defaults to the sole company, which is what a caller
+        # holding one company always resolves to. Pass `company_id=None`
+        # explicitly to exercise the "you have not chosen" path.
+        selected = params['company_id'] if 'company_id' in params else (
+            companies[0] if len(companies) == 1 else None)
+
+        return ERPAnalyticsContext(
+            request=None,
+            user=None,
+            company_ids=companies,
+            company_id=selected,
+            as_of=params.get('as_of', dt.date(2026, 12, 31)),
+            date_from=params.get('date_from', dt.date(2026, 1, 1)),
+            date_to=params.get('date_to', dt.date(2026, 12, 31)),
+            granularity=params.get('granularity'),
+            is_superuser=params.get('is_superuser', True),
+            # `has()` short-circuits to True for a superuser, so a test about a
+            # per-signal permission gate must pass `is_superuser=False` and
+            # spell the grant out. Same `"feature:action"` shape `build()`
+            # flattens HRM's reply into.
+            permissions=frozenset(params.get('permissions', ())),
+        )
+
+    def service(self, **params):
+        return FinanceService(self.context(**params))
 
 
 class PositionTest(FinanceServiceTestBase):
@@ -278,6 +306,183 @@ class SeriesTest(FinanceServiceTestBase):
         self.assertIn('2026-03-01', months)
         march = next(b for b in buckets if b['month'] == '2026-03-01')
         self.assertEqual(Decimal(march['income']), Decimal('300.00'))
+
+
+class BucketingTest(FinanceServiceTestBase):
+    """
+    What `iter_buckets` buys over the `TruncMonth` this replaced.
+
+    The old grouping returned only buckets that HAD postings, so a quiet month
+    vanished and the line joined across the gap -- drawing a smooth trend
+    through a hole in the data. These pin that it cannot happen again, at every
+    granularity rather than only the one the old code could produce.
+    """
+
+    def test_every_bucket_in_the_window_is_emitted_even_when_empty(self):
+        data = self.service().series()['data']
+
+        # A full calendar year, monthly, is twelve buckets whatever was posted.
+        self.assertEqual(data['granularity'], 'month')
+        self.assertEqual(len(data['buckets']), 12)
+        self.assertEqual(
+            [bucket['bucket'] for bucket in data['buckets']],
+            [f'2026-{month:02d}' for month in range(1, 13)],
+        )
+
+    def test_a_quiet_bucket_is_zero_rather_than_missing(self):
+        """The whole point: absent and zero are different findings."""
+        buckets = self.service().series()['data']['buckets']
+
+        february = next(b for b in buckets if b['bucket'] == '2026-02')
+        self.assertEqual(Decimal(february['income']), Decimal('0.00'))
+        self.assertEqual(Decimal(february['expenditure']), Decimal('0.00'))
+
+    def test_granularity_is_honoured(self):
+        data = self.service(granularity='quarter').series()['data']
+
+        self.assertEqual(data['granularity'], 'quarter')
+        self.assertEqual(
+            [bucket['bucket'] for bucket in data['buckets']],
+            ['2026-Q1', '2026-Q2', '2026-Q3', '2026-Q4'],
+        )
+
+    def test_granularity_changes_the_resolution_but_not_the_total(self):
+        """
+        A finer chart of the same window must add up to the same money. This is
+        what a reader is implicitly checking when they switch the control.
+        """
+        totals = {}
+        for granularity in ('month', 'quarter', 'year'):
+            buckets = self.service(granularity=granularity).series()['data']['buckets']
+            totals[granularity] = sum(Decimal(b['income']) for b in buckets)
+
+        self.assertEqual(totals['month'], totals['quarter'])
+        self.assertEqual(totals['month'], totals['year'])
+
+    def test_granularity_defaults_to_the_span(self):
+        """No opinion from the caller means a readable chart, not a 365-point one."""
+        data = self.service(
+            date_from=dt.date(2026, 3, 1), date_to=dt.date(2026, 3, 20),
+        ).series()['data']
+
+        self.assertEqual(data['granularity'], 'day')
+        self.assertEqual(len(data['buckets']), 20)
+
+    def test_the_cumulative_result_runs_from_the_start_of_the_window(self):
+        buckets = self.service().series()['data']['buckets']
+
+        running = Decimal('0.00')
+        for bucket in buckets:
+            running += Decimal(bucket['result'])
+            self.assertEqual(Decimal(bucket['cumulative_result']), running)
+
+    def test_a_bucket_carries_its_own_label_and_bounds(self):
+        """
+        Self-describing rows, so the chart never parses the key back into a
+        date to print it -- which is how '2026-W07' ended up on an axis.
+        """
+        first = self.service().series()['data']['buckets'][0]
+
+        self.assertEqual(first['bucket'], '2026-01')
+        self.assertEqual(first['label'], 'Jan 2026')
+        self.assertEqual(first['from'], '2026-01-01')
+        self.assertEqual(first['to'], '2026-01-31')
+
+
+class ComparisonTest(FinanceServiceTestBase):
+
+    def test_the_comparison_window_is_the_same_length_immediately_before(self):
+        """
+        Equal length, not the previous calendar unit. Comparing a partial month
+        against a whole one is the classic way to invent a trend.
+        """
+        comparison = self.service(
+            date_from=dt.date(2026, 3, 1), date_to=dt.date(2026, 3, 10),
+        ).series()['data']['comparison']
+
+        self.assertEqual(comparison['window']['from'], '2026-02-19')
+        self.assertEqual(comparison['window']['to'], '2026-02-28')
+
+    def test_the_comparison_reads_the_earlier_windows_postings(self):
+        self._voucher('GJ-2026-000097', dt.date(2026, 2, 20),
+                      [(self.bank, '750', '0'), (self.sales, '0', '750')])
+
+        comparison = self.service(
+            date_from=dt.date(2026, 3, 1), date_to=dt.date(2026, 3, 10),
+        ).series()['data']['comparison']
+
+        self.assertEqual(Decimal(comparison['income']), Decimal('750.00'))
+
+    def test_the_comparison_excludes_the_current_window(self):
+        """Off-by-one here double-counts the boundary day into both windows."""
+        self._voucher('GJ-2026-000096', dt.date(2026, 3, 1),
+                      [(self.bank, '400', '0'), (self.sales, '0', '400')])
+
+        comparison = self.service(
+            date_from=dt.date(2026, 3, 1), date_to=dt.date(2026, 3, 10),
+        ).series()['data']['comparison']
+
+        self.assertEqual(Decimal(comparison['income']), Decimal('0.00'))
+
+
+class NeedsCompanyTest(FinanceServiceTestBase):
+    """
+    The guard that stops assets being summed across unrelated charts of
+    accounts. `scoped_company_ids` falls back to the WHOLE grant when nothing
+    is selected, so a multi-company caller used to get exactly that. The old
+    frontend hid it by refusing to render; the endpoint answered anything that
+    asked.
+    """
+
+    def test_a_multi_company_caller_who_chose_nothing_is_asked_to_choose(self):
+        data = self.service(
+            companies=(self.company.id, self.other_company.id), company_id=None,
+        ).summary()['data']
+
+        self.assertTrue(data['needs_company'])
+        self.assertEqual(data['company_count'], 2)
+        self.assertNotIn('position', data)
+
+    def test_the_refusal_is_not_a_zero(self):
+        """
+        A prompt and a balance sheet of zeros look the same to a chart and
+        mean opposite things.
+        """
+        for method in ('summary', 'series', 'attention'):
+            service = self.service(
+                companies=(self.company.id, self.other_company.id), company_id=None)
+            data = getattr(service, method)()['data']
+
+            self.assertTrue(data['needs_company'], method)
+            self.assertTrue(data['has_scope'], method)
+            self.assertTrue(data['reason'], method)
+
+    def test_a_single_company_caller_is_never_asked(self):
+        """There is nothing to choose, so asking would be a dead end."""
+        data = self.service(
+            companies=(self.company.id,), company_id=None).summary()['data']
+
+        self.assertFalse(data['needs_company'])
+        self.assertEqual(Decimal(data['position']['assets']), Decimal('1500.00'))
+
+    def test_choosing_one_of_several_answers_for_that_one(self):
+        data = self.service(
+            companies=(self.company.id, self.other_company.id),
+            company_id=self.company.id,
+        ).summary()['data']
+
+        self.assertFalse(data['needs_company'])
+        self.assertEqual(Decimal(data['position']['assets']), Decimal('1500.00'))
+
+    def test_an_empty_grant_is_a_different_refusal_from_an_unmade_choice(self):
+        """
+        "Nothing here for you" and "you have not told me which" are different
+        answers, and the page says different things about them.
+        """
+        data = self.service(companies=(), company_id=None).summary()['data']
+
+        self.assertFalse(data['has_scope'])
+        self.assertFalse(data['needs_company'])
 
 
 class AttentionTest(FinanceServiceTestBase):

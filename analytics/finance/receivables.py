@@ -1,0 +1,192 @@
+"""
+Who owes the company money, read off the AR control account.
+
+## There is no debtor ageing here, and there cannot be
+
+Ageing a receivable needs a document with a due date per open item. This
+system has no customer master and no sales invoice: `SubsidiaryEntityType`
+declares `CUSTOMER`, but the only place a customer appears is as a tag on a
+journal line. Payables ageing exists precisely because vendor bills DO carry
+those dates.
+
+So this answers a different, answerable question -- how the AR control balance
+splits by party -- and says plainly that it is not an ageing. What it can offer
+instead is **posting age**: how long ago the oldest entry for that party landed
+on the control account. That is a genuine signal (a party whose oldest posting
+is 400 days old and whose balance never moves is worth a call) and it is
+labelled as what it is, never as "days overdue".
+
+## An untagged balance is reported, not hidden
+
+`JournalLine.subsidiary_entity` is nullable, and on a real ledger a good deal
+of the AR control balance carries no party at all. Dropping those lines would
+produce a party breakdown whose total quietly disagreed with the control
+account -- the classic breakdown-that-does-not-add-up. They get their own row.
+"""
+from django.db.models import Max, Min, Sum
+
+from accounting.reports.base.gl import AccountTree
+
+from analytics.core.cache import DOMAIN_CONFIG, DOMAIN_LEDGER, TTL_SERIES
+from analytics.core.money import ZERO, money, present, ratio, to_decimal
+from analytics.core.provider import register
+
+from .base import TOP_N, FinanceProvider
+
+UNTAGGED_KEY = '__untagged__'
+
+
+@register
+class ArByPartyProvider(FinanceProvider):
+    """`finance.ar_by_party` -- the AR control balance, split by subsidiary entity."""
+
+    key = 'finance.ar_by_party'
+    widget = 'finance.ar_by_party'
+    cache_domains = (DOMAIN_LEDGER, DOMAIN_CONFIG)
+    cache_ttl = TTL_SERIES
+
+    def build(self):
+        refusal = self.guard(available=False, rows=[], total=None)
+        if refusal is not None:
+            return refusal
+
+        account_ids = self._control_accounts()
+        if not account_ids:
+            return self.unavailable(
+                'No AR control account is configured for this company, so the '
+                'ledger has no account to read receivables from. Set '
+                'TreasuryAccountingConfig.default_ar_control to enable this.',
+                rows=[], total=None,
+                ageing_available=False,
+                ageing_reason=self.AGEING_REASON,
+            )
+
+        as_of = self.context.as_of
+        rows, total = self._by_party(account_ids, as_of)
+
+        return self.ok(
+            available=True,
+            as_of=as_of.isoformat() if as_of else None,
+            by='party',
+            total=money(total),
+            rows=rows[:TOP_N],
+            party_count=len([row for row in rows if row['key'] != UNTAGGED_KEY]),
+            account_count=len(account_ids),
+            # Not an ageing, and the frontend prints this next to the column.
+            ageing_available=False,
+            ageing_reason=self.AGEING_REASON,
+            posting_age_note=(
+                'Posting age is how long ago the OLDEST entry for that party '
+                'landed on the control account. It is not an invoice age and not '
+                'a days-overdue figure -- an old posting with a settled balance '
+                'is not a debt.'
+            ),
+            basis=self.basis,
+        )
+
+    AGEING_REASON = (
+        'Debtor ageing needs an invoice with a due date per open item. This '
+        'system records no customer and no sales invoice, so ageing cannot be '
+        'derived from any source. Payables ageing exists because vendor bills '
+        'do carry those dates.'
+    )
+
+    # ------------------------------------------------------------------
+
+    def _control_accounts(self):
+        """
+        The configured AR control account and everything beneath it.
+
+        The subtree, not the single account: a chart that breaks receivables
+        into "Trade debtors" and "Retention receivable" under one control head
+        posts to the children, and reading only the parent would report zero on
+        a company that is owed a great deal.
+        """
+        from accounting.bank_management.models import TreasuryAccountingConfig
+
+        root_ids = list(TreasuryAccountingConfig.objects.filter(
+            company_id=self.company_id, default_ar_control__isnull=False,
+        ).values_list('default_ar_control_id', flat=True))
+        if not root_ids:
+            return []
+
+        tree = AccountTree(self.company_id, {})
+        found = set()
+        for root_id in root_ids:
+            if root_id in tree.by_id:
+                found |= tree.descendants_of(root_id)
+            else:
+                # Configured to an account outside this chart scope. Still read
+                # it -- a wrong-scope config is a setup problem, not a reason to
+                # report nothing.
+                found.add(root_id)
+        return list(found)
+
+    def _by_party(self, account_ids, as_of):
+        """One grouped query over the control accounts, plus the untagged row."""
+        queryset = self.gl().base_lines().filter(account_id__in=account_ids)
+        if as_of is not None:
+            queryset = queryset.filter(entry__date__lte=as_of)
+
+        grouped = queryset.values(
+            'subsidiary_entity_id',
+            'subsidiary_entity__display_name',
+            'subsidiary_entity__code',
+            'subsidiary_entity__entity_type',
+            'account__account_type',
+        ).annotate(
+            debit=Sum('debit'), credit=Sum('credit'),
+            oldest=Min('entry__date'), newest=Max('entry__date'),
+        )
+
+        # A party can hold lines on control accounts of more than one type in a
+        # chart that splits current and non-current receivables, so the
+        # presentation sign is resolved per row and then summed per party.
+        merged = {}
+        total = ZERO
+        for row in grouped:
+            shown = present(row['account__account_type'],
+                            to_decimal(row['debit']) - to_decimal(row['credit']))
+            total += shown
+
+            entity_id = row['subsidiary_entity_id']
+            key = str(entity_id) if entity_id else UNTAGGED_KEY
+            party = merged.setdefault(key, {
+                'key': key,
+                'label': (row['subsidiary_entity__display_name']
+                          or row['subsidiary_entity__code']
+                          or 'Not tagged to a party'),
+                'code': row['subsidiary_entity__code'] or None,
+                'entity_type': row['subsidiary_entity__entity_type'] or None,
+                'amount': ZERO,
+                'oldest': row['oldest'],
+                'newest': row['newest'],
+            })
+            party['amount'] += shown
+            if row['oldest'] and (not party['oldest'] or row['oldest'] < party['oldest']):
+                party['oldest'] = row['oldest']
+            if row['newest'] and (not party['newest'] or row['newest'] > party['newest']):
+                party['newest'] = row['newest']
+
+        rows = []
+        for party in merged.values():
+            if party['amount'] == ZERO:
+                continue
+            rows.append({
+                'key': party['key'],
+                'label': party['label'],
+                'code': party['code'],
+                'entity_type': party['entity_type'],
+                'value': money(party['amount']),
+                'share': ratio(party['amount'], total),
+                'oldest_posting': (party['oldest'].isoformat()
+                                   if party['oldest'] else None),
+                'last_movement': (party['newest'].isoformat()
+                                  if party['newest'] else None),
+                'posting_age_days': ((as_of - party['oldest']).days
+                                     if as_of and party['oldest'] else None),
+                'untagged': party['key'] == UNTAGGED_KEY,
+            })
+
+        rows.sort(key=lambda entry: -to_decimal(entry['value']))
+        return rows, total

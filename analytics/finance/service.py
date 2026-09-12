@@ -45,10 +45,10 @@ not the ledger. The asymmetry is real and is stated on the response rather than
 papered over with a chart built from something else.
 """
 
+from bisect import bisect_right
 from decimal import Decimal
 
-from django.db.models import Count, Q, Sum
-from django.db.models.functions import TruncMonth
+from django.db.models import Count, Sum
 from django.utils import timezone
 
 from accounting.models import Account, JournalEntry
@@ -63,6 +63,8 @@ from accounting.reports.base.domain import (
     balance_statuses,
 )
 from accounting.reports.base.gl import GLQuery
+
+from analytics.core import periods
 
 SERVICE = 'erp'
 ZERO = Decimal('0.00')
@@ -109,6 +111,44 @@ class FinanceService:
     def company_ids(self):
         return list(self.context.scoped_company_ids)
 
+    def _guard(self, **empties):
+        """
+        The refusal every widget opens with, or `None` to carry on.
+
+        Two different refusals, and conflating them is how the old version went
+        wrong. No company **in the grant** is "there is nothing here for you".
+        No company **selected** while holding several is "you have not told me
+        which ledger" -- and answering it anyway is what summed assets across
+        unrelated charts of accounts, because `scoped_company_ids` falls back to
+        the whole grant. The frontend hid that by refusing to render; the
+        endpoint happily returned it to anything else that asked.
+
+        `has_scope` is emitted alongside `needs_company` only until the old
+        `FinanceTab` is gone; the rest of the dashboard already reads
+        `needs_company`.
+        """
+        if not self.company_ids():
+            return self._envelope({
+                'needs_company': False,
+                'has_scope': False,
+                'reason': 'No company is in your scope, so there is no ledger to read.',
+                **empties,
+            })
+
+        if self.context.needs_company:
+            return self._envelope({
+                'needs_company': True,
+                'has_scope': True,
+                'company_count': len(self.context.company_ids),
+                'reason': (
+                    'A chart of accounts belongs to one company; two cannot be '
+                    'added together. Choose a company to see its ledger.'
+                ),
+                **empties,
+            })
+
+        return None
+
     def _gl(self, company_id):
         """
         A `GLQuery` for one company.
@@ -140,20 +180,25 @@ class FinanceService:
     # summary
 
     def summary(self):
-        company_ids = self.company_ids()
-        if not company_ids:
-            return self._envelope({'has_scope': False})
+        refusal = self._guard()
+        if refusal is not None:
+            return refusal
 
+        company_ids = self.company_ids()
         as_of = self.context.as_of
+        date_from, date_to = self.context.resolved_range()
+
         position = self._position(company_ids, as_of)
-        performance = self._performance(company_ids)
+        performance = self._performance(company_ids, date_from, date_to)
 
         return self._envelope({
+            'needs_company': False,
             'has_scope': True,
             'as_of': as_of.isoformat() if as_of else None,
             'period': {
-                'from': self.context.date_from.isoformat() if self.context.date_from else None,
-                'to': self.context.date_to.isoformat() if self.context.date_to else None,
+                'from': date_from.isoformat(),
+                'to': date_to.isoformat(),
+                'label': periods.range_description(date_from, date_to),
             },
             'position': position,
             'performance': performance,
@@ -289,23 +334,36 @@ class FinanceService:
         ranked.sort(key=lambda entry: -Decimal(entry['value']))
         return ranked[:TOP_N]
 
-    def _performance(self, company_ids):
-        """Income and expenditure over the period, and the result."""
+    def _performance(self, company_ids, date_from, date_to):
+        """Income and expenditure over an explicit window, and the result."""
+        income, expenditure = self._income_expenditure(
+            company_ids, date_from, date_to)
+
+        return {
+            'income': _money(income),
+            'expenditure': _money(expenditure),
+            'result': _money(income - expenditure),
+            'window': {'from': date_from.isoformat(), 'to': date_to.isoformat()},
+            # Named "result" rather than "profit": a period whose revenue
+            # accounts carry almost nothing is not a loss-making company, it is a
+            # company whose revenue is booked somewhere this chart does not
+            # classify as income. Calling it profit would assert the first.
+            'note': 'Income less expenditure for the period, from posted entries.',
+        }
+
+    def _income_expenditure(self, company_ids, date_from, date_to):
+        """`(income, expenditure)` as presentation amounts, in one grouped query."""
         from accounting.models import JournalLine
 
-        queryset = JournalLine.objects.filter(
-            entry__company_id__in=company_ids,
-            entry__status__in=POSTED_STATUSES,
-            account__account_type__in=PROFIT_LOSS_TYPES,
-        )
-        if self.context.date_from is not None:
-            queryset = queryset.filter(entry__date__gte=self.context.date_from)
-        if self.context.date_to is not None:
-            queryset = queryset.filter(entry__date__lte=self.context.date_to)
+        rows = (JournalLine.objects
+                .filter(entry__company_id__in=company_ids,
+                        entry__status__in=POSTED_STATUSES,
+                        account__account_type__in=PROFIT_LOSS_TYPES,
+                        entry__date__gte=date_from,
+                        entry__date__lte=date_to)
+                .values('account__account_type')
+                .annotate(debit=Sum('debit'), credit=Sum('credit')))
 
-        rows = queryset.values('account__account_type').annotate(
-            debit=Sum('debit'), credit=Sum('credit'),
-        )
         income, expenditure = ZERO, ZERO
         for row in rows:
             signed = Decimal(str(row['debit'] or 0)) - Decimal(str(row['credit'] or 0))
@@ -314,17 +372,7 @@ class FinanceService:
                 income += shown
             elif row['account__account_type'] in EXPENSE_TYPES:
                 expenditure += shown
-
-        return {
-            'income': _money(income),
-            'expenditure': _money(expenditure),
-            'result': _money(income - expenditure),
-            # Named "result" rather than "profit": a period whose revenue
-            # accounts carry almost nothing is not a loss-making company, it is a
-            # company whose revenue is booked somewhere this chart does not
-            # classify as income. Calling it profit would assert the first.
-            'note': 'Income less expenditure for the period, from posted entries.',
-        }
+        return income, expenditure
 
     def _receivables(self, company_ids, as_of):
         """
@@ -379,59 +427,131 @@ class FinanceService:
 
     def series(self):
         """
-        Income and expenditure per month across the period.
+        Income and expenditure per bucket across the period.
 
-        One grouped query with `TruncMonth` rather than a loop of window
-        queries: twelve months would otherwise be twelve round trips returning
-        the same rows repeatedly.
+        **Grouped by date, bucketed in Python**, rather than by a `Trunc*`
+        chosen from the granularity. Three reasons, in the order they bit:
+
+        * `TruncWeek` and `TruncQuarter` disagree with `periods.iter_buckets`
+          about where a week starts and where a fiscal quarter falls, so a
+          series and its own axis labels came from two different calendars.
+        * A `Trunc` group only returns buckets that HAVE postings. A quarter
+          with nothing in it silently vanished and the line joined across the
+          gap, which draws a smooth trend through a hole in the data. Walking
+          `iter_buckets` emits every bucket, so a flat month is visibly flat.
+        * It is still one query. Distinct posting dates are bounded by the
+          window, and five account types on top of that -- a four-year window
+          is a few thousand rows, aggregated once and walked once.
+
+        `cumulative_result` runs from the start of the window, not from
+        inception; it answers "how are we doing this year", which is what a
+        reader of a windowed chart is asking.
         """
+        refusal = self._guard(buckets=[], comparison=None)
+        if refusal is not None:
+            return refusal
+
         from accounting.models import JournalLine
 
         company_ids = self.company_ids()
-        if not company_ids:
-            return self._envelope({'has_scope': False, 'buckets': []})
+        date_from, date_to = self.context.resolved_range()
+        granularity = self.context.resolved_granularity()
 
-        queryset = JournalLine.objects.filter(
-            entry__company_id__in=company_ids,
-            entry__status__in=POSTED_STATUSES,
-            account__account_type__in=PROFIT_LOSS_TYPES,
-        )
-        if self.context.date_from is not None:
-            queryset = queryset.filter(entry__date__gte=self.context.date_from)
-        if self.context.date_to is not None:
-            queryset = queryset.filter(entry__date__lte=self.context.date_to)
+        rows = (JournalLine.objects
+                .filter(entry__company_id__in=company_ids,
+                        entry__status__in=POSTED_STATUSES,
+                        account__account_type__in=PROFIT_LOSS_TYPES,
+                        entry__date__gte=date_from,
+                        entry__date__lte=date_to)
+                .values('entry__date', 'account__account_type')
+                .annotate(debit=Sum('debit'), credit=Sum('credit')))
 
-        rows = (queryset
-                .annotate(month=TruncMonth('entry__date'))
-                .values('month', 'account__account_type')
-                .annotate(debit=Sum('debit'), credit=Sum('credit'))
-                .order_by('month'))
-
-        buckets = {}
+        # {date: [income, expenditure]}, so bucketing is a dict lookup per day
+        # rather than a scan of the whole result set per bucket.
+        by_date = {}
         for row in rows:
-            month = row['month']
-            if month is None:
+            posted_on = row['entry__date']
+            if posted_on is None:
                 continue
-            key = month.isoformat()
-            bucket = buckets.setdefault(
-                key, {'month': key, 'income': ZERO, 'expenditure': ZERO})
             signed = Decimal(str(row['debit'] or 0)) - Decimal(str(row['credit'] or 0))
             shown = _present(row['account__account_type'], signed)
+            pair = by_date.setdefault(posted_on, [ZERO, ZERO])
             if row['account__account_type'] in REVENUE_TYPES:
-                bucket['income'] += shown
+                pair[0] += shown
             elif row['account__account_type'] in EXPENSE_TYPES:
-                bucket['expenditure'] += shown
+                pair[1] += shown
 
-        ordered = sorted(buckets.values(), key=lambda entry: entry['month'])
+        # One pass, not a scan of every date per bucket: `iter_buckets` yields
+        # in order and never overlaps, so a binary search over the bucket
+        # starts places each posting date directly.
+        spans = list(periods.iter_buckets(date_from, date_to, granularity))
+        starts = [start for start, _ in spans]
+        totals = [[ZERO, ZERO] for _ in spans]
+        for posted_on, (day_income, day_expenditure) in by_date.items():
+            index = bisect_right(starts, posted_on) - 1
+            if index < 0:
+                continue
+            totals[index][0] += day_income
+            totals[index][1] += day_expenditure
+
+        buckets = []
+        running = ZERO
+        for (start, end), (income, expenditure) in zip(spans, totals):
+            result = income - expenditure
+            running += result
+            buckets.append({
+                'bucket': periods.bucket_label(start, granularity),
+                'label': periods.bucket_display(start, granularity),
+                'from': start.isoformat(),
+                'to': end.isoformat(),
+                'income': _money(income),
+                'expenditure': _money(expenditure),
+                'result': _money(result),
+                'cumulative_result': _money(running),
+                # The old key, so a client on the previous manifest keeps
+                # working for one release. Remove with `finance/attention/`.
+                'month': start.isoformat(),
+            })
+
         return self._envelope({
+            'needs_company': False,
             'has_scope': True,
-            'buckets': [{
-                'month': bucket['month'],
-                'income': _money(bucket['income']),
-                'expenditure': _money(bucket['expenditure']),
-                'result': _money(bucket['income'] - bucket['expenditure']),
-            } for bucket in ordered],
+            'granularity': granularity,
+            'window': {
+                'from': date_from.isoformat(),
+                'to': date_to.isoformat(),
+                'label': periods.range_description(date_from, date_to),
+            },
+            'buckets': buckets,
+            'comparison': self._comparison(company_ids, date_from, date_to),
+            'basis': (
+                'Posted entries only, on the same rules as the trial balance. '
+                'Every bucket in the window is listed, including those with no '
+                'postings.'
+            ),
         })
+
+    def _comparison(self, company_ids, date_from, date_to):
+        """
+        The same measures over the window immediately before this one.
+
+        Equal length rather than the previous calendar unit -- `previous_range`
+        owns that rule, and the frontend's `previousRange` mirrors it, so the
+        delta a reader sees is the one the server would have computed.
+        """
+        previous_from, previous_to = periods.previous_range(date_from, date_to)
+        income, expenditure = self._income_expenditure(
+            company_ids, previous_from, previous_to)
+        return {
+            'window': {
+                'from': previous_from.isoformat(),
+                'to': previous_to.isoformat(),
+                'label': periods.range_description(previous_from, previous_to),
+            },
+            'income': _money(income),
+            'expenditure': _money(expenditure),
+            'result': _money(income - expenditure),
+        }
 
     # ------------------------------------------------------------------
     # attention
@@ -445,13 +565,15 @@ class FinanceService:
         how many are sitting there. A month-end that will not reconcile usually
         starts here.
         """
-        company_ids = self.company_ids()
-        if not company_ids:
-            return self._envelope({'has_scope': False, 'groups': [], 'total': 0})
+        refusal = self._guard(groups=[], total=0)
+        if refusal is not None:
+            return refusal
 
-        entries = JournalEntry.objects.filter(company_id__in=company_ids)
-        if self.context.date_to is not None:
-            entries = entries.filter(date__lte=self.context.date_to)
+        company_ids = self.company_ids()
+        _, date_to = self.context.resolved_range()
+
+        entries = JournalEntry.objects.filter(
+            company_id__in=company_ids, date__lte=date_to)
 
         unposted = entries.exclude(status__in=POSTED_STATUSES).exclude(
             status__in=('ARCHIVED', 'CANCELLED', 'REVERSED'))
@@ -482,7 +604,15 @@ class FinanceService:
             })
 
         return self._envelope({
+            'needs_company': False,
             'has_scope': True,
             'total': sum(group['count'] for group in groups),
             'groups': groups,
+            # `finance.alerts` replaced this widget in catalogue version 19: the
+            # unposted backlog is now one of eleven derived signals rather than
+            # the whole panel. The route stays mounted for one release because
+            # unmounting it would also unregister its permission pair, and the
+            # dashboard no longer asks for it.
+            'deprecated': True,
+            'superseded_by': '/api/analytics/finance/alerts/',
         })

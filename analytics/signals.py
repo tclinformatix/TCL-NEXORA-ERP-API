@@ -1,0 +1,111 @@
+"""
+Cache invalidation: a write to the ledger retires the widgets that read it.
+
+## One receiver, not thirty
+
+The receivers below are connected with **no sender**, and dispatch on
+`sender._meta.label_lower`. Connecting per model would mean importing thirty
+model classes into this module at startup -- across `accounting`,
+`procurement`, `project_management` and `system_manager` -- which is both slow
+and a fine way to create an import cycle with an app that imports analytics
+back. The label is a string the ORM already has.
+
+## Why domains rather than keys
+
+Nobody maintains a list of which cache entries a `JournalLine` write affects.
+A model maps to one or more DOMAINS, a domain has a version counter, and every
+provider's key embeds the versions of the domains it declared. Bumping a
+counter retires every entry that read that data, whatever the scope or window,
+at a cost of one INCR.
+
+## Everything is on_commit, and nothing can raise
+
+A rolled-back transaction must not have invalidated anything, so the bump waits
+for the commit. And a cache outage must never roll back a posting: the whole
+body is wrapped, because the alternative is that Redis being briefly down makes
+the ledger unwritable.
+"""
+import logging
+
+from django.db import transaction
+from django.db.models.signals import post_delete, post_save
+from django.dispatch import receiver
+
+from analytics.core import cache as analytics_cache
+from analytics.core.cache import (
+    DOMAIN_APPROVAL, DOMAIN_BUDGET, DOMAIN_CASH, DOMAIN_CONFIG, DOMAIN_LEDGER,
+    DOMAIN_PAYABLES, DOMAIN_RECONCILIATION,
+)
+
+logger = logging.getLogger(__name__)
+
+#: `app_label.modelname` (lower case, as `Meta.label_lower` gives it) -> domains.
+#:
+#: A model may feed several. `JournalEntry` is the clearest case: posting one
+#: moves a balance (ledger), can settle a payable (payables) and clears an
+#: approval (approval), and a reader watching any of those three should see it.
+DOMAIN_MODELS = {
+    # --- the ledger itself
+    'accounting.journalentry': (DOMAIN_LEDGER, DOMAIN_APPROVAL),
+    'accounting.journalline': (DOMAIN_LEDGER,),
+    'accounting.account': (DOMAIN_LEDGER, DOMAIN_CONFIG),
+
+    # --- payables. Both live under the `procurement` app label despite sitting
+    # in `vendor_bill/` and `purchase_payable/` sub-packages; the label is what
+    # the signal dispatches on, and the package name would silently match
+    # nothing. `test_cache_invalidation` pins every key in this table against
+    # the real model registry for exactly that reason.
+    'procurement.vendorbill': (DOMAIN_PAYABLES, DOMAIN_LEDGER),
+    'procurement.purchasepayablerecord': (DOMAIN_PAYABLES,),
+
+    # --- cash and treasury
+    'bank_management.bankaccount': (DOMAIN_CASH, DOMAIN_CONFIG),
+    'bank_management.banktransaction': (DOMAIN_CASH,),
+    'cash_management.restrictedcashtag': (DOMAIN_CASH,),
+    'cheque_management.cheque': (DOMAIN_CASH,),
+    'cash_forecasting.cashforecast': (DOMAIN_CASH,),
+    'cash_forecasting.cashforecastline': (DOMAIN_CASH,),
+
+    # --- reconciliation
+    'bank_reconciliation.bankstatement': (DOMAIN_RECONCILIATION,),
+    'bank_reconciliation.bankstatementline': (DOMAIN_RECONCILIATION,),
+    'bank_reconciliation.reconciliation': (DOMAIN_RECONCILIATION,),
+
+    # --- money out and in, which are also approvals
+    'payment_management.payment': (DOMAIN_APPROVAL, DOMAIN_CASH),
+    'receipt_management.receipt': (DOMAIN_APPROVAL, DOMAIN_CASH),
+
+    # --- the signatory engine behind every approval queue
+    'system_manager.erpsignatoryapproval': (DOMAIN_APPROVAL,),
+
+    # --- budget variance, materialised by a sync the dashboard only reads
+    'planning_and_forecasting.budgetvariance': (DOMAIN_BUDGET,),
+
+    # --- configuration that decides whether a widget can answer at all
+    'bank_management.treasuryaccountingconfig': (DOMAIN_CONFIG,),
+    'payroll_accounting.payrollaccountingconfig': (DOMAIN_CONFIG,),
+    'accounting.fiscalperiod': (DOMAIN_CONFIG,),
+    'accounting.fiscalyear': (DOMAIN_CONFIG,),
+}
+
+
+def _bump_for(sender):
+    domains = DOMAIN_MODELS.get(sender._meta.label_lower)
+    if not domains:
+        return
+    try:
+        transaction.on_commit(lambda: analytics_cache.bump_domains(domains))
+    except Exception:
+        # A cache outage must never roll back a ledger write.
+        logger.exception(
+            'Analytics cache invalidation failed for %s', sender._meta.label_lower)
+
+
+@receiver(post_save)
+def _invalidate_on_save(sender, **kwargs):
+    _bump_for(sender)
+
+
+@receiver(post_delete)
+def _invalidate_on_delete(sender, **kwargs):
+    _bump_for(sender)
