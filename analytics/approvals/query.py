@@ -132,13 +132,18 @@ class PendingApprovalQuery:
         Only the tasks that actually have a candidate row are loaded, and only
         three columns of them.
         """
-        keys = {(row.task_content_type_id, row.task_object_id) for row in candidates}
-        if not keys:
+        object_ids_by_type = defaultdict(set)
+        for row in candidates:
+            object_ids_by_type[row.task_content_type_id].add(row.task_object_id)
+        if not object_ids_by_type:
             return {}
 
+        # One OR arm per content type, not per task. A per-task OR reached
+        # 7,200 arms for a busy approver, and planning it grew a single Postgres
+        # backend to 1.4 GB and got the server OOM-killed.
         task_filter = Q()
-        for content_type_id, object_id in keys:
-            task_filter |= Q(task_content_type_id=content_type_id, task_object_id=object_id)
+        for content_type_id, object_ids in object_ids_by_type.items():
+            task_filter |= Q(task_content_type_id=content_type_id, task_object_id__in=object_ids)
 
         siblings = defaultdict(list)
         rows = (
