@@ -361,7 +361,7 @@ class RequisitionViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    @require_hrm_permission('requisition-list', 'update')
+    @require_hrm_permission('requisition-list', 'submit')
     @action(detail=True, methods=['POST'], url_path='submit-requisition', permission_classes=[IsAuthenticated])
     def submit_requisition(self, request, pk=None):
         """Submit a requisition (DRAFT -> SUBMITTED)"""
