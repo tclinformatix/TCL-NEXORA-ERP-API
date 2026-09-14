@@ -7,10 +7,13 @@ each rule; the short version:
 * **Wave 6 owns the GL.** All 7,560 vouchers migrate, including the 3,525 KGeCom
   auto-generated from GRNs, cheques and issues. Wave 11 replays those documents
   for the *stock* ledger with journal posting suppressed, so nothing posts twice.
-* **Non-virtual lines only.** ``IsVirtual = 1`` lines are KGeCom's second,
-  inventory-side entry pair, and that pair is internally unbalanced — it credits
-  the invoice value but debits only the goods value, dropping freight. The
-  financial pair balances; the inventory side is rebuilt by wave 11.
+* **All active lines, virtual or not.** ``IsVirtual = 1`` marks the second
+  entry pair KGeCom writes on every Material Receive Voucher. It was excluded
+  until 2026-09-14, but KGeCom's own trial balance and ledger never filter on
+  it, and a bulk correction KGeCom ran after 2 Aug 2026 flipped it
+  inconsistently — 487 MRVs stopped balancing on non-virtual lines alone. With
+  every active line, all 3,154 MRVs balance and the ledger mirrors KGeCom's
+  books. Wave 11 still posts no journals, so nothing is counted twice.
 * **Every entry balances.** An imbalance is plugged with one Suspense line;
   anything over 10,000 Tk is posted DRAFT so a human sees it.
 * **Vendor lines carry the subsidiary tag**, per the architecture decision
@@ -200,14 +203,17 @@ class VoucherUpsertMigrator(UpsertMigrator):
         columns = [c[0] for c in self.cursor.description]
         vouchers = [dict(zip(columns, row)) for row in self.cursor.fetchall()]
 
-        # Active, non-virtual, non-zero only. Every exclusion here is a recorded
-        # decision, not a convenience — see the plan file.
+        # Active, non-zero lines — virtual or not. Every exclusion here is a
+        # recorded decision, not a convenience — see the plan file. IsVirtual is
+        # deliberately NOT filtered: KGeCom's own trial balance and ledger ignore
+        # it, and its Aug-2026 bulk correction flipped it inconsistently on MRVs
+        # (09_WAVE6_JOURNAL.md, "Amendment 2026-09-14").
         self.cursor.execute(
             "SELECT d.VoucherDetailId, d.VoucherId, d.Accounting_CostCenterFk, "
             "d.AccountHeadId, d.DebitAmount, d.CreditAmount, d.Particular "
             "FROM dbo.VoucherDetail d "
             "JOIN dbo.Voucher v ON v.VoucherId = d.VoucherId AND v.CompanyId = ? "
-            "WHERE d.IsActive = 1 AND d.IsVirtual = 0 "
+            "WHERE d.IsActive = 1 "
             "  AND (ISNULL(d.DebitAmount,0) <> 0 OR ISNULL(d.CreditAmount,0) <> 0) "
             "ORDER BY d.VoucherId, d.VoucherDetailId",
             (self.config.COMPANY_ID_OLD,),
@@ -254,7 +260,7 @@ class VoucherUpsertMigrator(UpsertMigrator):
         lines = row.get('_lines') or []
         if not lines:
             raise SkipRow(
-                'voucher has no postable lines after removing virtual, '
+                'voucher has no postable lines after removing '
                 'deactivated and zero-amount rows',
                 voucher_id=old_id, voucher_no=row.get('VoucherNo'),
             )

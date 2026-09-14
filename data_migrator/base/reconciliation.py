@@ -215,7 +215,6 @@ def build_checks():
         """SELECT COUNT(*) FROM dbo.Voucher v WHERE v.CompanyId = ?
            AND EXISTS (SELECT 1 FROM dbo.VoucherDetail d
                        WHERE d.VoucherId = v.VoucherId AND d.IsActive = 1
-                         AND d.IsVirtual = 0
                          AND (ISNULL(d.DebitAmount,0) <> 0
                               OR ISNULL(d.CreditAmount,0) <> 0))""",
         ('journal', 'journal_entries'),
@@ -297,7 +296,7 @@ def build_checks():
              AND EXISTS (SELECT 1 FROM dbo.VoucherDetail d
                          JOIN dbo.Voucher v ON v.VoucherId = d.VoucherId
                          WHERE d.VoucherDetailId = br.VoucherDetailId
-                           AND d.IsActive = 1 AND d.IsVirtual = 0
+                           AND d.IsActive = 1
                            AND v.IsActive = 1 AND v.IsSubmit = 1
                            AND (ISNULL(d.DebitAmount,0) <> 0
                                 OR ISNULL(d.CreditAmount,0) <> 0))""",
@@ -357,12 +356,13 @@ def _money_checks():
             'journal debit total',
             """SELECT SUM(ISNULL(d.DebitAmount, 0)) FROM dbo.VoucherDetail d
                JOIN dbo.Voucher v ON v.VoucherId = d.VoucherId AND v.CompanyId = ?
-               WHERE d.IsActive = 1 AND d.IsVirtual = 0
+               WHERE d.IsActive = 1
                  AND (ISNULL(d.DebitAmount,0) <> 0 OR ISNULL(d.CreditAmount,0) <> 0)""",
             journal_debit,
-            note=("KGeCom's own books are out of balance by 17,205,745; wave 6 adds "
-                  "a Suspense line per unbalanced voucher, so the target is higher "
-                  "on both sides by design"),
+            note=("virtual lines included since 2026-09-14; KGeCom's own books stay "
+                  "out of balance on its one-sided BPV/CON/CPV/JV vouchers, and wave 6 "
+                  "adds a Suspense line per unbalanced voucher, so the target is "
+                  "higher by design"),
             tolerance=Decimal('80000')),
         Money(
             'requisition line value',

@@ -12,7 +12,8 @@ position::
     for index, line in enumerate(resolved, start=1)
 
 over a source query that is ``ORDER BY d.VoucherId, d.VoucherDetailId`` and
-filtered to ``IsActive = 1 AND IsVirtual = 0 AND (Debit <> 0 OR Credit <> 0)``.
+filtered to ``IsActive = 1 AND (Debit <> 0 OR Credit <> 0)`` — virtual lines
+included since 2026-09-14, matching wave 6.
 So a detail's ``line_no`` is its rank inside that filtered, ordered set.
 
 **A reconstructed position is a guess until something confirms it**, and a
@@ -44,7 +45,7 @@ LINE_SQL = (
     "d.DebitAmount, d.CreditAmount "
     "FROM dbo.VoucherDetail d "
     "JOIN dbo.Voucher v ON v.VoucherId = d.VoucherId AND v.CompanyId = ? "
-    "WHERE d.IsActive = 1 AND d.IsVirtual = 0 "
+    "WHERE d.IsActive = 1 "
     "  AND (ISNULL(d.DebitAmount,0) <> 0 OR ISNULL(d.CreditAmount,0) <> 0) "
     "ORDER BY d.VoucherId, d.VoucherDetailId"
 )
@@ -160,11 +161,11 @@ class JournalLineBridge:
         detail_id = int(detail_id)
         placed = self._position.get(detail_id)
         if placed is None:
-            # The detail exists but wave 6 excluded it — deactivated, virtual
-            # or zero-amount. There is no journal line to tick.
+            # The detail exists but wave 6 excluded it — deactivated or
+            # zero-amount. There is no journal line to tick.
             raise Unresolved(
                 'voucher line was excluded from the general ledger '
-                '(deactivated, virtual or zero-amount), so no journal line exists',
+                '(deactivated or zero-amount), so no journal line exists',
                 detail_id=detail_id,
             )
         voucher_id, line_no = placed

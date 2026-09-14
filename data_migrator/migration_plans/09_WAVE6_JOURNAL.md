@@ -260,5 +260,60 @@ Expect that difference and do not treat it as a migration defect.
 | 2026-08-24 | Live run #1 | 7,290 entries / 28,501 lines; **4 entries out by 0.001** |
 | 2026-08-25 | Precision fix + reset (35,791 rows) | quantise to the model's own 3 dp before summing; tolerance below one storable unit |
 | 2026-08-25 | Live run #2 | 7,290 entries / 28,505 lines, 713 plugs, 39 DRAFT, 0 failed |
+
+---
+
+## Amendment 2026-09-14 — virtual lines are now migrated
+
+**Supersedes "Resolved: migrate non-virtual lines only" above.**
+
+### What happened
+
+Against the 1 Sep 2026 restore (`TCL_01092026.bak`), the unchanged migrator's
+dry run for production (`TCL-ERP-PROD`) produced **533 material imbalances
+posted DRAFT** (was 39) and 779 Suspense plugs. Restoring the 2 Aug backup
+side by side as `KGConstructionDB_20260802` and diffing `VoucherDetail` by
+`VoucherDetailId` proved KGeCom ran a bulk correction on old MRVs after 2 Aug:
+
+| Change (old vouchers only) | Lines | Vouchers |
+|---|---|---|
+| `4701` Store & Stock Adjustment amount changed (freight fix) | 1,601 | 1,605 |
+| real `4101` expense line flipped to `IsVirtual = 1` | 538 | 533 |
+| real `4701` line flipped to virtual | 175 | 111 |
+
+Worked example `MRV-0049` / voucher 773293 (the one quoted above): detail 7378
+`4101001001001` Dr 916,095 went real → virtual, and detail 7383 `4701` Cr went
+954,994.996 → 916,095. The matching `1305` inventory line stayed virtual, so
+the non-virtual set lost its debit. A further 70 MRVs now carry inventory at
+landed cost while keeping the freight expense line real.
+
+### Why the flag cannot be trusted, and what KGeCom itself does
+
+* `AccountingVoucherReport` / `MultipleVoucherGet` (the voucher print) filter
+  `IsVirtual = 0`; **no trial-balance, ledger or balance-sheet procedure
+  mentions `IsVirtual`**. KGeCom's books count every active line.
+* Virtual lines exist **only on MRVs** (all 3,154 of them).
+* No `BankReconciliation` tick sits on a virtual line.
+
+### Decision
+
+Migrate **every active, non-zero line**, virtual or not. Simulated on the
+1 Sep source before any code changed:
+
+| | non-virtual only | all active lines |
+|---|---|---|
+| MRV material imbalances | 487 | **0** |
+| MRV any imbalance | 1,203 | **0** |
+| Other voucher types | unchanged | unchanged (genuine one-sided BPV/CON/CPV/JV) |
+| Vouchers made worse | — | **0** |
+
+Rejected alternatives: account-classification repairs of the flag fixed 417–421
+MRVs but left 66–70 material and broke CPV/JV/ADJV vouchers — heuristics on a
+flag the source edits between backups. Wave 11 still posts no journals, so the
+now-included consumption pair (`4101…` / `4701`) is not counted twice.
+
+Changed consistently: `voucher_upsert_migrator.fetch_source`,
+`journal_line_bridge.LINE_SQL` (wave 12 positions), and the three wave 6/12
+checks in `base/reconciliation.py`.
 | 2026-08-25 | Trial-balance verification | 915/918 accounts tie to the cent; Dr == Cr exactly; 0 unbalanced entries |
 | 2026-08-25 | Idempotency re-run | 0 created, 0 updated, 7,290 unchanged in 17.3s — PASS |
