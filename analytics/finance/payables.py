@@ -52,7 +52,7 @@ BUCKET_LABELS = {
 OVERDUE_BUCKET = '90_plus'
 
 
-class _ScopedPayables(PayablesReportUtils):
+class ScopedPayables(PayablesReportUtils):
     """
     `PayablesReportUtils` with the company handed to it rather than sniffed.
 
@@ -71,6 +71,10 @@ class _ScopedPayables(PayablesReportUtils):
 
     def _company(self):
         return self._scoped_company
+
+
+# Public since the procurement tab's supplier payables read through it too.
+_ScopedPayables = ScopedPayables
 
 
 @register

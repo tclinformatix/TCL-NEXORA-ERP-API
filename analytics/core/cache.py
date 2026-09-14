@@ -64,10 +64,11 @@ DOMAIN_BUDGET = 'budget'                  # BudgetVariance and friends
 DOMAIN_APPROVAL = 'approval'              # ERPSignatoryApproval, Payment, Receipt
 DOMAIN_RECONCILIATION = 'reconciliation'  # BankStatement, Reconciliation
 DOMAIN_CONFIG = 'config'                  # TreasuryAccountingConfig, FiscalPeriod
+DOMAIN_PROCUREMENT = 'procurement'        # PO, raise, RFQ, comparison, GRN, bill
 
 DOMAINS = (
     DOMAIN_LEDGER, DOMAIN_PAYABLES, DOMAIN_CASH, DOMAIN_BUDGET,
-    DOMAIN_APPROVAL, DOMAIN_RECONCILIATION, DOMAIN_CONFIG,
+    DOMAIN_APPROVAL, DOMAIN_RECONCILIATION, DOMAIN_CONFIG, DOMAIN_PROCUREMENT,
 )
 
 # Standard TTLs, referenced by providers so the volatility policy is stated in

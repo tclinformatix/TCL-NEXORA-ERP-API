@@ -34,7 +34,7 @@ from django.dispatch import receiver
 from analytics.core import cache as analytics_cache
 from analytics.core.cache import (
     DOMAIN_APPROVAL, DOMAIN_BUDGET, DOMAIN_CASH, DOMAIN_CONFIG, DOMAIN_LEDGER,
-    DOMAIN_PAYABLES, DOMAIN_RECONCILIATION,
+    DOMAIN_PAYABLES, DOMAIN_PROCUREMENT, DOMAIN_RECONCILIATION,
 )
 
 logger = logging.getLogger(__name__)
@@ -55,8 +55,18 @@ DOMAIN_MODELS = {
     # the signal dispatches on, and the package name would silently match
     # nothing. `test_cache_invalidation` pins every key in this table against
     # the real model registry for exactly that reason.
-    'procurement.vendorbill': (DOMAIN_PAYABLES, DOMAIN_LEDGER),
-    'procurement.purchasepayablerecord': (DOMAIN_PAYABLES,),
+    'procurement.vendorbill': (DOMAIN_PAYABLES, DOMAIN_LEDGER, DOMAIN_PROCUREMENT),
+    'procurement.purchasepayablerecord': (DOMAIN_PAYABLES, DOMAIN_PROCUREMENT),
+
+    # --- the purchase-to-pay documents behind the procurement tab. Line items
+    # are included: receiving and billing move their counters without saving
+    # the order header.
+    'procurement.purchaseorder': (DOMAIN_PROCUREMENT,),
+    'procurement.purchaseorderlineitems': (DOMAIN_PROCUREMENT,),
+    'procurement.requisitionraisedforpo': (DOMAIN_PROCUREMENT,),
+    'procurement.requestforquotation': (DOMAIN_PROCUREMENT,),
+    'procurement.supplierquotationcomparison': (DOMAIN_PROCUREMENT,),
+    'manage_material_recieve.goodsreceiptnote': (DOMAIN_PROCUREMENT,),
 
     # --- cash and treasury
     'bank_management.bankaccount': (DOMAIN_CASH, DOMAIN_CONFIG),

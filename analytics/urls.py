@@ -66,5 +66,11 @@ urlpatterns = [
          name='analytics-procurement-series'),
     path('procurement/attention/', ProcurementAnalyticsViewSet.as_view({'get': 'attention'}),
          name='analytics-procurement-attention'),
+    path('procurement/prices/', ProcurementAnalyticsViewSet.as_view({'get': 'prices'}),
+         name='analytics-procurement-prices'),
+    path('procurement/payables/', ProcurementAnalyticsViewSet.as_view({'get': 'payables'}),
+         name='analytics-procurement-payables'),
+    path('procurement/work/', ProcurementAnalyticsViewSet.as_view({'get': 'work'}),
+         name='analytics-procurement-work'),
     path('', include(router.urls)),
 ]
