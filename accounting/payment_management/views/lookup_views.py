@@ -166,10 +166,13 @@ class PaymentLookupUtils:
         search = self._search()
         if search:
             qs = qs.filter(Q(cheque_book_no__icontains=search) | Q(cheque_book_name__icontains=search))
+        # Counted in the same query rather than one count per book.
+        from django.db.models import Count
+        qs = qs.annotate(available_leaves=Count(
+            'leaves', filter=Q(leaves__status=ChequeLeafStatus.AVAILABLE)))
         out = []
         for b in qs.order_by('-created_at')[:_LIMIT]:
-            available = ChequeLeaf.objects.filter(
-                cheque_book=b, status=ChequeLeafStatus.AVAILABLE).count()
+            available = b.available_leaves
             if available <= 0:
                 continue  # no leaf to write a cheque on
             out.append({

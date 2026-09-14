@@ -21,6 +21,7 @@ Authentication Flow:
 5. Return structured user data or raise appropriate exceptions
 """
 
+import base64
 import requests
 import hashlib
 import hmac
@@ -30,8 +31,33 @@ import logging
 from django.conf import settings
 from django.core.cache import cache
 
+from .http_session import get_session
+from .local_cache import LocalTTLCache
+
 # Configure logging for authentication events
 logger = logging.getLogger(__name__)
+
+# Every authenticated request validates its token, so even a Redis hit — a round
+# trip to a remote server plus JSON/zlib decoding — is paid constantly. A short
+# per-process layer in front of Redis absorbs the repeats of a busy session.
+LOCAL_AUTH_CACHE_TTL = 30
+_local_auth_cache = LocalTTLCache(maxsize=4096, ttl=LOCAL_AUTH_CACHE_TTL)
+
+
+def _seconds_until_expiry(token):
+    """
+    Seconds left before the JWT's `exp`, or None if it cannot be read.
+
+    Decoded without verification: HRM has already verified the token, and this
+    is only used to stop a cached validation from outliving the token itself.
+    """
+    try:
+        payload_segment = token.split('.')[1]
+        padded = payload_segment + '=' * (-len(payload_segment) % 4)
+        exp = json.loads(base64.urlsafe_b64decode(padded)).get('exp')
+        return int(exp - time.time()) if exp else None
+    except (IndexError, ValueError, TypeError, AttributeError):
+        return None
 
 
 class AuthenticationError(Exception):
@@ -169,6 +195,12 @@ class HRMAuthClient:
         logger.debug(f"Generated cache key: {cache_key[:20]}...")
         return cache_key
     
+    @staticmethod
+    def _cache_ttl_for(token, ttl):
+        """`ttl`, shortened so a cached validation never outlives the token."""
+        remaining = _seconds_until_expiry(token)
+        return ttl if remaining is None else min(ttl, remaining)
+
     @classmethod
     def validate_token(cls, token):
         """
@@ -234,11 +266,16 @@ class HRMAuthClient:
         
         # Step 1: Check cache for existing validation result
         cache_key = cls._get_cache_key(token)
+        cached_result = _local_auth_cache.get(cache_key)
+        if cached_result:
+            return dict(cached_result)
+
         cached_result = cache.get(cache_key)
-        
+
         if cached_result:
             logger.debug(f"Authentication cache hit for user: {cached_result.get('username', 'unknown')}")
-            return cached_result
+            _local_auth_cache.set(cache_key, cached_result, cls._cache_ttl_for(token, LOCAL_AUTH_CACHE_TTL))
+            return dict(cached_result)
         
         logger.debug("Authentication cache miss, validating with HRM service")
         
@@ -279,7 +316,7 @@ class HRMAuthClient:
             logger.debug(f"Sending token validation request to HRM service: {settings.HRM_AUTH_URL}")
             
             # Send POST request to HRM service
-            response = requests.post(
+            response = get_session().post(
                 settings.HRM_AUTH_URL,
                 headers=headers,
                 data=body,
@@ -326,9 +363,11 @@ class HRMAuthClient:
                         logger.error(f"HRM service response missing required fields: {missing_fields}")
                         raise AuthenticationError("Authentication service returned incomplete data", 503)
                     
-                    # Cache successful validation result
-                    cache_ttl = getattr(settings, 'AUTH_CACHE_TTL', 300)  # Default 5 minutes
-                    cache.set(cache_key, result, cache_ttl)
+                    # Cache successful validation result, never past the token's own expiry
+                    cache_ttl = cls._cache_ttl_for(token, getattr(settings, 'AUTH_CACHE_TTL', 300))
+                    if cache_ttl > 0:
+                        cache.set(cache_key, result, cache_ttl)
+                        _local_auth_cache.set(cache_key, result, min(cache_ttl, LOCAL_AUTH_CACHE_TTL))
                     
                     logger.info(f"Token validated successfully for user: {result.get('username')} "
                               f"(ID: {result.get('user_id')})")

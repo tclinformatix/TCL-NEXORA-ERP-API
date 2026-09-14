@@ -32,7 +32,7 @@ class AccountingMovementUtils:
     def fetch_all_accounts_list(self):
         try:
             user_companies = self.user_access_service_utils.get_user_company()[1]
-            accounts = Account.objects.filter(company__in=user_companies,is_active=True).annotate(has_children_db=Exists(Account.objects.filter(parent=OuterRef("pk")))).filter(has_children_db=True)
+            accounts = Account.objects.select_related('parent').filter(company__in=user_companies,is_active=True).annotate(has_children_db=Exists(Account.objects.filter(parent=OuterRef("pk")))).filter(has_children_db=True)
             return AccountListSerializer(accounts,many=True).data
         except Exception as e:
             logger.error(

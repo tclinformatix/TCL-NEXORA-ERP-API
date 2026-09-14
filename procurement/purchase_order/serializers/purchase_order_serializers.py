@@ -57,7 +57,8 @@ class POListSerializer(serializers.ModelSerializer):
         ]
 
     def get_line_items_count(self, obj):
-        return obj.line_items.count()
+        annotated = getattr(obj, 'line_items_total', None)  # set by fetch_pos
+        return annotated if annotated is not None else obj.line_items.count()
     
     def get_requisition_no(self, obj):
         """
@@ -68,6 +69,8 @@ class POListSerializer(serializers.ModelSerializer):
         """
         if obj.requisition_id and obj.requisition.requisition_no_id:
             return obj.requisition.requisition_no.requisition_no
+        if hasattr(obj, 'first_tagged_requisition_no'):  # set by fetch_pos
+            return obj.first_tagged_requisition_no
         first = obj.line_items.filter(tagged_requisition_line__isnull=False).first()
         if first:
             return first.tagged_requisition_line.requisition.requisition_no

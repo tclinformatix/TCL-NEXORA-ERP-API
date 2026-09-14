@@ -618,29 +618,41 @@ class AccountUtils:
     
     def _get_account_statistics(self, accounts):
         """Get statistics for accounts"""
-        total = accounts.count()
-        active = accounts.filter(is_active=True).count()
-        inactive = accounts.filter(is_active=False).count()
-        headers = accounts.filter(is_header=True).count()
-        mother_coa = accounts.filter(
-            coa_entity_type='',
-            coa_entity_id=''
-        ).count()
-        synced = accounts.filter(is_synced_from_mother=True).count()
-        
+        # Three queries in total. This used to re-run the account queryset once per
+        # figure, per account type and per entity type.
+        from django.db.models import Count, Q
+        summary = accounts.order_by().aggregate(
+            total=Count('pk'),
+            active=Count('pk', filter=Q(is_active=True)),
+            inactive=Count('pk', filter=Q(is_active=False)),
+            headers=Count('pk', filter=Q(is_header=True)),
+            mother_coa=Count('pk', filter=Q(coa_entity_type='', coa_entity_id='')),
+            synced=Count('pk', filter=Q(is_synced_from_mother=True)),
+        )
+        total = summary['total']
+        active = summary['active']
+        inactive = summary['inactive']
+        headers = summary['headers']
+        mother_coa = summary['mother_coa']
+        synced = summary['synced']
+
         # Count by account type
-        type_counts = {}
-        for acc_type, acc_type_display in Account.ACCOUNT_TYPES:
-            count = accounts.filter(account_type=acc_type).count()
-            type_counts[acc_type_display] = count
-        
+        by_type = dict(
+            accounts.order_by().values_list('account_type').annotate(n=Count('pk'))
+        )
+        type_counts = {
+            acc_type_display: by_type.get(acc_type, 0)
+            for acc_type, acc_type_display in Account.ACCOUNT_TYPES
+        }
+
         # Count by COA entity
-        entity_counts = {}
-        for entity_type in accounts.values_list('coa_entity_type', flat=True).distinct():
-            if entity_type:
-                count = accounts.filter(coa_entity_type=entity_type).count()
-                entity_counts[entity_type] = count
-        
+        entity_counts = {
+            entity_type: count
+            for entity_type, count in accounts.order_by()
+            .values_list('coa_entity_type').annotate(n=Count('pk'))
+            if entity_type
+        }
+
         return {
             'total_accounts': total,
             'active_accounts': active,

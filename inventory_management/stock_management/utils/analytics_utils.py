@@ -180,10 +180,20 @@ class InventoryAnalyticsUtils:
         today = date.today()
         buckets = {'0-30': _ZERO, '31-60': _ZERO, '61-90': _ZERO, '90+': _ZERO}
         rows = []
+        balances = list(balances)
+        # One grouped query for every (item, warehouse) anchor, instead of a ledger
+        # scan per balance row.
+        from django.db.models import Min
+        earliest_inbound = {}
+        if balances:
+            anchors = InventoryStockLedger.objects.filter(
+                item_id__in={b.item_id for b in balances},
+                warehouse_id__in={b.warehouse_id for b in balances},
+                quantity_in__gt=0, is_reversal=False,
+            ).values('item_id', 'warehouse_id').annotate(earliest=Min('date'))
+            earliest_inbound = {(a['item_id'], a['warehouse_id']): a['earliest'] for a in anchors}
         for b in balances:
-            earliest = InventoryStockLedger.objects.filter(
-                item=b.item, warehouse=b.warehouse, quantity_in__gt=0, is_reversal=False,
-            ).order_by('date').values_list('date', flat=True).first()
+            earliest = earliest_inbound.get((b.item_id, b.warehouse_id))
             age_days = (today - earliest).days if earliest else 0
             bucket = ('0-30' if age_days <= 30 else '31-60' if age_days <= 60
                       else '61-90' if age_days <= 90 else '90+')

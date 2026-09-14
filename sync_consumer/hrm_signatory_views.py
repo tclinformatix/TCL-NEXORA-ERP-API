@@ -433,52 +433,88 @@ class HRMSignatoryCheckExistingLayersView(HRMSignatoryBaseView):
             return self._error(e, STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+def _signatory_details_payload(snapshot, task_type, employee_id, all_false_param):
+    """The signatory-details body for one task, shared by the single and bulk reads."""
+    fake_request = _FakeRequest(employee_id) if employee_id else _FakeRequest(None)
+    # Caller can force all can_approve/can_reject/can_override_* flags
+    # to False explicitly (e.g. a read-only display context); falls
+    # back to the old default of "no employee_id -> all false" when
+    # not specified.
+    if isinstance(all_false_param, bool):
+        all_false = all_false_param
+    elif all_false_param is not None:
+        all_false = str(all_false_param).lower() == 'true'
+    else:
+        all_false = not employee_id
+    if all_false and not employee_id:
+        # A read-only look at the chain by a service — HRM's display pages,
+        # reconcile_signatory_states — rather than by a signatory.
+        # get_signatory_details refuses a caller with neither an employee
+        # profile nor superuser, so every such read failed. As superuser it
+        # lists the chain, and all_false still forces every can_* flag off,
+        # so nothing is granted.
+        fake_request.user.is_superuser = True
+    details = ERPSignatoryApprovalUtils.get_signatory_details(
+        fake_request, snapshot, all_false=all_false
+    )
+    content_type = ContentType.objects.get_for_model(HRMTaskSnapshot)
+    # Where the current round stands, read from the layer rows. HRM's
+    # reconcile_signatory_states uses this to apply a decision whose
+    # callback never arrived.
+    overall_status, final_actor = chain_outcome(snapshot)
+    return {
+        'success': True,
+        'overall_status': overall_status,
+        'final_actor': final_actor,
+        'snapshot_status': snapshot.status,
+        # Same identifiers the override-approve/override-reject
+        # endpoints expect as task_content_type_id/task_object_id
+        # — included here so the caller never has to derive them
+        # separately.
+        'task_type':task_type,
+        'task_content_type_id': content_type.id,
+        'task_object_id': str(snapshot.hrm_object_id),
+        'data': details,
+    }
+
+
+def _can_act_payload(snapshot, employee_id):
+    """The can-employee-action body for one task, shared by the single and bulk reads."""
+    employee = _get_employee(employee_id)
+    can_action, message = ERPSignatoryApproval.can_employee_action_now(
+        employee, snapshot, allow_time=True
+    )
+    # Last-layer signatories can always override-approve/override-reject
+    # the whole task (see ERPSignatoryApproval.override_approve /
+    # override_reject) regardless of engine.allow_roles_to_override and
+    # regardless of whether earlier layers are still pending —
+    # can_employee_action_now alone doesn't grant that (its override
+    # branch is gated behind allow_roles_to_override), so without this
+    # a last-layer signatory would be told "not your turn" even though
+    # override_approve would succeed for them right now. Same pattern
+    # already used by accounting/journal/serializers.py and
+    # boq_budgeting_line_serializer.py for their own can-edit checks.
+    if not can_action:
+        content_type = ContentType.objects.get_for_model(snapshot)
+        if ERPSignatoryApproval._is_last_layer_signatory(employee, content_type, str(snapshot.pk)):
+            can_action = True
+            message = "Authorized via last-layer override permission."
+    return {'success': True, 'can_action': can_action, 'message': message}
+
+
 class HRMSignatoryDetailsView(HRMSignatoryBaseView):
     """GET ?task_type=&hrm_object_id=&employee_id=&all_false="""
 
     def get(self, request):
         try:
             snapshot = _get_snapshot(request.query_params)
-            employee_id = request.query_params.get('employee_id')
-            task_type = request.query_params.get('task_type')
-            fake_request = _FakeRequest(employee_id) if employee_id else _FakeRequest(None)
-            # Caller can force all can_approve/can_reject/can_override_* flags
-            # to False explicitly (e.g. a read-only display context); falls
-            # back to the old default of "no employee_id -> all false" when
-            # not specified.
-            all_false_param = request.query_params.get('all_false')
-            all_false = (all_false_param.lower() == 'true') if all_false_param is not None else not employee_id
-            if all_false and not employee_id:
-                # A read-only look at the chain by a service — HRM's display pages,
-                # reconcile_signatory_states — rather than by a signatory.
-                # get_signatory_details refuses a caller with neither an employee
-                # profile nor superuser, so every such read failed. As superuser it
-                # lists the chain, and all_false still forces every can_* flag off,
-                # so nothing is granted.
-                fake_request.user.is_superuser = True
-            details = ERPSignatoryApprovalUtils.get_signatory_details(
-                fake_request, snapshot, all_false=all_false
-            )
-            content_type = ContentType.objects.get_for_model(HRMTaskSnapshot)
-            # Where the current round stands, read from the layer rows. HRM's
-            # reconcile_signatory_states uses this to apply a decision whose
-            # callback never arrived.
-            overall_status, final_actor = chain_outcome(snapshot)
             return Response(
-                {
-                    'success': True,
-                    'overall_status': overall_status,
-                    'final_actor': final_actor,
-                    'snapshot_status': snapshot.status,
-                    # Same identifiers the override-approve/override-reject
-                    # endpoints expect as task_content_type_id/task_object_id
-                    # — included here so the caller never has to derive them
-                    # separately.
-                    'task_type':task_type,
-                    'task_content_type_id': content_type.id,
-                    'task_object_id': str(snapshot.hrm_object_id),
-                    'data': details,
-                },
+                _signatory_details_payload(
+                    snapshot,
+                    request.query_params.get('task_type'),
+                    request.query_params.get('employee_id'),
+                    request.query_params.get('all_false'),
+                ),
                 status=STATUS.HTTP_200_OK,
             )
         except DjangoValidationError as e:
@@ -509,27 +545,8 @@ class HRMSignatoryCanActView(HRMSignatoryBaseView):
     def get(self, request):
         try:
             snapshot = _get_snapshot(request.query_params)
-            employee = _get_employee(request.query_params.get('employee_id'))
-            can_action, message = ERPSignatoryApproval.can_employee_action_now(
-                employee, snapshot, allow_time=True
-            )
-            # Last-layer signatories can always override-approve/override-reject
-            # the whole task (see ERPSignatoryApproval.override_approve /
-            # override_reject) regardless of engine.allow_roles_to_override and
-            # regardless of whether earlier layers are still pending —
-            # can_employee_action_now alone doesn't grant that (its override
-            # branch is gated behind allow_roles_to_override), so without this
-            # a last-layer signatory would be told "not your turn" even though
-            # override_approve would succeed for them right now. Same pattern
-            # already used by accounting/journal/serializers.py and
-            # boq_budgeting_line_serializer.py for their own can-edit checks.
-            if not can_action:
-                content_type = ContentType.objects.get_for_model(snapshot)
-                if ERPSignatoryApproval._is_last_layer_signatory(employee, content_type, str(snapshot.pk)):
-                    can_action = True
-                    message = "Authorized via last-layer override permission."
             return Response(
-                {'success': True, 'can_action': can_action, 'message': message},
+                _can_act_payload(snapshot, request.query_params.get('employee_id')),
                 status=STATUS.HTTP_200_OK,
             )
         except DjangoValidationError as e:
@@ -537,6 +554,88 @@ class HRMSignatoryCanActView(HRMSignatoryBaseView):
         except Exception as e:
             logger.error("HRM can-employee-action failed: %s", e, exc_info=True)
             return self._error(e, STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class HRMSignatoryBulkView(HRMSignatoryBaseView):
+    """
+    POST {task_type, hrm_object_ids: [...], employee_id?, all_false?, include?}
+
+    The signatory-details, signatory-history and can-employee-action reads for many
+    records of one task_type in a single signed call. HRM's list serializers made two
+    calls per row — each with its own auth, connection and snapshot lookup — so a page
+    of loans or advances cost ERP dozens of requests.
+
+    ``include`` picks any of ``details``, ``history``, ``can_action`` (default: details
+    and history). Each part in ``results[hrm_object_id]`` is exactly the body the
+    single endpoint returns, or ``{'success': False, 'error': ...}`` where that one
+    would have failed — so one bad record never fails the rest.
+    """
+    MAX_OBJECTS = 200
+    INCLUDABLE = ('details', 'history', 'can_action')
+
+    def post(self, request):
+        data = request.data
+        task_type = data.get('task_type')
+        hrm_object_ids = data.get('hrm_object_ids')
+        if not task_type or not isinstance(hrm_object_ids, list) or not hrm_object_ids:
+            return self._error(DjangoValidationError(
+                "'task_type' and a non-empty 'hrm_object_ids' list are required."))
+        if len(hrm_object_ids) > self.MAX_OBJECTS:
+            return self._error(DjangoValidationError(
+                f"At most {self.MAX_OBJECTS} hrm_object_ids per call."))
+        include = [part for part in self.INCLUDABLE if part in (data.get('include') or ('details', 'history'))]
+        if not include:
+            return self._error(DjangoValidationError(
+                f"'include' must name at least one of {', '.join(self.INCLUDABLE)}."))
+
+        employee_id = data.get('employee_id')
+        all_false = data.get('all_false')
+        keys = list(dict.fromkeys(str(object_id) for object_id in hrm_object_ids))
+
+        snapshots = {}
+        for snapshot in (HRMTaskSnapshot.objects
+                         .filter(task_type__key=task_type, hrm_object_id__in=keys)
+                         .order_by('pk')):
+            snapshots.setdefault(snapshot.hrm_object_id, snapshot)
+
+        results = {}
+        for key in keys:
+            snapshot = snapshots.get(key)
+            if snapshot is None:
+                missing = {'success': False, 'error': (
+                    f"No HRM task snapshot found for {task_type}:{key}. "
+                    "Has it been synced to ERP yet?")}
+                results[key] = {part: missing for part in include}
+                continue
+            entry = {}
+            if 'details' in include:
+                entry['details'] = self._part(
+                    'details', key,
+                    lambda: _signatory_details_payload(snapshot, task_type, employee_id, all_false))
+            if 'history' in include:
+                entry['history'] = self._part('history', key, lambda: self._history(request, snapshot))
+            if 'can_action' in include:
+                entry['can_action'] = self._part(
+                    'can_action', key, lambda: _can_act_payload(snapshot, employee_id))
+            results[key] = entry
+
+        return Response({'success': True, 'results': results}, status=STATUS.HTTP_200_OK)
+
+    @staticmethod
+    def _history(request, snapshot):
+        history = ERPSignatoryApprovalUtils.get_signatory_history(request, snapshot)
+        return getattr(history, 'data', history)
+
+    @staticmethod
+    def _part(label, key, build):
+        try:
+            return build()
+        except DjangoValidationError as e:
+            message = e.messages[0] if getattr(e, 'messages', None) else str(e)
+            return {'success': False, 'error': message}
+        except Exception as e:
+            logger.error("HRM signatory bulk %s failed for %s: %s", label, key, e, exc_info=True)
+            return {'success': False, 'error': str(e)}
 
 
 class HRMSignatoryEmployeeTasksView(HRMSignatoryBaseView):

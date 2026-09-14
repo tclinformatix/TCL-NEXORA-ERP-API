@@ -22,6 +22,19 @@ import logging
 
 logger = logging.getLogger(__name__)
 
+
+def _user_company(request):
+    """
+    The requesting HRM user's own company, through the cached, per-request
+    memoized access lookup rather than a fresh HRM lookup on every call.
+    """
+    from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+    try:
+        return UserAccessServiceUtils(request).get_user_company()[0]
+    except Exception:
+        logger.warning("Cached company lookup failed; resolving directly", exc_info=True)
+        return UserHandler.get_HRM_user_company(request.user)[0]
+
 class BaseViewSet(viewsets.ModelViewSet):
     """
     Base ViewSet with multi-tenancy support
@@ -69,7 +82,7 @@ class BaseViewSet(viewsets.ModelViewSet):
         # Check if user is HRM user
         if UserHandler.is_HRM_USER(user):
             # Get user's company
-            company = UserHandler.get_HRM_user_company(user)[0]
+            company = _user_company(self.request)
             
             if not company:
                 logger.warning(f"HRM user {user.username} has no company - returning empty queryset", extra={
@@ -101,7 +114,7 @@ class BaseViewSet(viewsets.ModelViewSet):
         
         # For HRM users, automatically set company
         if UserHandler.is_HRM_USER(user):
-            company = UserHandler.get_HRM_user_company(user)[0]
+            company = _user_company(self.request)
             
             if not company:
                 logger.error(f"Cannot create object - HRM user has no company", extra={
@@ -180,7 +193,7 @@ class ReadOnlyBaseViewSet(viewsets.ReadOnlyModelViewSet):
             return queryset
         
         if UserHandler.is_HRM_USER(user):
-            company = UserHandler.get_HRM_user_company(user)[0]
+            company = _user_company(self.request)
             if not company:
                 return queryset.none()
             

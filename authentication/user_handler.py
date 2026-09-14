@@ -230,21 +230,47 @@ class UserHandler:
         user_company = None
         if not UserHandler.is_HRM_USER(user):
             return None
+        memoized = getattr(user, '_hrm_company_result', None)
+        if memoized is not None:
+            return memoized
         # get user companies
-        try:
-            hrm_permission = HRMPermissionClient()
-            company_ids = hrm_permission.get_user_companies_and_locations(user.username).get('company_ids')
-        except:
-            company_ids = None
-        
+        company_ids = UserHandler._hrm_access(user).get('company_ids')
+
         try:
             user_permission_companies = CompanyModelSnapShot.objects.filter(reference_id__in=company_ids,reference_source='hrm',health='active')
             user_company = CompanyModelSnapShot.objects.filter(reference_id = user.company_reference_id,health='active').first()
         except Exception as e:
             user_permission_companies = []
             user_company = None
-    
-        return (user_company,user_permission_companies)
+
+        result = (user_company,user_permission_companies)
+        UserHandler._remember(user, '_hrm_company_result', result)
+        return result
+
+    @staticmethod
+    def _remember(user, attr, value):
+        # ERPUser is built per request, so this lives exactly as long as the request.
+        try:
+            setattr(user, attr, value)
+        except AttributeError:
+            pass
+
+    @staticmethod
+    def _hrm_access(user):
+        """
+        The user's company and location ids from HRM, fetched once per request.
+
+        Company and location resolution both need this same answer, and each used
+        to look it up separately.
+        """
+        access = getattr(user, '_hrm_company_location_access', None)
+        if access is None:
+            try:
+                access = HRMPermissionClient().get_user_companies_and_locations(user.username) or {}
+            except Exception:
+                access = {}
+            UserHandler._remember(user, '_hrm_company_location_access', access)
+        return access
     
     @staticmethod
     def get_HRM_user_location(user):
@@ -261,22 +287,23 @@ class UserHandler:
         user_location = None
         if not UserHandler.is_HRM_USER(user):
             return None
-        
+        memoized = getattr(user, '_hrm_location_result', None)
+        if memoized is not None:
+            return memoized
+
         # get user locations
-        try:
-            hrm_permission = HRMPermissionClient()
-            location_ids = hrm_permission.get_user_companies_and_locations(user.username).get('location_ids')
-        except:
-            location_ids = None
-        
+        location_ids = UserHandler._hrm_access(user).get('location_ids')
+
         try:
             user_permission_location = LocationModelSnapshot.objects.filter(reference_id__in=location_ids,reference_source='hrm',health='active')
             user_location = LocationModelSnapshot.objects.filter(reference_id = user.location_reference_id,health='active').first()
         except Exception as e:
             user_permission_location = []
             user_location = None
-        
-        return (user_location,user_permission_location)
+
+        result = (user_location,user_permission_location)
+        UserHandler._remember(user, '_hrm_location_result', result)
+        return result
     
     @staticmethod
     def is_django_auth_user(user):

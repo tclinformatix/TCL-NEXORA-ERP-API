@@ -27,6 +27,15 @@ DATABASES = {
         'PASSWORD': os.environ.get('PROD_DATABASE_PASSWORD'),
         'HOST': os.environ.get('PROD_DATABASE_HOST'),
         'PORT': os.environ.get('PROD_DATABASE_PORT'),
+        # ERP is served over WSGI, so a worker thread can keep its connection
+        # instead of opening a new Postgres backend on every request.
+        'CONN_MAX_AGE': int(os.environ.get('PROD_DATABASE_CONN_MAX_AGE', 60)),
+        'CONN_HEALTH_CHECKS': True,
+        # Required behind PgBouncer in transaction mode, harmless without it.
+        'DISABLE_SERVER_SIDE_CURSORS': True,
+        'OPTIONS': {
+            'connect_timeout': 5,
+        },
     }
 }
 

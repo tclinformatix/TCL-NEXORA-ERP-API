@@ -74,6 +74,14 @@ class HRMJWTAuthentication(authentication.BaseAuthentication):
             # Invalid header format
             return None
         
+        # HRMAuthenticationMiddleware already validated this same header for this
+        # request; validating again only repeated the cache round trip (or, on a
+        # miss, the HTTP call to HRM).
+        django_request = getattr(request, '_request', request)
+        if (getattr(django_request, 'auth_method', None) == 'hrm_jwt'
+                and isinstance(getattr(django_request, 'user', None), ERPUser)):
+            return (django_request.user, token)
+
         # Validate token with HRM service
         try:
             user_data = HRMAuthClient.validate_token(token)

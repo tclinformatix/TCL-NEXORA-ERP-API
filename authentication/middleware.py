@@ -146,7 +146,7 @@ class HRMAuthenticationMiddleware(MiddlewareMixin):
             # No token provided - set anonymous user and log
             request.user = AnonymousUser()
             
-            auth_logger.info("Authentication skipped - no token provided", extra={
+            auth_logger.debug("Authentication skipped - no token provided", extra={
                 'event_type': 'auth_no_token',
                 'path': request.path,
                 'method': request.method,
@@ -166,7 +166,7 @@ class HRMAuthenticationMiddleware(MiddlewareMixin):
             request.auth_method = 'hrm_jwt'
             
             # Log successful authentication
-            auth_logger.info("Authentication successful", extra={
+            auth_logger.debug("Authentication successful", extra={
                 'event_type': 'auth_success',
                 'username': request.user.username,
                 'user_id': request.user.id,

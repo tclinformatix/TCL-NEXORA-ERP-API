@@ -819,7 +819,6 @@ class ERPSignatoryApproval(models.Model):
             )
             return
 
-        hrm_server = HRMServiceClient()
         current_approval_layer = ERPSignatoryApproval.get_current_layer_approval(task)
         path_template = NOTIFICATION_APPROVAL_LINK_DICT.get(model_name)
 
@@ -829,6 +828,7 @@ class ERPSignatoryApproval(models.Model):
             if hasattr(task, 'get_notification_id')
             else task.pk
         )
+        notifications = []
         for current_layer in current_approval_layer:
             people = current_layer.role_approvers.first()
             company_id = CompanyModelSnapShot.objects.get(reference_id=people.company_reference_id).id
@@ -851,12 +851,25 @@ class ERPSignatoryApproval(models.Model):
                 'title':title,
                 'description':description
             }
-            sent_notification = hrm_server.post(api_endpoint,payload)
-            if not sent_notification:
-                _signatory_logger.warning(
-                    "Signatory notification not sent to %s for task %s",
-                    people.employee_id, task.pk
-                )
+            notifications.append((people.employee_id, payload))
+
+        def _send_notifications():
+            hrm_server = HRMServiceClient()
+            for employee_id, payload in notifications:
+                sent_notification = hrm_server.post(api_endpoint,payload)
+                if not sent_notification:
+                    _signatory_logger.warning(
+                        "Signatory notification not sent to %s for task %s",
+                        employee_id, task.pk
+                    )
+
+        # approve() is atomic: posting from inside it held the transaction open for
+        # one HTTP round trip per approver. Send once the decision is committed.
+        from django.db import transaction
+        if transaction.get_connection().in_atomic_block:
+            transaction.on_commit(_send_notifications)
+        else:
+            _send_notifications()
 
     @staticmethod
     def _make_approval_row(content_type, task, layer, role_type, sequence, approver, status='Pending'):

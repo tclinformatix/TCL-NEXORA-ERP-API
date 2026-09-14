@@ -36,6 +36,9 @@ from django.conf import settings
 from django.core.cache import cache
 from typing import List, Dict, Optional, Set
 
+from authentication.http_session import get_session
+from authentication.local_cache import LocalTTLCache
+
 logger = logging.getLogger(__name__)
 
 # Actions whose consequences are irreversible or financial. These must never be
@@ -49,6 +52,15 @@ HIGH_CONSEQUENCE_ACTIONS = frozenset({
 # This, not PERMISSION_CACHE_TTL, is the real revocation latency.
 VERSION_CACHE_KEY = 'erp_perm_version'
 VERSION_CACHE_TTL = 30
+
+# When the version entry expires, only the worker holding this lock asks HRM;
+# the rest keep using the last known version instead of all calling at once.
+VERSION_REFRESH_LOCK_KEY = f'{VERSION_CACHE_KEY}:refreshing'
+VERSION_REFRESH_LOCK_TTL = 5
+
+# ERP company UUID -> HRM company id. The mapping never changes for a snapshot,
+# and it was being looked up with a query on every permission check.
+_hrm_company_ids = LocalTTLCache(maxsize=1024, ttl=3600)
 
 
 def resolve_hrm_user_id(user):
@@ -98,6 +110,10 @@ def resolve_hrm_company_id(company_id):
     except (TypeError, ValueError):
         pass
 
+    cached = _hrm_company_ids.get(str(company_id))
+    if cached is not None:
+        return cached
+
     from snapshot.models import CompanyModelSnapShot
 
     reference_id = CompanyModelSnapShot.objects.filter(
@@ -108,11 +124,15 @@ def resolve_hrm_company_id(company_id):
         raise UnknownCompany(f"No company snapshot for {company_id!r}")
 
     try:
-        return int(reference_id)
+        hrm_company_id = int(reference_id)
     except (TypeError, ValueError):
         raise UnknownCompany(
             f"Company snapshot {company_id!r} has a non-numeric reference_id {reference_id!r}"
         )
+    # Only successful mappings are kept, so a company synced a moment from now
+    # still resolves on the next call.
+    _hrm_company_ids.set(str(company_id), hrm_company_id)
+    return hrm_company_id
 
 class PermissionError(Exception):
     """
@@ -226,17 +246,28 @@ class HRMPermissionClient:
         if version is not None:
             return version
 
-        response = cls._make_hrm_request('permission-check/version/', {})
-        if response is not None and 'version' in response:
-            version = response['version']
-        else:
-            # HRM unreachable: hold the last known version so existing entries
-            # stay usable, rather than stampeding a full cache miss.
-            version = cache.get(f"{VERSION_CACHE_KEY}:last") or 1
+        last = cache.get(f"{VERSION_CACHE_KEY}:last")
+        locked = cache.add(VERSION_REFRESH_LOCK_KEY, 1, VERSION_REFRESH_LOCK_TTL)
+        if not locked and last is not None:
+            # Another worker is already asking HRM; its answer lands within
+            # seconds, and until then the last known version is still correct.
+            return last
 
-        cache.set(VERSION_CACHE_KEY, version, VERSION_CACHE_TTL)
-        cache.set(f"{VERSION_CACHE_KEY}:last", version, None)
-        return version
+        try:
+            response = cls._make_hrm_request('permission-check/version/', {})
+            if response is not None and 'version' in response:
+                version = response['version']
+            else:
+                # HRM unreachable: hold the last known version so existing entries
+                # stay usable, rather than stampeding a full cache miss.
+                version = last or 1
+
+            cache.set(VERSION_CACHE_KEY, version, VERSION_CACHE_TTL)
+            cache.set(f"{VERSION_CACHE_KEY}:last", version, None)
+            return version
+        finally:
+            if locked:
+                cache.delete(VERSION_REFRESH_LOCK_KEY)
 
     @classmethod
     def clear_user_cache(cls, user_id) -> None:
@@ -302,7 +333,7 @@ class HRMPermissionClient:
             
             logger.debug(f"Making HRM permission request to: {hrm_url}")
             
-            response = requests.post(
+            response = get_session().post(
                 hrm_url,
                 headers=headers,
                 data=body,

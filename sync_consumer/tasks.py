@@ -267,3 +267,19 @@ def process_webhook_event(self, payload):
         )
     except Exception as e:
         raise self.retry(exc=e, countdown=60 * (2 ** self.request.retries))
+
+
+@shared_task
+def process_webhook_batch(events):
+    """
+    Apply a batch of inbound HRM webhook events (enqueued by WebhookBatchReceiverView).
+
+    Events are applied in the order HRM sent them. One that fails is handed to
+    ``process_webhook_event`` on its own, so it gets exactly the retry and backoff a
+    singly delivered event always had, without holding up the rest of the batch.
+    """
+    from .webhook_service import WebhookService
+    failed = WebhookService().process_batch(events)
+    for event in failed:
+        process_webhook_event.delay(event)
+    return {'processed': len(events), 'failed': len(failed)}

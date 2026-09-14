@@ -252,8 +252,8 @@ class AccountListSerializer(serializers.ModelSerializer):
     parent_code = serializers.CharField(source='parent.code', read_only=True)
     parent_name = serializers.CharField(source='parent.name', read_only=True)
     full_path = serializers.CharField(read_only=True)
-    level = serializers.IntegerField(source='get_level', read_only=True)
-    
+    level = serializers.SerializerMethodField()
+
     class Meta:
         model = Account
         fields = [
@@ -262,6 +262,31 @@ class AccountListSerializer(serializers.ModelSerializer):
             'description','parent_code', 'parent_name', 'is_active', 'is_header',
             'full_path', 'level','normal_balance'
         ]
+
+    def get_level(self, obj):
+        parents = self._company_parent_map(obj)
+        if parents is None:
+            return obj.get_level()
+        # Same count Account.get_level walks, read from one id -> parent_id map
+        # instead of one query per ancestor per row.
+        level, parent_id, seen = 0, obj.parent_id, set()
+        while parent_id and parent_id not in seen:
+            seen.add(parent_id)
+            level += 1
+            parent_id = parents.get(parent_id)
+        return level
+
+    def _company_parent_map(self, obj):
+        if not isinstance(getattr(self, 'parent', None), serializers.ListSerializer):
+            return None
+        maps = getattr(self, '_parent_maps', None)
+        if maps is None:
+            maps = self._parent_maps = {}
+        if obj.company_id not in maps:
+            maps[obj.company_id] = dict(
+                Account.objects.filter(company_id=obj.company_id).values_list('id', 'parent_id')
+            )
+        return maps[obj.company_id]
 
 class AccountTreeNodeSerializer(serializers.ModelSerializer):
     """

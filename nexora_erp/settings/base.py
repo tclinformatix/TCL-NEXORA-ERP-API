@@ -233,15 +233,13 @@ REST_FRAMEWORK = {
     # Exception handling
     'EXCEPTION_HANDLER': 'rest_framework.views.exception_handler',
     
-    # Throttling (optional - for rate limiting)
-    'DEFAULT_THROTTLE_CLASSES': [
-        'rest_framework.throttling.AnonRateThrottle',
-        'rest_framework.throttling.UserRateThrottle'
-    ],
-    'DEFAULT_THROTTLE_RATES': {
-        'anon': '10000/hour',
-        'user': '100000/hour'
-    }
+    # No global throttling. The defaults read and rewrote a timestamp history in
+    # the remote Redis on every request, and because HRM's signed service calls
+    # authenticate as no user, all of HRM's sync traffic shared one anonymous
+    # bucket, got 429s under load and retried. Users authenticate through HRM,
+    # which owns login; edge rate limiting belongs in nginx.
+    'DEFAULT_THROTTLE_CLASSES': [],
+    'DEFAULT_THROTTLE_RATES': {},
 }
 
 
@@ -484,7 +482,10 @@ if not SERVICE_NAME or not SERVICE_AUTH_SECRET:
 
 # CACHE TTLs and Timeouts (Seconds)
 AUTH_CACHE_TTL = int(os.environ.get('AUTH_CACHE_TTL'))
-AUTH_REQUEST_TIMEOUT = int(os.environ.get('AUTH_REQUEST_TIMEOUT'))
+# Token validation runs inline on every uncached request. A long wait here parks
+# the worker, and when HRM is slow because the shared database is busy, parked
+# workers pile up and make it worse; environments have had this set to 85s.
+AUTH_REQUEST_TIMEOUT = min(int(os.environ.get('AUTH_REQUEST_TIMEOUT') or 10), 15)
 PERMISSION_CACHE_TTL = 300
 PERMISSION_REQUEST_TIMEOUT = 10
 PERMISSION_CACHE_FALLBACK_TTL = 3600

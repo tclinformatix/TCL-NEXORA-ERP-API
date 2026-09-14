@@ -25,7 +25,65 @@ class FulfilmentStatusMixin:
         The stored `purchase_order_no` field is left as-is: it is written on only some
         creation paths and is routinely NULL even when a PO demonstrably exists.
         """
+        page = self._requisition_page_maps()
+        if page is not None and obj.pk in page['ids']:
+            return page['po_nos'].get(obj.pk, [])
         return purchase_order_nos_for_requisition(obj)
+
+    def _requisition_page_maps(self):
+        """
+        Per-page lookups for a list render, built once from every requisition on the page.
+
+        A list used to run the PO-number query for every row, plus up to four more for
+        each APPROVED row's raise-for-PO check. Returns None outside a list render (a
+        detail view), where the per-object path is already a single call.
+        """
+        parent = getattr(self, 'parent', None)
+        if not isinstance(parent, serializers.ListSerializer) or parent.instance is None:
+            return None
+        maps = getattr(self, '_page_maps', None)
+        if maps is not None:
+            return maps
+
+        from procurement.purchase_order.models import PurchaseOrderLineItems, RequisitionRaisedForPO
+
+        requisitions = list(parent.instance)
+        ids = {requisition.pk for requisition in requisitions}
+
+        po_nos = {}
+        tagged = (
+            PurchaseOrderLineItems.objects
+            .filter(tagged_requisition_line__requisition_id__in=ids)
+            .values_list('tagged_requisition_line__requisition_id', 'purchase_order__po_no')
+            .distinct()
+        )
+        for requisition_id, po_no in tagged:
+            po_nos.setdefault(requisition_id, set()).add(po_no)
+        po_nos = {
+            requisition_id: sorted(numbers, key=lambda no: (no is None, no or ''))
+            for requisition_id, numbers in po_nos.items()
+        }
+
+        # The latest non-cancelled raise per requisition (the model orders by
+        # -created_at), matching the `.first()` the per-object check takes.
+        raised_line_ids = {}
+        approved_ids = [r.pk for r in requisitions if r.requisition_status == 'APPROVED']
+        if approved_ids:
+            raises = (
+                RequisitionRaisedForPO.objects
+                .filter(requisition_no_id__in=approved_ids)
+                .exclude(status='CANCELLED')
+                .order_by('-created_at')
+                .prefetch_related('requisition_line_items')
+            )
+            for raised in raises:
+                if raised.requisition_no_id not in raised_line_ids:
+                    raised_line_ids[raised.requisition_no_id] = {
+                        line.id for line in raised.requisition_line_items.all()
+                    }
+
+        maps = self._page_maps = {'ids': ids, 'po_nos': po_nos, 'raised_line_ids': raised_line_ids}
+        return maps
 
 
 class RequisitionListSerializer(FulfilmentStatusMixin, serializers.ModelSerializer):
@@ -77,6 +135,15 @@ class RequisitionListSerializer(FulfilmentStatusMixin, serializers.ModelSerializ
         line_items = obj.line_items.all()
         if not line_items.exists():
             return {'can': False, 'reason': 'Requisition has no line items.'}
+
+        page = self._requisition_page_maps()
+        if page is not None and obj.pk in page['ids']:
+            already_raised_ids = page['raised_line_ids'].get(obj.pk)
+            if already_raised_ids is not None:
+                all_line_item_ids = {line.id for line in line_items}
+                if not (all_line_item_ids - already_raised_ids):
+                    return {'can': False, 'reason': 'All line items are already raised for PO.'}
+            return {'can': True, 'reason': None}
 
         from procurement.purchase_order.models import RequisitionRaisedForPO
         existing_raise = (
@@ -195,6 +262,15 @@ class RequisitionDetailSerializer(FulfilmentStatusMixin, serializers.ModelSerial
         line_items = obj.line_items.all()
         if not line_items.exists():
             return {'can': False, 'reason': 'Requisition has no line items.'}
+
+        page = self._requisition_page_maps()
+        if page is not None and obj.pk in page['ids']:
+            already_raised_ids = page['raised_line_ids'].get(obj.pk)
+            if already_raised_ids is not None:
+                all_line_item_ids = {line.id for line in line_items}
+                if not (all_line_item_ids - already_raised_ids):
+                    return {'can': False, 'reason': 'All line items are already raised for PO.'}
+            return {'can': True, 'reason': None}
 
         from procurement.purchase_order.models import RequisitionRaisedForPO
         existing_raise = (

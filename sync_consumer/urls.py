@@ -1,5 +1,5 @@
 from django.urls import path
-from .views import WebhookReceiverView
+from .views import WebhookBatchReceiverView, WebhookReceiverView
 from .company_views import CompanyLookupView
 from .hrm_signatory_views import (
     HRMSignatoryCreateApprovalsView,
@@ -15,6 +15,7 @@ from .hrm_signatory_views import (
     HRMSignatoryResetApprovalsView,
     HRMSignatoryCheckExistingLayersView,
     HRMSignatoryEmployeeTasksView,
+    HRMSignatoryBulkView,
 )
 from .hrm_payroll_views import (
     HRMPayrollPostAccrualView,
@@ -38,6 +39,7 @@ from .hrm_payroll_views import (
 
 urlpatterns = [
     path('webhook/', WebhookReceiverView.as_view(), name='sync-webhook'),
+    path('webhook/batch/', WebhookBatchReceiverView.as_view(), name='sync-webhook-batch'),
     path('company/lookup/', CompanyLookupView.as_view(), name='company-lookup'),
 
     path('hrm-signatory/create-approvals/', HRMSignatoryCreateApprovalsView.as_view(), name='hrm-signatory-create-approvals'),
@@ -50,6 +52,7 @@ urlpatterns = [
     path('hrm-signatory/reset-approvals/', HRMSignatoryResetApprovalsView.as_view(), name='hrm-signatory-reset-approvals'),
     path('hrm-signatory/signatory-details/', HRMSignatoryDetailsView.as_view(), name='hrm-signatory-details'),
     path('hrm-signatory/signatory-history/', HRMSignatoryHistoryView.as_view(), name='hrm-signatory-history'),
+    path('hrm-signatory/bulk/', HRMSignatoryBulkView.as_view(), name='hrm-signatory-bulk'),
     path('hrm-signatory/can-employee-action/', HRMSignatoryCanActView.as_view(), name='hrm-signatory-can-act'),
     path('hrm-signatory/employee-tasks/', HRMSignatoryEmployeeTasksView.as_view(), name='hrm-signatory-employee-tasks'),
     path('hrm-signatory/delete-approvals/', HRMSignatoryDeleteApprovalsView.as_view(), name='hrm-signatory-delete-approvals'),

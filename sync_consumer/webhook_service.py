@@ -66,6 +66,66 @@ class WebhookService:
             logger.error("Webhook failed: %s %s - %s", entity_type, action, e)
             raise
 
+    def process_batch(self, events):
+        """
+        Apply a batch of events in order and return the ones that failed.
+
+        Writes one ``SyncAuditLog`` per entity type in the batch instead of two writes
+        per event. Failures do not stop the batch; the caller re-queues them one by
+        one so each keeps the retry/backoff of a singly delivered event.
+        """
+        started_at = timezone.now()
+        failed = []
+        tallies = {}
+        for event in events:
+            entity_type = event.get('entity_type')
+            action = event.get('action')
+            route = self._ROUTES.get(entity_type)
+            if not route:
+                logger.info("Ignoring unsupported webhook entity type in batch: %s", entity_type)
+                continue
+
+            upsert_name, delete_name, audit_entity = route
+            tally = tallies.setdefault(
+                audit_entity, {'processed': 0, 'created': 0, 'updated': 0, 'failed': 0, 'errors': []},
+            )
+            tally['processed'] += 1
+            try:
+                if action == 'deleted':
+                    result = getattr(self.sync, delete_name)(event.get('data'))
+                elif action in ('created', 'updated'):
+                    result = getattr(self.sync, upsert_name)(event.get('data'))
+                else:
+                    raise ValueError(f"Unknown action: {action}")
+                tally['created' if result == 'created' else 'updated'] += 1
+            except Exception as e:
+                tally['failed'] += 1
+                tally['errors'].append(f"{entity_type} {action}: {e}"[:500])
+                failed.append(event)
+                logger.error("Webhook batch event failed: %s %s - %s", entity_type, action, e)
+
+        completed_at = timezone.now()
+        audit_rows = []
+        for audit_entity, tally in tallies.items():
+            if not tally['failed']:
+                sync_status = 'success'
+            elif tally['failed'] == tally['processed']:
+                sync_status = 'failed'
+            else:
+                sync_status = 'partial'
+            audit_rows.append(SyncAuditLog(
+                sync_type='push', entity_type=audit_entity, sync_status=sync_status,
+                triggered_by='webhook', records_processed=tally['processed'],
+                records_created=tally['created'], records_updated=tally['updated'],
+                records_failed=tally['failed'],
+                error_message='; '.join(tally['errors'][:5]) or None,
+                error_details=tally['errors'][:50] or None,
+                completed_at=completed_at,
+                duration_seconds=(completed_at - started_at).total_seconds(),
+            ))
+        SyncAuditLog.objects.bulk_create(audit_rows)
+        return failed
+
     def _complete(self, audit_log, status, result, error=None):
         audit_log.completed_at = timezone.now()
         audit_log.duration_seconds = (

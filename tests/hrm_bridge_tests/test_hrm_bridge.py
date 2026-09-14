@@ -174,19 +174,35 @@ class NotifyHRMRetryTests(TestCase):
         sleep.start()
         self.addCleanup(sleep.stop)
 
+    # TestCase runs every test inside a transaction, where notify_hrm defers to
+    # on_commit; the retry loop itself is exercised directly.
+    PAYLOAD = {'task_type': 'employee_loan', 'hrm_object_id': '7', 'event': 'approved'}
+
     @mock.patch('hrm_bridge.utils.HRMServiceClient')
     def test_a_dropped_callback_is_retried(self, client):
         client.return_value.post.side_effect = [None, None, object()]
 
-        self.assertTrue(bridge.notify_hrm('employee_loan', '7', 'approved'))
+        self.assertTrue(bridge._deliver_callback(dict(self.PAYLOAD)))
         self.assertEqual(client.return_value.post.call_count, 3)
 
     @mock.patch('hrm_bridge.utils.HRMServiceClient')
     def test_gives_up_after_the_last_attempt_without_raising(self, client):
         client.return_value.post.side_effect = [None, RuntimeError('boom'), None]
 
-        self.assertFalse(bridge.notify_hrm('employee_loan', '7', 'approved'))
+        self.assertFalse(bridge._deliver_callback(dict(self.PAYLOAD)))
         self.assertEqual(client.return_value.post.call_count, bridge.CALLBACK_ATTEMPTS)
+
+    @mock.patch('hrm_bridge.utils.HRMServiceClient')
+    def test_inside_a_transaction_the_callback_waits_for_commit(self, client):
+        client.return_value.post.return_value = object()
+
+        with self.captureOnCommitCallbacks(execute=False) as callbacks:
+            bridge.notify_hrm('employee_loan', '7', 'approved')
+            client.return_value.post.assert_not_called()
+
+        self.assertEqual(len(callbacks), 1)
+        callbacks[0]()
+        self.assertEqual(client.return_value.post.call_count, 1)
 
 
 class BackfillCommandTests(HRMBridgeTestCase):

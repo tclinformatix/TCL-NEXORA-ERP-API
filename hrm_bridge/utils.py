@@ -1,6 +1,8 @@
 import logging
 import time
 
+from django.db import transaction
+
 from sync_consumer.utils import HRMServiceClient
 
 logger = logging.getLogger(__name__)
@@ -113,7 +115,13 @@ def notify_hrm(task_type_key, hrm_object_id, event, overall_status=None,
     already applied. If every attempt fails, HRM's ``reconcile_signatory_states`` command
     finds and applies the decision from the layer rows.
 
-    Never raises. Returns whether HRM acknowledged the event.
+    Inside a transaction (approve/reject are atomic), delivery waits for the commit:
+    holding the transaction — and its row locks and DB connection — open across up to
+    three HTTP attempts starved the database, and HRM's handler read ERP state that
+    was not committed yet. A rolled-back decision is then never announced.
+
+    Never raises. Returns whether HRM acknowledged the event, or True once delivery
+    has been scheduled for commit.
     """
     payload = {
         'task_type': task_type_key,
@@ -124,6 +132,16 @@ def notify_hrm(task_type_key, hrm_object_id, event, overall_status=None,
         'actor': actor,
         'comments': comments,
     }
+    if transaction.get_connection().in_atomic_block:
+        transaction.on_commit(lambda: _deliver_callback(payload))
+        return True
+    return _deliver_callback(payload)
+
+
+def _deliver_callback(payload):
+    task_type_key = payload['task_type']
+    hrm_object_id = payload['hrm_object_id']
+    event = payload['event']
     for attempt in range(1, CALLBACK_ATTEMPTS + 1):
         try:
             if HRMServiceClient().post(SIGNATORY_CALLBACK_ENDPOINT, payload) is not None:

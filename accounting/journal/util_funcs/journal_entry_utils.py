@@ -387,6 +387,9 @@ class JournalEntryUtils:
         # as tie-breakers, and `ordering` reaches the old order for anyone who wants it.
         qs = (
             self.get_queryset()
+            # The list serializer reads only line amounts; get_queryset's
+            # lines__account prefetch loaded an Account row for every line on the page.
+            .prefetch_related(None)
             .filter(company__id=company_id)
             .prefetch_related('lines')
             .order_by(*self._resolve_ordering())

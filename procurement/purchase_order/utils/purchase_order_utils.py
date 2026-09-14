@@ -415,9 +415,30 @@ class PurchaseOrderUtils:
         if not params.get('company_id'):
             raise ValidationError("Company ID is required")
         company_id = params.get('company_id')
+        # The list serializer counted each order's lines and looked up its first
+        # tagged requisition line with two queries per row; both are subqueries here.
+        from django.db.models import Count, IntegerField, OuterRef, Subquery
+        from django.db.models.functions import Coalesce
+        from procurement.purchase_order.models import PurchaseOrderLineItems
+        order_lines = PurchaseOrderLineItems.objects.filter(purchase_order=OuterRef('pk'))
         qs = PurchaseOrder.objects.select_related(
-            'supplier', 'requisition', 'source_rfq', 'purchase_currency'
-        ).filter(company__id=company_id)
+            'supplier', 'requisition', 'requisition__requisition_no', 'source_rfq',
+            'purchase_currency', 'created_by',
+        ).filter(company__id=company_id).annotate(
+            line_items_total=Coalesce(
+                Subquery(
+                    order_lines.order_by().values('purchase_order')
+                    .annotate(n=Count('pk')).values('n')[:1],
+                    output_field=IntegerField(),
+                ),
+                0,
+            ),
+            first_tagged_requisition_no=Subquery(
+                order_lines.filter(tagged_requisition_line__isnull=False)
+                .order_by('line_no')
+                .values('tagged_requisition_line__requisition__requisition_no')[:1]
+            ),
+        )
 
         if params.get('status'):
             qs = qs.filter(status=params['status'])

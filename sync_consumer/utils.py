@@ -5,6 +5,8 @@ import time
 import logging
 from django.conf import settings
 
+from authentication.http_session import get_session
+
 logger = logging.getLogger(__name__)
 
 # Default timeout (seconds) for outbound HRM requests so a hung connection can
@@ -81,7 +83,7 @@ class HRMServiceClient:
         headers = self._get_auth_headers(body='')
         try:
             logger.debug(f"Making GET request to HRM: {endpoint} params={params}")
-            response = requests.get(url, headers=headers, params=params, timeout=timeout)
+            response = get_session().get(url, headers=headers, params=params, timeout=timeout)
             response.raise_for_status()
             logger.debug(f"HRM GET request successful: {endpoint}")
             return response
@@ -124,7 +126,7 @@ class HRMServiceClient:
 
         try:
             logger.debug(f"Making POST request to HRM: {endpoint}")
-            response = requests.post(url, data=body, headers=headers, timeout=timeout)
+            response = get_session().post(url, data=body, headers=headers, timeout=timeout)
             response.raise_for_status()
 
             logger.debug(f"HRM POST request successful: {endpoint}")

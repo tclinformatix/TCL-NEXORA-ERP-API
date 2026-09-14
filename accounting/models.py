@@ -1253,6 +1253,9 @@ class JournalEntry(models.Model):
             # aggregating (accounting.reports.base.gl.GLQuery). Without this the trial balance
             # scans the whole voucher table once per opening/movement query.
             models.Index(fields=['company', 'status', 'date'], name='je_company_status_date_idx'),
+            # The voucher list opens newest-created first; without this every page and
+            # its COUNT sorted the company's whole voucher set.
+            models.Index(fields=['company', '-created_at'], name='je_company_created_at_idx'),
         ]
         ordering=['-date','-doc_no']
     

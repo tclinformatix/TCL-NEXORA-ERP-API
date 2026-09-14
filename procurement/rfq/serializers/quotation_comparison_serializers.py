@@ -110,11 +110,13 @@ class ComparisonListSerializer(serializers.ModelSerializer):
             'last_updated_at',
         ]
 
+    # `fetch_comparisons` prefetches line_awards; filtering the manager bypassed that
+    # and ran two count queries per row. Counting the loaded rows costs nothing.
     def get_awards_count(self, obj):
-        return obj.line_awards.filter(awarded_quotation_line__isnull=False).count()
+        return sum(1 for award in obj.line_awards.all() if award.awarded_quotation_line_id is not None)
 
     def get_unawarded_count(self, obj):
-        return obj.line_awards.filter(awarded_quotation_line__isnull=True).count()
+        return sum(1 for award in obj.line_awards.all() if award.awarded_quotation_line_id is None)
 
     def get_compared_quotations_count(self, obj):
         return obj.compared_quotations.count()

@@ -13,9 +13,35 @@ CACHE_TIMEOUT = 60 * 30 # 30 minutes
 # older revision are ignored instead of misread.
 CACHE_VERSION = 'v2'
 
+#: Attribute on the Django request holding this request's resolved access, so
+#: the dozens of utils instantiated per request resolve it once between them.
+REQUEST_MEMO_ATTR = '_erp_user_access_memo'
+
+
 class UserAccessServiceUtils:
     def __init__(self,request):
         self.request=request
+
+    def _request_memo(self):
+        # DRF's Request proxies attribute reads to the Django request but sets
+        # attributes on itself; store on the Django request so both views share it.
+        holder = getattr(self.request, '_request', self.request)
+        memo = getattr(holder, REQUEST_MEMO_ATTR, None)
+        if memo is None:
+            memo = {}
+            try:
+                setattr(holder, REQUEST_MEMO_ATTR, memo)
+            except AttributeError:
+                pass
+        return memo
+
+    def _memoized(self, kind, compute):
+        memo = self._request_memo()
+        key = (kind, getattr(self.request.user, 'id', None))
+        if key not in memo:
+            memo[key] = compute()
+        own, allowed = memo[key]
+        return (own, list(allowed))
 
     # ── Cache (de)serialization ────────────────────────────────────────────────
     # The Redis cache is configured with a JSON serializer, so only plain data
@@ -79,11 +105,14 @@ class UserAccessServiceUtils:
         OR
 
         -(user_company,[user_permission_companies])
-            where   
+            where
                 - user_company is the company of the user
                 - [user_permission_companies] is the list of companies user is allowed to view through provided permission.
-        
+
         '''
+        return self._memoized('company', self._get_user_company)
+
+    def _get_user_company(self):
         try:
             user = self.request.user
             cache_key = f"user_company_{CACHE_VERSION}_{user.id}"
@@ -145,6 +174,10 @@ class UserAccessServiceUtils:
 
         if company_id:
             SystemManager._check_user_company_permission(allowed_companies, company_id)
+            # The permission check just proved it is in the hydrated list.
+            for company in allowed_companies:
+                if str(company.id) == str(company_id):
+                    return company
             try:
                 return CompanyModelSnapShot.objects.get(id=company_id)
             except CompanyModelSnapShot.DoesNotExist:
@@ -168,11 +201,14 @@ class UserAccessServiceUtils:
         OR
 
         -(user_location,[user_permission_location])
-            where   
+            where
                 - user_location is the location of the user
                 - [user_permission_locations] is the list of locations user is allowed to view through provided permission.
-        
+
         '''
+        return self._memoized('location', self._get_user_location)
+
+    def _get_user_location(self):
         try:
             user = self.request.user
             cache_key = f"user_location_{CACHE_VERSION}_{user.id}"
