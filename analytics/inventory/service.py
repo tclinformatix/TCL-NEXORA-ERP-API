@@ -51,6 +51,7 @@ from inventory_management.reports.dead_stock.utils import (
 from inventory_management.stock_management.models import (
     InventoryStockLedger, StockStatus, WarehouseStockBalance,
 )
+from inventory_management.warehouse_management.utils.warehouse_scope import WarehouseScope
 
 SERVICE = 'erp'
 ZERO = Decimal('0.00')
@@ -105,14 +106,23 @@ class InventoryService:
             'data': data,
         }
 
+    @property
+    def scope(self):
+        """The caller's visible warehouses -- resolved once, see `warehouse_scope`."""
+        if not hasattr(self, '_scope'):
+            self._scope = WarehouseScope.for_context(self.context)
+        return self._scope
+
     def _balances(self, company_ids):
         """
-        Stock balances for the caller's companies.
+        Stock balances for the caller's companies, in warehouses they may see.
 
-        `WarehouseStockBalance` carries a direct `company` FK, so this needs
-        none of the union traversal a goods receipt does.
+        `WarehouseStockBalance` carries a direct `company` FK, so the company
+        needs none of the union traversal a goods receipt does; the location
+        grant is the shared warehouse scope.
         """
-        queryset = WarehouseStockBalance.objects.filter(company_id__in=company_ids)
+        queryset = self.scope.narrow(
+            WarehouseStockBalance.objects.filter(company_id__in=company_ids))
         if self.context.warehouse_id:
             queryset = queryset.filter(warehouse_id=self.context.warehouse_id)
         return queryset
@@ -201,6 +211,8 @@ class InventoryService:
                 ),
                 'rows': [{
                     'id': str(balance.pk),
+                    'item_id': str(balance.item_id),
+                    'warehouse_id': str(balance.warehouse_id),
                     'title': balance.item.name,
                     'subtitle': balance.warehouse.name,
                     'note': (
@@ -313,6 +325,7 @@ class InventoryService:
             ),
             'rows': [{
                 'id': str(row['item'].pk),
+                'item_id': str(row['item'].pk),
                 'title': row['item'].name,
                 'subtitle': row['item'].sku,
                 'note': (
@@ -400,6 +413,8 @@ class InventoryService:
             ),
             'rows': [{
                 'id': str(balance.pk),
+                    'item_id': str(balance.item_id),
+                    'warehouse_id': str(balance.warehouse_id),
                 'title': balance.item.name,
                 'subtitle': f'{balance.warehouse.name} - batch {balance.batch.batch_number}',
                 'note': (
@@ -445,6 +460,8 @@ class InventoryService:
             ),
             'rows': [{
                 'id': str(balance.pk),
+                    'item_id': str(balance.item_id),
+                    'warehouse_id': str(balance.warehouse_id),
                 'title': balance.item.name,
                 'subtitle': balance.warehouse.name,
                 'note': (

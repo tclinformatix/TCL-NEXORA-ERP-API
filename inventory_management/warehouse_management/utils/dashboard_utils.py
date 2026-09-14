@@ -27,7 +27,7 @@ from inventory_management.stock_management.models import (
     InventoryStockLedger, WarehouseStockBalance, StockStatus,
 )
 from inventory_management.warehouse_management.models import Warehouse, BinLocation
-from inventory_management.manage_inventory.utils.inventory_utils import InventoryUtils
+from inventory_management.warehouse_management.utils.warehouse_scope import WarehouseScope
 from inventory_management.stock_management.utils.analytics_utils import InventoryAnalyticsUtils
 from system_manager.utils.system_manager_utils import SystemManager
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
@@ -65,43 +65,38 @@ class WarehouseDashboardUtils:
         SystemManager._check_user_company_permission(user_companies, company_id)
         return company_id
 
+    def _scope(self, company_id):
+        """
+        The warehouses this caller may see in `company_id`, resolved once.
+
+        Ownership (project, cost centre, or holding the company's stock) and
+        location (the project's location is granted, or there is no project) --
+        see `warehouse_scope`. Memoised per company so `company_summary` pays
+        for the lookup once however many blocks narrow by it.
+        """
+        scopes = self.__dict__.setdefault('_scopes', {})
+        key = str(company_id)
+        if key not in scopes:
+            scopes[key] = WarehouseScope.for_request(self.request, [company_id])
+        return scopes[key]
+
     def _assert_warehouse_in_company(self, company_id, warehouse_id):
         """
-        A warehouse the requested company can actually be said to own.
+        A warehouse the requested company owns AND this caller may see.
 
         Checking the company alone is not enough here: the movement ledger, the
         recent-movement list and the bin count were all keyed on `warehouse_id`
         with no company filter, so a caller could pass their OWN company with
-        somebody else's warehouse and read its ledger.
-
-        Ownership is the union of the two nullable routes on `Warehouse`
-        (project and cost centre -- the same pair the procurement and inventory
-        domain modules union) plus "it holds this company's stock", which is how
-        a central store with no project link is attributed. Superset of what
-        `_company_warehouse_ids` recognises, so no call that used to work stops
-        working.
+        somebody else's warehouse and read its ledger. Checking ownership alone
+        is not enough either -- a warehouse in a location the caller was never
+        granted is still the company's.
         """
-        owned = Warehouse.objects.filter(
-            Q(id=warehouse_id),
-            Q(project__project_type__company__id=company_id)
-            | Q(cost_center__company__id=company_id)
-            | Q(id__in=WarehouseStockBalance.objects.filter(
-                company__id=company_id).values('warehouse_id')),
-        ).exists()
-        if not owned:
+        if not self._scope(company_id).contains(warehouse_id):
             raise ValidationError('This warehouse does not belong to the selected company')
 
-    def _company_warehouse_ids(self, company_id, balances):
-        """Warehouses attributable to a company: those holding company stock plus
-        those linked to the company via project. Central stores (project=NULL) that
-        never held stock cannot be attributed and are intentionally excluded."""
-        project_ids = set(
-            Warehouse.objects.filter(
-                project__project_type__company__id=company_id
-            ).values_list('id', flat=True)
-        )
-        balance_ids = set(balances.values_list('warehouse_id', flat=True).distinct())
-        return project_ids | balance_ids
+    def _company_warehouse_ids(self, company_id):
+        """The company's warehouses this caller may see."""
+        return self._scope(company_id).ids()
 
     def _status_breakdown(self, qs):
         rows = qs.values('stock_status').annotate(
@@ -170,30 +165,32 @@ class WarehouseDashboardUtils:
 
     def company_summary(self, params):
         company_id = self._company_id(params)
+        scope = self._scope(company_id)
 
-        balances = WarehouseStockBalance.objects.filter(company__id=company_id)
+        balances = scope.narrow(WarehouseStockBalance.objects.filter(company__id=company_id))
         in_stock = balances.filter(quantity__gt=0)
 
-        total_value = balances.aggregate(
-            v=Coalesce(Sum('total_value'), Value(_ZERO), output_field=_DEC))['v']
-        total_qty = balances.aggregate(
-            q=Coalesce(Sum('quantity'), Value(_ZERO), output_field=_DEC))['q']
+        totals = balances.aggregate(
+            v=Coalesce(Sum('total_value'), Value(_ZERO), output_field=_DEC),
+            q=Coalesce(Sum('quantity'), Value(_ZERO), output_field=_DEC),
+        )
+        total_value, total_qty = totals['v'], totals['q']
         distinct_items = in_stock.values('item_id').distinct().count()
 
         by_status = self._status_breakdown(balances)
         quarantine = next((r for r in by_status if r['stock_status'] == StockStatus.QUARANTINE), {})
         rejected = next((r for r in by_status if r['stock_status'] == StockStatus.REJECTED), {})
 
-        # Warehouses attributable to the company
-        wh_ids = self._company_warehouse_ids(company_id, balances)
-        wh_qs = Warehouse.objects.filter(id__in=wh_ids)
-        warehouse_total = wh_qs.count()
-        warehouse_active = wh_qs.filter(is_active=True).count()
+        # Warehouses attributable to the company, within the caller's locations
+        wh_ids = self._company_warehouse_ids(company_id)
+        counts = Warehouse.objects.filter(id__in=wh_ids).aggregate(
+            total=Count('id'), active=Count('id', filter=Q(is_active=True)))
+        warehouse_total, warehouse_active = counts['total'], counts['active']
 
-        # Warnings (reuse the live low-stock engine — reads AVAILABLE balances).
-        inv_utils = InventoryUtils(self.request)
-        low_stock_rows = inv_utils.get_low_stock_items()
-        reorder_rows = inv_utils.get_reorder_suggestions()
+        # Warnings. The live low-stock rule (AVAILABLE on hand <= min level),
+        # read off the caller's visible balances rather than the whole company.
+        low_stock_rows = self._company_low_stock(company_id, balances)
+        reorder_rows = [r for r in low_stock_rows if r['suggested_order_qty'] > 0]
         out_of_stock = [r for r in low_stock_rows if (r.get('available_qty') or _ZERO) <= _ZERO]
 
         # Distributions
@@ -216,7 +213,7 @@ class WarehouseDashboardUtils:
             value=Coalesce(Sum('total_value'), Value(_ZERO), output_field=_DEC),
         ).order_by('-value'))
 
-        ledger_qs = InventoryStockLedger.objects.filter(company__id=company_id)
+        ledger_qs = scope.narrow(InventoryStockLedger.objects.filter(company__id=company_id))
         trend = self._movement_trend(ledger_qs)
         recent = self._recent_movements(ledger_qs)
 
@@ -314,8 +311,9 @@ class WarehouseDashboardUtils:
             return None
 
     def _action_queue(self, company_id, wh_ids):
-        """Counts of unapproved documents needing attention. Each block is guarded
-        so a missing/renamed status never breaks the whole dashboard."""
+        """Counts of unapproved documents needing attention, in the warehouses the
+        caller may see. Each block is guarded so a missing/renamed status never
+        breaks the whole dashboard."""
         pending = ['DRAFT', 'PENDING_APPROVAL', 'PENDING_INSPECTION']
         counts = {'pending_grn': 0, 'pending_qc': 0, 'pending_transfer': 0,
                   'pending_adjustment': 0, 'pending_issue': 0,
@@ -329,25 +327,27 @@ class WarehouseDashboardUtils:
         try:
             from inventory_management.quality_control.models import QCInspection
             counts['pending_qc'] = QCInspection.objects.filter(
-                company__id=company_id, status__in=pending).count()
+                company__id=company_id, grn__warehouse_id__in=wh_ids,
+                status__in=pending).count()
         except Exception:
             pass
         try:
             from inventory_management.stock_transfer.models import StockTransfer
             counts['pending_transfer'] = StockTransfer.objects.filter(
+                Q(source_warehouse_id__in=wh_ids) | Q(destination_warehouse_id__in=wh_ids),
                 company__id=company_id, status__in=pending).count()
         except Exception:
             pass
         try:
             from inventory_management.stock_adjustment.models import StockAdjustment
             counts['pending_adjustment'] = StockAdjustment.objects.filter(
-                company__id=company_id, status__in=pending).count()
+                company__id=company_id, warehouse_id__in=wh_ids, status__in=pending).count()
         except Exception:
             pass
         try:
             from inventory_management.material_issue.models import MaterialIssue
             counts['pending_issue'] = MaterialIssue.objects.filter(
-                company__id=company_id, status__in=pending).count()
+                company__id=company_id, warehouse_id__in=wh_ids, status__in=pending).count()
         except Exception:
             pass
         try:
@@ -376,10 +376,11 @@ class WarehouseDashboardUtils:
             company__id=company_id, warehouse_id=warehouse_id)
         in_stock = balances.filter(quantity__gt=0)
 
-        total_value = balances.aggregate(
-            v=Coalesce(Sum('total_value'), Value(_ZERO), output_field=_DEC))['v']
-        total_qty = balances.aggregate(
-            q=Coalesce(Sum('quantity'), Value(_ZERO), output_field=_DEC))['q']
+        totals = balances.aggregate(
+            v=Coalesce(Sum('total_value'), Value(_ZERO), output_field=_DEC),
+            q=Coalesce(Sum('quantity'), Value(_ZERO), output_field=_DEC),
+        )
+        total_value, total_qty = totals['v'], totals['q']
         distinct_items = in_stock.values('item_id').distinct().count()
 
         by_status = self._status_breakdown(balances)
@@ -494,6 +495,46 @@ class WarehouseDashboardUtils:
         if code and wh_code and code.endswith(wh_code):
             return True
         return bool(name and wh_name and wh_name in name)
+
+    def _company_low_stock(self, company_id, balances):
+        """
+        `InventoryUtils._low_stock_rows`, over already-scoped balances.
+
+        Same rule and the same row shape the warehouse page reads -- AVAILABLE
+        on hand summed across warehouses, at or below the item's minimum -- but
+        summed only across the warehouses this caller may see. The util it
+        replaces summed every warehouse in the company, so a location-restricted
+        user was shown quantities held in locations they were never granted.
+        """
+        from inventory_management.models import Item
+
+        available_map = {
+            r['item_id']: r['qty']
+            for r in balances.filter(stock_status=StockStatus.AVAILABLE)
+            .values('item_id').annotate(
+                qty=Coalesce(Sum('quantity'), Value(_ZERO), output_field=_DEC))
+        }
+        items = Item.objects.select_related(
+            'sub_category', 'sub_category__category', 'base_uom',
+        ).filter(company__id=company_id, is_stock_item=True, is_active=True,
+                 min_stock_level__gt=0)
+        rows = []
+        for item in items:
+            available = available_map.get(item.id, _ZERO)
+            if available > item.min_stock_level:
+                continue
+            shortfall = item.min_stock_level - available
+            rows.append({
+                'item_id': str(item.id), 'sku': item.sku, 'name': item.name,
+                'category_name': getattr(getattr(item.sub_category, 'category', None), 'name', None),
+                'sub_category_name': getattr(item.sub_category, 'name', None),
+                'base_uom_symbol': getattr(item.base_uom, 'symbol', None),
+                'available_qty': available, 'min_stock_level': item.min_stock_level,
+                'reorder_qty': item.reorder_qty, 'shortfall': shortfall,
+                'suggested_order_qty': (item.reorder_qty if item.reorder_qty and item.reorder_qty > 0
+                                        else shortfall),
+            })
+        return rows
 
     def _warehouse_low_stock(self, company_id, warehouse_id):
         from inventory_management.models import Item

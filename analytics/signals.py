@@ -33,8 +33,8 @@ from django.dispatch import receiver
 
 from analytics.core import cache as analytics_cache
 from analytics.core.cache import (
-    DOMAIN_APPROVAL, DOMAIN_BUDGET, DOMAIN_CASH, DOMAIN_CONFIG, DOMAIN_LEDGER,
-    DOMAIN_PAYABLES, DOMAIN_PROCUREMENT, DOMAIN_RECONCILIATION,
+    DOMAIN_APPROVAL, DOMAIN_BUDGET, DOMAIN_CASH, DOMAIN_CONFIG, DOMAIN_INVENTORY,
+    DOMAIN_LEDGER, DOMAIN_PAYABLES, DOMAIN_PROCUREMENT, DOMAIN_RECONCILIATION,
 )
 
 logger = logging.getLogger(__name__)
@@ -66,7 +66,26 @@ DOMAIN_MODELS = {
     'procurement.requisitionraisedforpo': (DOMAIN_PROCUREMENT,),
     'procurement.requestforquotation': (DOMAIN_PROCUREMENT,),
     'procurement.supplierquotationcomparison': (DOMAIN_PROCUREMENT,),
-    'manage_material_recieve.goodsreceiptnote': (DOMAIN_PROCUREMENT,),
+    'manage_material_recieve.goodsreceiptnote': (DOMAIN_PROCUREMENT, DOMAIN_INVENTORY),
+
+    # --- the stock documents behind the inventory tab. HEADERS ONLY, on
+    # purpose: approving one document writes a ledger row, a balance row and a
+    # cost layer per line inside the same transaction, so mapping those tables
+    # would queue 3N counter bumps per posting. Every posting path also saves
+    # the header's status in that transaction, which is one bump for the same
+    # invalidation. `test_analytics_cache` pins that the ledger and balance
+    # tables stay out of this map.
+    'material_issue.materialissue': (DOMAIN_INVENTORY,),
+    'stock_transfer.stocktransfer': (DOMAIN_INVENTORY,),
+    'stock_adjustment.stockadjustment': (DOMAIN_INVENTORY,),
+    'stock_adjustment.physicalcount': (DOMAIN_INVENTORY,),
+    'quality_control.qcinspection': (DOMAIN_INVENTORY,),
+    'opening_stock.openingstock': (DOMAIN_INVENTORY,),
+    'requisition_management.requisition': (DOMAIN_INVENTORY,),
+    # Masters that change what a figure means: a warehouse's project (and so
+    # its location), an item's minimum level or active flag.
+    'warehouse_management.warehouse': (DOMAIN_INVENTORY, DOMAIN_CONFIG),
+    'inventory_management.item': (DOMAIN_INVENTORY, DOMAIN_CONFIG),
 
     # --- cash and treasury
     'bank_management.bankaccount': (DOMAIN_CASH, DOMAIN_CONFIG),

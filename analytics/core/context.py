@@ -50,6 +50,12 @@ class ERPAnalyticsContext:
     permissions: frozenset = frozenset()
     is_superuser: bool = False
 
+    # Whether the caller sees every location (see `warehouse_scope
+    # .locations_unrestricted`). Warehouse visibility tests project locations
+    # only for a restricted caller -- testing an unrestricted one against the
+    # full list would still hide every project whose location is NULL.
+    locations_unrestricted: bool = False
+
     company_id: str = None
     location_id: str = None
     project_code: str = None
@@ -136,6 +142,7 @@ class ERPAnalyticsContext:
             location_ids=location_ids,
             permissions=cls._resolve_permissions(user, company_id),
             is_superuser=bool(getattr(user, 'is_superuser', False)),
+            locations_unrestricted=cls._locations_unrestricted(user),
             company_id=company_id,
             location_id=location_id,
             project_code=param_utils.get_str(query, 'project_code'),
@@ -167,6 +174,15 @@ class ERPAnalyticsContext:
         if not employee_id:
             return None
         return EmployeeModelSnapshot.objects.filter(pk=employee_id).first()
+
+    @staticmethod
+    def _locations_unrestricted(user):
+        # Imported late: `core` must stay importable without the inventory app.
+        from inventory_management.warehouse_management.utils.warehouse_scope import (
+            locations_unrestricted,
+        )
+
+        return locations_unrestricted(user)
 
     @staticmethod
     def _resolve_permissions(user, company_id):
