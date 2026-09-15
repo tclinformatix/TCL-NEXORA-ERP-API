@@ -9,7 +9,7 @@ from django.db import DatabaseError, IntegrityError
 
 from authentication.permissions import IsAuthenticated
 from system_manager.error_flattener import flatten_error
-from permission_manager.decorators import require_hrm_permission
+from permission_manager.decorators import require_hrm_permission,require_any_permission
 from audit.utils import get_object_audit_history, get_model_class_history, build_identifier_fields
 
 from ..models import ProcurementAccountingConfig
@@ -69,7 +69,10 @@ class ProcurementAccountingConfigViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
-    @require_hrm_permission('procurement-accounting-config', 'create')
+    @require_any_permission([
+        ('procurement-accounting-config', 'create'),
+        ('procurement-accounting-config', 'update'),
+    ])
     @action(detail=False, methods=['POST'], url_path='set-config', permission_classes=[IsAuthenticated])
     def set_config(self, request):
         """Create or update the procurement accounting config for a company (one per company). Company cannot be changed on update."""
