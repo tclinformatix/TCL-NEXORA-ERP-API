@@ -208,9 +208,16 @@ class PurchaseOrder(models.Model):
     )
     advance_income_tax_amount = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=0)
 
-    discount_amount = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=0)
+    additional_discount_amount = models.DecimalField(
+        max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=0,
+        help_text="PO-level discount entered on the header, on top of line item discounts"
+    )
+    discount_amount = models.DecimalField(
+        max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=0,
+        help_text="Total discount: sum of line item discounts + additional_discount_amount"
+    )
 
-    others_additional_particulars = models.CharField(null=True, blank=True, max_length=200)
+    others_additional_particulars =models.CharField(null=True, blank=True, max_length=200)
     others_additional_particulars_amount = models.DecimalField(
         max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=0
     )
