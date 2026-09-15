@@ -175,6 +175,9 @@ def recalculate_po_totals(po):
         total_ait += ait_amount
         total_discount += line.discount_amount
 
+    # Header-level discount is stored separately so line recalcs never wipe it
+    total_discount += po.additional_discount_amount or _ZERO
+
     grand_total = (
         subtotal + total_vat - total_ait - total_discount
         + po.others_additional_particulars_amount
@@ -533,8 +536,11 @@ class PurchaseOrderUtils:
         # value_added_tax_amount = payload.get('value_added_tax_amount')
         advance_income_tax_percentage = payload.get('advance_income_tax_percentage')
         # advance_income_tax_amount = payload.get('advance_income_tax_amount')
-        discount_amount = payload.get('discount_amount')
-        others_additional_particulars = payload.get('others_additional_particulars')
+        # Older clients send the header discount as discount_amount
+        additional_discount_amount = payload.get(
+            'additional_discount_amount', payload.get('discount_amount')
+        ) or 0
+        others_additional_particulars =payload.get('others_additional_particulars')
         others_additional_particulars_amount = payload.get('others_additional_particulars_amount')
 
         if others_additional_particulars and not others_additional_particulars_amount:
@@ -587,7 +593,7 @@ class PurchaseOrderUtils:
                 exchange_rate=exchange_rate,
                 value_added_tax_percentage=value_added_tax_percentage,
                 advance_income_tax_percentage=advance_income_tax_percentage,
-                discount_amount=discount_amount,
+                additional_discount_amount=additional_discount_amount,
                 others_additional_particulars=others_additional_particulars,
                 others_additional_particulars_amount=others_additional_particulars_amount,
                 expected_delivery_date=expected_delivery_date,
@@ -712,7 +718,7 @@ class PurchaseOrderUtils:
                 'purchase_currency_id', 'exchange_currency_id',
                 'others_additional_particulars', 'others_additional_particulars_amount',
                 'value_added_tax_percentage', 'advance_income_tax_percentage',
-                'discount_amount',
+                'additional_discount_amount',
                 'delivery_contact_person_contact_no',
             ]
             for field in updatable:
@@ -726,6 +732,8 @@ class PurchaseOrderUtils:
 
             instance.last_updated_by = employee
             instance.save()
+            # Header discount / other charges feed grand_total, so keep totals in sync
+            recalculate_po_totals(instance)
 
             from procurement.purchase_order.serializers.purchase_order_serializers import (
                 PODetailSerializer
@@ -1119,6 +1127,7 @@ class PurchaseOrderUtils:
                 "value_added_tax_amount":po.value_added_tax_amount,
                 "advance_income_tax_percentage":po.advance_income_tax_percentage,
                 "advance_income_tax_amount":po.advance_income_tax_amount,
+                "additional_discount_amount":po.additional_discount_amount,
                 "discount_amount":po.discount_amount,
                 "others_additional_particulars":po.others_additional_particulars,
                 "others_additional_particulars_amount":po.others_additional_particulars_amount,

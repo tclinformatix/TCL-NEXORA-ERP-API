@@ -122,7 +122,7 @@ class PODetailSerializer(POListSerializer):
             # financials (full)
             'value_added_tax_percentage', 'value_added_tax_amount',
             'advance_income_tax_percentage', 'advance_income_tax_amount',
-            'discount_amount',
+            'additional_discount_amount', 'discount_amount',
             'others_additional_particulars', 'others_additional_particulars_amount',
             # currency
             'exchange_currency', 'exchange_currency_code',
