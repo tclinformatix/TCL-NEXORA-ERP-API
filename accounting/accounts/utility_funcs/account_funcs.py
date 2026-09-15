@@ -532,11 +532,52 @@ class AccountUtils:
             logger.error(f"Error fetching detailed account tree: {str(e)}", exc_info=True)
             raise
     
+    @staticmethod
+    def _hierarchy_lookup(accounts):
+        """
+        Return a function giving ``(full_path, level)`` for an account id, as
+        ``Account.get_full_path`` and ``Account.get_level`` would.
+
+        Those model methods walk ``parent`` with one query per ancestor, so a tree of a
+        few thousand accounts cost thousands of queries. This resolves every chain from
+        one id -> (name, parent_id) map; ancestors a filter left out of ``accounts`` are
+        loaded in one query per missing level.
+        """
+        nodes = {account.id: (account.name, account.parent_id) for account in accounts}
+        missing = {parent_id for _, parent_id in nodes.values() if parent_id and parent_id not in nodes}
+        while missing:
+            fetched = list(Account.objects.filter(id__in=missing).values_list('id', 'name', 'parent_id'))
+            for account_id, name, parent_id in fetched:
+                nodes[account_id] = (name, parent_id)
+            missing = {parent_id for _, _, parent_id in fetched if parent_id and parent_id not in nodes}
+
+        resolved = {}
+
+        def lookup(account_id):
+            # Climb to the nearest already-resolved ancestor (or past the root), then
+            # resolve the chain on the way back down.
+            chain = []
+            current = account_id
+            while current is not None and current in nodes and current not in resolved and current not in chain:
+                chain.append(current)
+                current = nodes[current][1]
+            names, level = resolved.get(current, ((), -1))
+            for node_id in reversed(chain):
+                names = names + (nodes[node_id][0],)
+                level += 1
+                resolved[node_id] = (names, level)
+            names, level = resolved[account_id]
+            return ' > '.join(names), level
+
+        return lookup
+
     def _build_tree(self, accounts):
         """Helper method to build hierarchical tree from flat account list"""
+        hierarchy = self._hierarchy_lookup(accounts)
         # Create a dictionary for quick lookup
         account_dict = {}
         for account in accounts:
+            full_path, level = hierarchy(account.id)
             account_dict[account.id] = {
                 'id': account.id,
                 'code': account.code,
@@ -544,8 +585,8 @@ class AccountUtils:
                 'account_type': account.account_type,
                 'is_active': account.is_active,
                 'is_header': account.is_header,
-                'full_path': account.get_full_path(),
-                'level': account.get_level(),
+                'full_path': full_path,
+                'level': level,
                 'parent_id': account.parent_id,
                 'coa_entity_type': account.coa_entity_type,
                 'coa_entity_name': account.coa_entity_name,
@@ -572,9 +613,11 @@ class AccountUtils:
     
     def _build_detailed_tree(self, accounts):
         """Helper method to build detailed hierarchical tree"""
+        hierarchy = self._hierarchy_lookup(accounts)
         # Create a dictionary for quick lookup with full details
         account_dict = {}
         for account in accounts:
+            full_path, level = hierarchy(account.id)
             account_dict[account.id] = {
                 'id': account.id,
                 'code': account.code,
@@ -583,8 +626,8 @@ class AccountUtils:
                 'description': account.description,
                 'is_active': account.is_active,
                 'is_header': account.is_header,
-                'full_path': account.get_full_path(),
-                'level': account.get_level(),
+                'full_path': full_path,
+                'level': level,
                 'parent_id': account.parent_id,
                 'parent_code': account.parent.code if account.parent else None,
                 'parent_name': account.parent.name if account.parent else None,

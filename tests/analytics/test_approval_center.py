@@ -377,3 +377,175 @@ class QueryBudgetTest(ApprovalQueryTestBase):
             small, large,
             f'Query count grew from {small} to {large} when the queue grew by 40 tasks',
         )
+
+
+class SiblingBatchingTest(ApprovalQueryTestBase):
+    """
+    Sibling rows are read in bounded batches.
+
+    They used to be read by one query OR-ing a (content type, object id) pair per
+    task. For an approver on every requisition that was 1.2 MB of SQL, and
+    planning it ran production Postgres out of memory.
+    """
+
+    def _queue(self, count, prefix):
+        for index in range(count):
+            task = CompanyModelSnapShot.objects.create(
+                reference_id=f'{prefix}{index}', company_name=f'{prefix}{index}',
+            )
+            if index % 2:
+                self._approval(1, self.bob, status='Approved', task=task)
+            else:
+                self._approval(1, self.bob, task=task)
+            self._approval(2, self.alice, task=task)
+
+    def test_batches_decide_the_same_rows(self):
+        from unittest import mock
+
+        self._queue(7, 'B')
+        whole = {row.pk for row in self.actionable_for(self.alice)}
+        with mock.patch.object(PendingApprovalQuery, 'SIBLING_BATCH_SIZE', 2):
+            batched = {row.pk for row in self.actionable_for(self.alice)}
+
+        self.assertEqual(batched, whole)
+        self.assertEqual(len(whole), 3)
+
+    def test_statement_size_does_not_grow_with_the_queue(self):
+        from unittest import mock
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        self._queue(150, 'S')
+        with mock.patch.object(PendingApprovalQuery, 'SIBLING_BATCH_SIZE', 10), \
+                CaptureQueriesContext(connection) as captured:
+            rows = self.actionable_for(self.alice)
+
+        self.assertEqual(len(rows), 75)
+        longest = max(len(query['sql']) for query in captured)
+        self.assertLess(longest, 10000, f'A {longest}-character statement for a 150-task queue')
+
+
+class InMemorySiblingChecksTest(ApprovalQueryTestBase):
+    """
+    The engine's ``siblings`` path must decide exactly as its query path.
+
+    ``get_signatory_details`` hands ``can_be_actioned_by`` and ``can_employee_action``
+    the task rows it has already loaded, so each layer is decided in memory rather
+    than by a dozen queries. Over awkward arrangements, engine settings and every
+    employee, both paths must agree on every row.
+    """
+
+    def setUp(self):
+        super().setUp()
+        now = timezone.now()
+        tasks = [
+            CompanyModelSnapShot.objects.create(reference_id=f'M{index}', company_name=f'M{index}')
+            for index in range(8)
+        ]
+        self._approval(1, self.alice, task=tasks[0])
+        self._approval(1, self.bob, task=tasks[1])
+        self._approval(2, self.alice, task=tasks[1])
+        self._approval(1, self.bob, status='Approved', task=tasks[2])
+        self._approval(2, self.alice, task=tasks[2])
+        self._approval(1, self.bob, status='Overridden', task=tasks[3])
+        self._approval(2, self.alice, task=tasks[3])
+        self._approval(1, self.bob, status='Rejected', task=tasks[4])
+        self._approval(1, self.alice, task=tasks[4])
+        # A shared last layer where one approver has already decided.
+        self._approval(1, self.numeric, status='Approved', task=tasks[5])
+        self._approval(2, self.alice, status='Approved', task=tasks[5])
+        self._approval(2, self.bob, task=tasks[5])
+        # Decisions inside and outside a time window, with and without the next layer acting.
+        recent = self._approval(1, self.alice, status='Approved', task=tasks[6])
+        self._approval(2, self.bob, task=tasks[6])
+        old = self._approval(1, self.alice, status='Rejected', task=tasks[7])
+        self._approval(2, self.bob, status='Approved', task=tasks[7])
+        for approval, acted_at in ((recent, now), (old, now - dt.timedelta(days=3))):
+            ERPSignatoryApproval.objects.filter(pk=approval.pk).update(
+                action_by=self.alice, action_by_employee_id=self.alice.employee_id, action_at=acted_at,
+            )
+        self.employees = [self.alice, self.bob, self.numeric]
+
+    def assert_paths_agree(self):
+        from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
+
+        rows = list(
+            ERPSignatoryApproval.objects
+            .select_related('layer__engine', 'action_by', 'task_content_type')
+            .prefetch_related('role_approvers')
+        )
+        self.assertGreater(len(rows), 15)
+        for row in rows:
+            siblings = list(
+                ERPSignatoryApproval.objects.filter(
+                    task_content_type_id=row.task_content_type_id, task_object_id=row.task_object_id,
+                ).values_list('pk', 'sequence', 'status')
+            )
+            for employee in self.employees:
+                for allow_time in (True, False):
+                    self.assertEqual(
+                        ERPSignatoryApproval.objects.get(pk=row.pk).can_be_actioned_by(employee, allow_time),
+                        row.can_be_actioned_by(employee, allow_time, siblings=siblings),
+                        f'can_be_actioned_by: row {row.pk} ({row.status}, sequence {row.sequence}), '
+                        f'{employee.employee_id}, allow_time={allow_time}',
+                    )
+                self.assertEqual(
+                    ERPSignatoryApprovalUtils.can_employee_action(
+                        employee.employee_id, row.pk, row.task_content_type_id, row.task_object_id,
+                    ),
+                    ERPSignatoryApprovalUtils.can_employee_action(
+                        employee.employee_id, row.pk, row.task_content_type_id, row.task_object_id,
+                        employee=employee, approval=row, siblings=siblings,
+                    ),
+                    f'can_employee_action: row {row.pk} ({row.status}), {employee.employee_id}',
+                )
+
+    def test_paths_agree_without_a_time_window(self):
+        self.assert_paths_agree()
+
+    def test_paths_agree_with_a_time_window(self):
+        ERPSignatoryEngine.objects.filter(pk=self.engine.pk).update(
+            allow_time_limit=True, time_limit=dt.timedelta(hours=1),
+        )
+        self.assert_paths_agree()
+
+    def test_override_reach_matches_the_rows(self):
+        """
+        ``_override_reach_ids`` against the reach worked out by hand: for each task, the
+        lowest-pk row of every layer below the employee's highest layer on it.
+        """
+        from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
+
+        rows = list(ERPSignatoryApproval.objects.prefetch_related('role_approvers'))
+        expected = set()
+        for task_id in {row.task_object_id for row in rows}:
+            task_rows = [row for row in rows if row.task_object_id == task_id]
+            mine = [row.sequence for row in task_rows
+                    if any(a.employee_id == self.alice.employee_id for a in row.role_approvers.all())]
+            if not mine:
+                continue
+            lowest_pk_per_layer = {}
+            for row in task_rows:
+                if row.sequence < max(mine):
+                    lowest_pk_per_layer[row.sequence] = min(lowest_pk_per_layer.get(row.sequence, row.pk), row.pk)
+            expected |= set(lowest_pk_per_layer.values())
+
+        self.assertTrue(expected)
+        self.assertEqual(set(ERPSignatoryApprovalUtils._override_reach_ids(self.alice.employee_id)), expected)
+        self.assertEqual(
+            set(ERPSignatoryApprovalUtils._override_reach_ids(self.alice.employee_id, self.content_type.id)),
+            expected,
+        )
+        other_type = ContentType.objects.get_for_model(ERPSignatoryEngine)
+        self.assertEqual(set(ERPSignatoryApprovalUtils._override_reach_ids(self.alice.employee_id, other_type.id)), set())
+
+        # A superseded round is out of reach.
+        ERPSignatoryApproval.objects.update(is_current_round=False)
+        self.assertEqual(set(ERPSignatoryApprovalUtils._override_reach_ids(self.alice.employee_id)), set())
+
+    def test_paths_agree_when_roles_may_override(self):
+        ERPSignatoryEngine.objects.filter(pk=self.engine.pk).update(allow_roles_to_override=True)
+        ERPSignatoryLayer.objects.filter(engine=self.engine, layer_number=2).update(can_override=True)
+        for layer in ERPSignatoryLayer.objects.filter(engine=self.engine, layer_number=2):
+            layer.signatories.set([self.alice, self.bob])
+        self.assert_paths_agree()

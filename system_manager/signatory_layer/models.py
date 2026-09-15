@@ -370,36 +370,65 @@ class ERPSignatoryApproval(models.Model):
         engine = self._get_engine()
         return bool(engine and engine.allow_time_limit)
 
-    def can_be_actioned_by(self, employee,allow_time=True):
+    def _has_role_approver(self, employee):
+        """Whether ``employee`` is one of this row's approvers, from the prefetch cache when loaded."""
+        prefetched = getattr(self, '_prefetched_objects_cache', {}).get('role_approvers')
+        if prefetched is not None:
+            return any(approver.employee_id == employee.employee_id for approver in prefetched)
+        return self.role_approvers.filter(employee_id=employee.employee_id).exists()
+
+    def can_be_actioned_by(self, employee,allow_time=True, siblings=None):
+        """
+        ``siblings`` is optional: ``(pk, sequence, status)`` for every current-round row
+        of this task, from a caller that already loaded them (a signatory-details read
+        deciding every layer of a task at once). The sequence checks are then answered
+        from it instead of by a query each. Without it every check queries, as before.
+        """
         from django.utils import timezone
         engine = self._get_engine()
         if not engine:
             return False, "No signatory engine found for this task."
 
-        last_sequence = ERPSignatoryApproval.objects.filter(
-            task_content_type=self.task_content_type,
-            task_object_id=self.task_object_id
-        ).order_by('-sequence').values_list('sequence', flat=True).first()
-        if last_sequence and last_sequence > self.sequence:
-            last_layer_resolved = not ERPSignatoryApproval.objects.filter(
+        if siblings is None:
+            last_sequence = ERPSignatoryApproval.objects.filter(
                 task_content_type=self.task_content_type,
-                task_object_id=self.task_object_id,
-                sequence=last_sequence,
-                status='Pending'
-            ).exists()
+                task_object_id=self.task_object_id
+            ).order_by('-sequence').values_list('sequence', flat=True).first()
+        else:
+            last_sequence = max((sequence for _, sequence, _ in siblings), default=None)
+        if last_sequence and last_sequence > self.sequence:
+            if siblings is None:
+                last_layer_resolved = not ERPSignatoryApproval.objects.filter(
+                    task_content_type=self.task_content_type,
+                    task_object_id=self.task_object_id,
+                    sequence=last_sequence,
+                    status='Pending'
+                ).exists()
+            else:
+                last_layer_resolved = not any(
+                    sequence == last_sequence and status == 'Pending'
+                    for _, sequence, status in siblings
+                )
             if last_layer_resolved:
                 return False, "Last Layer already resolved"
 
-        if ERPSignatoryApproval.objects.filter(task_content_type=self.task_content_type,
-                                            task_object_id=self.task_object_id,
-                                            sequence=self.sequence,
-                                            status='Rejected'
-                                            ).exclude(pk=self.pk).exists():
+        if siblings is None:
+            layer_rejected = ERPSignatoryApproval.objects.filter(task_content_type=self.task_content_type,
+                                                task_object_id=self.task_object_id,
+                                                sequence=self.sequence,
+                                                status='Rejected'
+                                                ).exclude(pk=self.pk).exists()
+        else:
+            layer_rejected = any(
+                sequence == self.sequence and status == 'Rejected' and pk != self.pk
+                for pk, sequence, status in siblings
+            )
+        if layer_rejected:
             return False, "A signatory in this layer has already rejected."
-        
+
         if allow_time:
             if self.status in ['Approved', 'Rejected']:
-                is_own_row    = self.role_approvers.filter(employee_id=employee.employee_id).exists()
+                is_own_row    = self._has_role_approver(employee)
                 is_action_taker = self.action_by and self.action_by.employee_id == employee.employee_id
                 if not (is_own_row and is_action_taker):
                     return False, f"Approval is already {self.status}."
@@ -407,7 +436,7 @@ class ERPSignatoryApproval(models.Model):
                     time_elapsed = timezone.now() - self.action_at
                     if time_elapsed > engine.time_limit:
                         return False, "Time limit to change decision has expired."
-                    if not self._is_next_layer_acted():
+                    if not self._is_next_layer_acted(siblings):
                         return True, "Authorized to change decision within time limit."
                     return False, "Cannot change decision. Next layer has already acted."
                 return False, f"Approval is already {self.status}."
@@ -451,15 +480,15 @@ class ERPSignatoryApproval(models.Model):
         if self.status != 'Pending':
             return False, f"Approval is already {self.status}."
         
-        if not self.is_previous_approved():
+        if not self.is_previous_approved(siblings):
             return False, "Previous approval layer is not yet approved."
-        
-        is_approver = self.role_approvers.filter(employee_id=employee.employee_id).exists()
+
+        is_approver = self._has_role_approver(employee)
         if not is_approver:
             return False, "You are not an assigned approver for this layer."
-        
+
         return True, "Authorized to approve."
-    
+
     @staticmethod
     def can_employee_action_now(employee,task,allow_time):
         content_type = ContentType.objects.get_for_model(task)
@@ -467,17 +496,37 @@ class ERPSignatoryApproval(models.Model):
             task_content_type=content_type,
             task_object_id=str(task.pk),
             role_approvers__employee_id=employee.employee_id
+        ).select_related('layer__engine', 'task_content_type', 'action_by')
+        approvals = list(queryset)
+        if not approvals:
+            return False, "No approvals available for action at this time."
+
+        # Every approval checked belongs to this one task, so its rows are loaded once
+        # instead of being re-queried by each check of each approval.
+        siblings = list(
+            ERPSignatoryApproval.objects.filter(
+                task_content_type=content_type,
+                task_object_id=str(task.pk),
+            ).order_by().values_list('pk', 'sequence', 'status')
         )
-        
-        for approval in queryset:
-            can_action, message = approval.can_be_actioned_by(employee,allow_time)
+        for approval in approvals:
+            can_action, message = approval.can_be_actioned_by(employee,allow_time, siblings=siblings)
             if can_action:
                 return True, message
-        
+
         return False, "No approvals available for action at this time."
-    
-    def _is_next_layer_acted(self):
+
+    def _is_next_layer_acted(self, siblings=None):
         """Check if the immediate next layer has been acted upon (Approved/Rejected)."""
+        if siblings is not None:
+            later = [sequence for _, sequence, _ in siblings if sequence > self.sequence]
+            if not later:
+                return False
+            next_sequence = min(later)
+            return any(
+                sequence == next_sequence and status in ('Approved', 'Rejected')
+                for _, sequence, status in siblings
+            )
         next_sequence = ERPSignatoryApproval.objects.filter(
             task_content_type=self.task_content_type,
             task_object_id=self.task_object_id,
@@ -549,7 +598,17 @@ class ERPSignatoryApproval(models.Model):
         
         return pending_below
     
-    def is_previous_approved(self):
+    def is_previous_approved(self, siblings=None):
+        if siblings is not None:
+            earlier = [sequence for _, sequence, _ in siblings if sequence < self.sequence]
+            if not earlier:
+                return True
+            previous_sequence = max(earlier)
+            return all(
+                status == 'Approved'
+                for _, sequence, status in siblings
+                if sequence == previous_sequence
+            )
         prev_sequence = ERPSignatoryApproval.objects.filter(
             task_content_type=self.task_content_type,
             task_object_id=self.task_object_id,

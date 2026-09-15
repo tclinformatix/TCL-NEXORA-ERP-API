@@ -124,35 +124,44 @@ class PendingApprovalQuery:
     # ------------------------------------------------------------------
     # step 2 - the sibling rows of just those tasks
 
-    @staticmethod
-    def _sibling_map(candidates):
+    #: Object ids per sibling query.
+    SIBLING_BATCH_SIZE = 1000
+
+    @classmethod
+    def _sibling_map(cls, candidates):
         """
-        `{(content_type_id, object_id): [(sequence, status), ...]}` in one query.
+        `{(content_type_id, object_id): [(sequence, status, pk), ...]}`.
 
         Only the tasks that actually have a candidate row are loaded, and only
-        three columns of them.
+        three columns of them: one `task_object_id IN (...)` query per content
+        type and batch of ids, served by the (content_type, object_id,
+        is_current_round) index.
+
+        This used to be one query OR-ing a `(content_type AND object_id)` pair
+        per task. A busy approver has ~7,200 pending requisition rows, so that
+        was 1.2 MB of SQL; planning it grew one Postgres backend to 1.4 GB and
+        got the server OOM-killed. Batching also keeps a single content type's
+        id list from becoming one unbounded statement.
         """
         object_ids_by_type = defaultdict(set)
         for row in candidates:
             object_ids_by_type[row.task_content_type_id].add(row.task_object_id)
-        if not object_ids_by_type:
-            return {}
-
-        # One OR arm per content type, not per task. A per-task OR reached
-        # 7,200 arms for a busy approver, and planning it grew a single Postgres
-        # backend to 1.4 GB and got the server OOM-killed.
-        task_filter = Q()
-        for content_type_id, object_ids in object_ids_by_type.items():
-            task_filter |= Q(task_content_type_id=content_type_id, task_object_id__in=object_ids)
 
         siblings = defaultdict(list)
-        rows = (
-            ERPSignatoryApproval.objects
-            .filter(task_filter)
-            .values_list('task_content_type_id', 'task_object_id', 'sequence', 'status', 'pk')
-        )
-        for content_type_id, object_id, sequence, status, pk in rows:
-            siblings[(content_type_id, object_id)].append((sequence, status, pk))
+        for content_type_id, object_ids in object_ids_by_type.items():
+            object_ids = sorted(object_ids)
+            for start in range(0, len(object_ids), cls.SIBLING_BATCH_SIZE):
+                rows = (
+                    ERPSignatoryApproval.objects
+                    .filter(
+                        task_content_type_id=content_type_id,
+                        task_object_id__in=object_ids[start:start + cls.SIBLING_BATCH_SIZE],
+                    )
+                    .order_by()
+                    .values_list('task_object_id', 'sequence', 'status', 'pk')
+                )
+                for object_id, sequence, status, pk in rows:
+                    siblings[(content_type_id, object_id)].append((sequence, status, pk))
         return siblings
 
     # ------------------------------------------------------------------
