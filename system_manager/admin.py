@@ -80,7 +80,7 @@ class ERPSignatoryEngineAdmin(admin.ModelAdmin):
             'description': 'Configure role-based approval options'
         }),
         ('Task Configuration', {
-            'fields': ('task_content_type',),
+            'fields': ('task_content_type','task_type'),
             'description': (
                 'Select the <b>Task Model</b> (content type) that this signatory engine will handle. '
                 'This determines which type of tasks/documents will use this approval workflow. '
