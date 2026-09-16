@@ -157,6 +157,28 @@ class HRMSignatoryBaseView(APIView):
     permission_classes = [AllowAny]
 
     def _error(self, e, code=STATUS.HTTP_400_BAD_REQUEST):
+        """Turn an exception into an error Response — and undo whatever it half-did.
+
+        Every write handler here is ``@transaction.atomic`` and catches its own exceptions
+        *inside* that block. Returning a Response from there means nothing propagates out
+        of the atomic function, so Django commits: a call that failed keeps whatever rows
+        it managed to write before raising.
+
+        That is how a payroll run came to be finalized against a truncated approval chain.
+        create-approvals built layers 1-6, raised on a resigned signatory in layer 7, and
+        committed those six rows anyway. The next submission found "approvals already
+        exist", took the reset path, and ``reset_all_approvals`` cloned the rows it found —
+        it reads the existing round, not the engine — so layers 7 and 8 were dropped for
+        good, and ``get_task_status`` then judged the task complete once the surviving six
+        had signed. The last layer is the one that cannot be overridden, so the effect was
+        an approval chain that skipped its final authority.
+
+        Marking the transaction for rollback here fixes all six handlers at once, since
+        they all report failure through this one method. Guarded, because the read-only
+        handlers call it too and are not wrapped in a transaction.
+        """
+        if transaction.get_connection().in_atomic_block:
+            transaction.set_rollback(True)
         message = e.messages[0] if hasattr(e, 'messages') and e.messages else str(e)
         return Response({'success': False, 'error': message}, status=code)
 

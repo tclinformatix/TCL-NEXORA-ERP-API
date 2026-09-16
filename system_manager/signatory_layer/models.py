@@ -949,6 +949,38 @@ class ERPSignatoryApproval(models.Model):
         return approval
 
     @staticmethod
+    def assert_approver_active(approver, role, layer_number=None):
+        """Refuse to route an approval to someone who has left.
+
+        Shared by both routes into an approval chain — building one (``create_approvals_
+        for_task``) and starting a fresh round on resubmission (``reset_all_approvals``) —
+        because a rule enforced on only one of them is not enforced at all: reset clones
+        the approvers it finds, so without this a signatory who resigned after the first
+        round kept being sent approvals nobody could action.
+
+        The message carries the whole problem, because the person reading it is looking at
+        a payroll run (or a purchase order) and has no reason to connect that to somebody
+        else's employment status. It used to read only "Employee X is not active. Contact
+        Administrator." — which sounded like the employee being *paid* had a problem, never
+        said X was an approver, and told the administrator to contact the administrator.
+        """
+        status = (getattr(approver, 'employee_status', '') or '').strip()
+        if status.lower() == 'active':
+            return
+
+        where = f"{role} on signatory layer {layer_number}" if layer_number is not None else role
+        raise ValidationError(
+            f"This cannot be sent for approval: {approver.employee_full_name} "
+            f"({approver.employee_id}) is configured as the {where}, but their "
+            f"employee status is '{status or 'unknown'}', not Active — an approval "
+            f"cannot be routed to someone who has left. Nothing was submitted and "
+            f"no approval route was created; the record is unchanged. To fix it, "
+            f"open the signatory configuration for this task type and either "
+            f"replace {approver.employee_id} on that layer with an active employee "
+            f"or remove the layer, then try again."
+        )
+
+    @staticmethod
     def create_approvals_for_task(task, engine, context, auto_approve_by_submitter=False):
         '''
         context passing format/requirement
@@ -975,13 +1007,8 @@ class ERPSignatoryApproval(models.Model):
             # gating or its "who" resolution.
             is_hrm_task = is_hrm_bridge_content_type(content_type)
 
-            def _assert_active(approver):
-                status = (getattr(approver, 'employee_status', '') or '').strip().lower()
-                if status != 'active':
-                    raise ValidationError(
-                        f"Employee {approver.employee_full_name} ({approver.employee_id}) "
-                        f"is not active. Contact Administrator."
-                    )
+            def _assert_active(approver, role, layer_number=None):
+                ERPSignatoryApproval.assert_approver_active(approver, role, layer_number)
 
             def _create_project_manager_layer():
                 nonlocal sequence
@@ -989,7 +1016,7 @@ class ERPSignatoryApproval(models.Model):
                 if engine.allow_project_manager_first_signatory and context.get('project_managers'):
                     sequence += 1
                     for pm in context['project_managers']:
-                        _assert_active(pm)
+                        _assert_active(pm, 'project manager')
                         approval = ERPSignatoryApproval._make_approval_row(
                             content_type, task, None, 'project_manager', sequence, pm
                         )
@@ -1005,7 +1032,7 @@ class ERPSignatoryApproval(models.Model):
                 if not submitter:
                     raise ValidationError("Submitter is required when auto_approve_by_submitter is True.")
 
-                _assert_active(submitter)
+                _assert_active(submitter, 'submitter')
 
                 sequence += 1
                 now = timezone.now()
@@ -1048,7 +1075,7 @@ class ERPSignatoryApproval(models.Model):
             if engine.allow_line_manager_first_signatory and context.get('line_managers'):
                 sequence += 1
                 for lm in context['line_managers']:
-                    _assert_active(lm)
+                    _assert_active(lm, 'line manager')
                     approval = ERPSignatoryApproval._make_approval_row(
                         content_type, task, None, 'line_manager', sequence, lm
                     )
@@ -1060,7 +1087,7 @@ class ERPSignatoryApproval(models.Model):
             if engine.allow_department_head_first_signatory and context.get('department_heads'):
                 sequence += 1
                 for dh in context['department_heads']:
-                    _assert_active(dh)
+                    _assert_active(dh, 'department head')
                     approval = ERPSignatoryApproval._make_approval_row(
                         content_type, task, None, 'department_head', sequence, dh
                     )
@@ -1089,7 +1116,7 @@ class ERPSignatoryApproval(models.Model):
                 for layer in project_layers:
                     sequence += 1
                     for signatory in layer.signatories.all():
-                        _assert_active(signatory)
+                        _assert_active(signatory, 'project signatory', layer.layer_number)
                         approval = ERPSignatoryApproval._make_approval_row(
                             content_type, task, None, 'project_signatory', sequence, signatory
                         )
@@ -1111,7 +1138,7 @@ class ERPSignatoryApproval(models.Model):
             for layer in engine.layers.order_by('layer_number'):
                 sequence += 1
                 for signatory in layer.signatories.all():
-                    _assert_active(signatory)
+                    _assert_active(signatory, 'signatory', layer.layer_number)
                     approval = ERPSignatoryApproval._make_approval_row(
                         content_type, task, layer, 'signatory', sequence, signatory
                     )
@@ -1442,6 +1469,19 @@ class ERPSignatoryApproval(models.Model):
             now = timezone.now()
             for old, role_approvers in approval_snapshots:
                 is_submitter_layer = old.role_type == 'submitter'
+
+                # The new round asks these people to act again, so they have to still be
+                # here. Cloning the old round unchecked kept routing approvals to whoever
+                # had left since it was raised, and nothing on the task ever said why it
+                # would not move. The submitter is exempt: they already acted, and their
+                # row is carried over as auto-approved rather than re-requested.
+                if not is_submitter_layer:
+                    for approver in role_approvers:
+                        ERPSignatoryApproval.assert_approver_active(
+                            approver,
+                            old.role_type or 'signatory',
+                            getattr(old.layer, 'layer_number', None),
+                        )
                 new_approval = ERPSignatoryApproval(
                     task_content_type=old.task_content_type,
                     task_object_id=old.task_object_id,
@@ -1484,6 +1524,11 @@ class ERPSignatoryApproval(models.Model):
             return True, "New approval round created."
         except ContentType.DoesNotExist:
             return False, "No Content Type Found"
+        except ValidationError:
+            # An approver who has left. That message names the person, their layer and what
+            # to change, so it has to reach the caller intact instead of being flattened
+            # into the generic "Error while creating new approval round" below.
+            raise
         except Exception:
             return False, "Error while creating new approval round."
         
