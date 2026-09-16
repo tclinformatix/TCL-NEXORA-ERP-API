@@ -47,6 +47,10 @@ class BOQBudgetingLineListSerializer(serializers.ModelSerializer):
     boq_item = serializers.SerializerMethodField()
     boq_item_sub_category = serializers.SerializerMethodField()
     boq_item_category = serializers.SerializerMethodField()
+    # The line's own saved unit — distinct from `boq_item.base_uom`, the item's default
+    # UOM. Without this, callers reading the list response had no way to see the unit
+    # actually chosen for the line and were reading the item's base_uom instead.
+    unit = serializers.SerializerMethodField()
     committed_quantity = serializers.SerializerMethodField()
     open_commitment = serializers.SerializerMethodField()
     available = serializers.SerializerMethodField()
@@ -56,11 +60,17 @@ class BOQBudgetingLineListSerializer(serializers.ModelSerializer):
         model = BOQBudgetingLine
         fields = [
             'id','boq_budgeting_header_title','boq_budgeting_header_version',
-            'boq_item','boq_item_sub_category','boq_item_category','boq_item_type','planned_quantity','planned_rate','planned_cost',
+            'boq_item','boq_item_sub_category','boq_item_category','boq_item_type',
+            'planned_quantity','unit','planned_rate','planned_cost',
             # consumption = actually issued (a subset of committed);
             # open_commitment = committed − consumption; available = planned − committed.
             'consumption','committed_quantity','open_commitment','available'
         ]
+
+    def get_unit(self,obj):
+        if obj.unit:
+            return UnitOfMeasureListSerializer(obj.unit).data
+        return {}
 
     def get_committed_quantity(self, obj):
         return _committed_quantity(obj)

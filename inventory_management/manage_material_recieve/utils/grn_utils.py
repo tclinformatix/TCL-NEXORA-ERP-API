@@ -186,17 +186,17 @@ class GRNUtils:
         if not company_id:
             raise ValidationError("Company ID is required")
         
+        # Scope by the receiving warehouse's project: `warehouse` is mandatory on every
+        # GRN regardless of source, so this covers PO receipts and requisition-general
+        # receipts alike. Walking `purchase_order -> requisition -> project` instead
+        # silently dropped direct/RFQ POs (no requisition) and every requisition-source
+        # GRN (no purchase_order), because those are inner joins.
         qs = GoodsReceiptNote.objects.select_related(
             'purchase_order__supplier', 'warehouse', 'received_by',
             'purchase_order__purchaser', 'requisition',
         ).filter(
-            # PO receipts reach company via the PO→requisition chain; general receipts
-            # reach it via the directly-linked requisition.
-            Q(purchase_order__requisition__requisition_no__project__project_type__company__id=company_id)
-            | Q(requisition__project__project_type__company__id=company_id)
-        ).filter(
-            Q(purchase_order__requisition__requisition_no__project__project_location__in=self.user_locations)|
-            Q(requisition__project__project_location__in=self.user_locations)
+            warehouse__project__project_type__company__id=company_id,
+            warehouse__project__project_location__in=self.user_locations,
         ).order_by('-created_at')
 
         if params.get('status'):

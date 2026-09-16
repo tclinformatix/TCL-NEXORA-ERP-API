@@ -206,6 +206,54 @@ def recompute_for_lines(req_line_pks):
         recompute_requisition_line_fulfilment(pk)
 
 
+def projected_fulfilment_errors(extra_received):
+    """
+    Dry-run the recompute for a set of requisition lines and report the model invariants that
+    would break — without writing anything.
+
+    ``extra_received`` maps requisition line pk → quantity a not-yet-approved document would add
+    to the received axis (pass ``0`` for a line whose receipt is already counted). The ordered
+    axis is read straight from the committed POs, so an over-ordered line is caught here too even
+    though the calling document does not touch that axis.
+
+    This exists so a document can surface the breach at SUBMIT time. Without it the first
+    failure is ``RequisitionLineItem.clean()`` inside the approval cascade, which rolls the whole
+    approval back after the signatory layer has already run — the error then reads as a mystery
+    at the last possible moment.
+    """
+    errors = []
+    lines = RequisitionLineItem.objects.select_related('requisition_item').filter(
+        pk__in=[pk for pk in extra_received if pk]
+    )
+    for req_line in lines:
+        ordered = _sum_ordered_quantity(req_line.pk)
+        received = _sum_received_quantity(req_line.pk) + (extra_received[req_line.pk] or _ZERO)
+        item_name = req_line.requisition_item.name if req_line.requisition_item_id else 'item'
+        label = f'Requisition line {req_line.line_no} ({item_name})'
+
+        if ordered > req_line.requisition_quantity:
+            errors.append(
+                f'{label}: ordered quantity ({ordered}) exceeds requisition quantity '
+                f'({req_line.requisition_quantity}).'
+            )
+
+        # General items are received straight against the requisition (no PO), so their ceiling
+        # is the requisition quantity; budgeted items are received against POs. Mirrors
+        # RequisitionLineItem.clean().
+        if req_line.requisition_item_type == 'GENERAL_ITEMS':
+            if received > req_line.requisition_quantity:
+                errors.append(
+                    f'{label}: total received ({received}) would exceed requisition quantity '
+                    f'({req_line.requisition_quantity}).'
+                )
+        elif received > ordered:
+            errors.append(
+                f'{label}: total received ({received}) would exceed ordered quantity ({ordered}).'
+            )
+
+    return errors
+
+
 def line_is_delivered(line):
     """
     Whether a requisition line's demand has been met.

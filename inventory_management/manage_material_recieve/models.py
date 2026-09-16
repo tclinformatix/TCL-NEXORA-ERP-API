@@ -222,7 +222,6 @@ class GoodsReceiptNote(models.Model):
     class Meta:
         verbose_name = 'Goods Receipt Note'
         verbose_name_plural = 'Goods Receipt Notes'
-        ordering = ['-created_at', '-grn_no']
         indexes = [
             models.Index(fields=['grn_no']),
             models.Index(fields=['status']),

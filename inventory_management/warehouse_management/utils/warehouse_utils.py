@@ -55,7 +55,7 @@ class WarehouseUtils:
         qs = Warehouse.objects.select_related(
             'project', 'cost_center'
         ).filter(project__project_type__company__id=company_id,
-                 project__project_location__in=self.user_locations).annotate(bin_count=Count('bins'))
+                 project__project_location__in=self.user_locations).annotate(bin_count=Count('bins')).order_by('-created_at')
 
         search = self.request.query_params.get('search')
         warehouse_type = self.request.query_params.get('warehouse_type')
