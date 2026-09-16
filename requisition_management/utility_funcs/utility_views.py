@@ -409,6 +409,16 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
                         continue
                     seen.add(iid)
                     d = _item_to_dict(item)
+                    # `_item_to_dict` defaults base_uom to the item's own UOM, but a
+                    # budgeted line may have been planned against a different unit
+                    # (see BOQBudgetingLineCreateSerializer) — that's the unit a
+                    # requisition against this budget should default to.
+                    if line.unit:
+                        d['base_uom'] = {
+                            'id': str(line.unit.id),
+                            'name': line.unit.name,
+                            'symbol': line.unit.symbol,
+                        }
                     d['boq_planned_quantity'] = float(line.planned_quantity)
                     d['boq_planned_rate'] = float(line.planned_rate)
                     d['boq_item_type'] = line.boq_item_type
