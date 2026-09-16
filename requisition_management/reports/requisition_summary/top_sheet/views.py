@@ -19,36 +19,38 @@ class TopSheetExportViewSet(viewsets.ViewSet):
     def export_utils(self):
         return ExportDailySiteRequisitionSummaryTopSheetUtils(self.request)
 
-    @require_hrm_permission('top-sheet', 'export')
-    @action(detail=False, methods=['GET'], url_path='pdf', permission_classes=[IsAuthenticated])
-    def export_top_sheet_pdf(self, request):
+    def _params(self):
+        date = self.request.query_params.get('date')
+        if not date:
+            raise ValidationError("Date is required")
+        return date, self.request.query_params.get('project_code')
+
+    def _export(self, label, produce):
         try:
-            date = self.request.query_params.get('date')
-            project_id = self.request.query_params.get('project_code')
-            if not date:
-                raise ValidationError("Date is required")
-            return self.export_utils.generate_pdf(date, project_id)
+            return produce(*self._params())
+        except ValueError as e:
+            # Nothing to export is the caller's filter, not a server fault.
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_404_NOT_FOUND)
         except Exception as e:
             message = flatten_error(e)
-            logger.error(f"Error exporting top sheet pdf: {message}", exc_info=True)
+            logger.error(f"Error exporting top sheet {label}: {message}", exc_info=True)
             return Response(
-                {'error': f"Error exporting top sheet pdf. {message}"},
+                {'error': f"Error exporting top sheet {label}. {message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
     @require_hrm_permission('top-sheet', 'export')
+    @action(detail=False, methods=['GET'], url_path='pdf', permission_classes=[IsAuthenticated])
+    def export_top_sheet_pdf(self, request):
+        download = request.query_params.get('download') in ('1', 'true')
+        return self._export('pdf', lambda date, project: self.export_utils.generate_pdf(date, project, download=download))
+
+    @require_hrm_permission('top-sheet', 'export')
+    @action(detail=False, methods=['GET'], url_path='image', permission_classes=[IsAuthenticated])
+    def export_top_sheet_image(self, request):
+        return self._export('image', self.export_utils.generate_image)
+
+    @require_hrm_permission('top-sheet', 'export')
     @action(detail=False, methods=['GET'], url_path='excel', permission_classes=[IsAuthenticated])
     def export_top_sheet_excel(self, request):
-        try:
-            date = self.request.query_params.get('date')
-            project_id = self.request.query_params.get('project_code')
-            if not date:
-                raise ValidationError("Date is required")
-            return self.export_utils.generate_excel(date, project_id)
-        except Exception as e:
-            message = flatten_error(e)
-            logger.error(f"Error exporting top sheet excel: {message}", exc_info=True)
-            return Response(
-                {'error': f"Error exporting top sheet excel. {message}"},
-                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR,
-            )
+        return self._export('excel', self.export_utils.generate_excel)

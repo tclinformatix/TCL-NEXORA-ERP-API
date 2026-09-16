@@ -149,7 +149,7 @@ MIDDLEWARE = [
 ROOT_URLCONF = 'nexora_erp.urls'
 
 CORS_ALLOW_ALL_ORIGINS = True
-CORS_EXPOSE_HEADERS = ["Content-Disposition", "X-Custom-Header"]
+CORS_EXPOSE_HEADERS = ["Content-Disposition", "X-Custom-Header", "X-Page-Fit"]
 
 # CORS Configuration
 CORS_ALLOW_CREDENTIALS = True
@@ -494,3 +494,19 @@ PERMISSION_CACHE_FALLBACK_TTL = 3600
 SYNC_NOTIFICATION_EMAIL = os.environ.get('SYNC_NOTIFICATION_EMAIL')
 FIXER_API_KEY=os.environ.get('FIXER_API_KEY')
 SERVICE_SECRET_HRM_TO_ERP=os.environ.get('SERVICE_SECRET_HRM_TO_ERP')
+
+# Requisition summarizer (Ollama). "auto" concurrency is decided per run from
+# where the model is loaded: VRAM allows a few parallel prompts, CPU does not.
+REQUISITION_SUMMARIZER = {
+    'OLLAMA_BASE_URL': os.environ.get('OLLAMA_BASE_URL', 'http://localhost:11434').rstrip('/'),
+    'MODEL': os.environ.get('SUMMARIZER_MODEL') or os.environ.get('model_name') or 'llama3.2:3b',
+    'TIMEOUT': int(os.environ.get('SUMMARIZER_TIMEOUT') or 60),
+    'MAX_CONCURRENCY': os.environ.get('SUMMARIZER_MAX_CONCURRENCY', 'auto'),
+    'KEEP_ALIVE': os.environ.get('SUMMARIZER_KEEP_ALIVE', '10m'),
+    # Items per call. "auto" = 6 on GPU (small calls run in parallel), 12 on CPU (the shared
+    # instructions are re-read per call, so fewer, larger calls finish sooner).
+    'CHUNK_SIZE': os.environ.get('SUMMARIZER_CHUNK_SIZE', 'auto'),
+    # auto: wherever Ollama places the model. cpu: never offload (servers without a GPU,
+    # or a GPU that other workloads need).
+    'DEVICE': os.environ.get('SUMMARIZER_DEVICE', 'auto').lower(),
+}

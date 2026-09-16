@@ -83,6 +83,18 @@ class DailyRequisitionSummaryLineItemViewset(viewsets.ViewSet):
             logger.error(f"Error deleting summary line item pk={pk}: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @require_hrm_permission('daily-site-requisitions', 'delete')
+    @action(detail=False, methods=["POST"], url_path="bulk-delete", permission_classes=[IsAuthenticated])
+    def bulk_delete_line_items(self, request):
+        try:
+            data = self._utils(request).bulk_delete_line_items()
+            return Response(data, status=status.HTTP_200_OK)
+        except ValidationError as e:
+            return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error bulk deleting summary line items: {flatten_error(e)}", exc_info=True)
+            return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
     @require_hrm_permission('daily-site-requisitions', 'audit-view')
     @action(detail=True, methods=["GET"], url_path="history", permission_classes=[IsAuthenticated])
     def get_line_item_history(self, request, pk=None):
