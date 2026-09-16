@@ -304,17 +304,12 @@ class JournalEntryUtils:
 
     def voucher_workflow_role(self, company_id):
         """
-        What this user may do to a voucher in this company, and what the list should open on.
+        What this user may do to a voucher in this company.
 
         There is no separate "post" permission — `voucher-management.submit` covers raising a
         voucher, and a voucher reaches POSTED when the last signatory approves it. So the
         posting power is not a permission at all: it is *being a signatory on the voucher
         chain*, which is what this reads.
-
-        The point is the default filter. A submitter opening the voucher list wants the
-        drafts they still have to send; an approver wants what is waiting on them, plus what
-        has been reversed and may need re-raising. Opening both on the same unfiltered list
-        makes each of them scroll past the other's work.
 
         Read-only against the signatory layer — nothing here changes an engine, a layer or an
         approval.
@@ -367,11 +362,6 @@ class JournalEntryUtils:
         return {
             'can_post': can_post,
             'has_signatory_engine': engine is not None,
-            # A poster looks at what is waiting on them and at what came back off the
-            # ledger; everyone else looks at what they still have to send.
-            'default_statuses': (
-                ['SUBMITTED', 'RESUBMITTED', 'REVERSED'] if can_post else ['DRAFT']
-            ),
         }
 
     def get_journal_entries(self):
