@@ -395,6 +395,7 @@ class RFQUtils:
 
         except Exception as e:
             logger.error('raise_rfq_from_requisition failed: %s', e, exc_info=True)
+            transaction.set_rollback(True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
     @transaction.atomic
@@ -562,6 +563,7 @@ class RFQUtils:
 
         except Exception as e:
             logger.error('raise_rfq_from_po failed: %s', e, exc_info=True)
+            transaction.set_rollback(True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
 
@@ -623,6 +625,7 @@ class RFQUtils:
 
         except Exception as e:
             logger.error('publish_rfq failed: %s', e, exc_info=True)
+            transaction.set_rollback(True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
 
@@ -714,6 +717,7 @@ class RFQUtils:
 
         except Exception as e:
             logger.error('cancel_rfq failed: %s', e, exc_info=True)
+            transaction.set_rollback(True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
 
@@ -799,6 +803,7 @@ class RFQUtils:
 
         except Exception as e:
             logger.error('update_rfq failed: %s', e, exc_info=True)
+            transaction.set_rollback(True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
 

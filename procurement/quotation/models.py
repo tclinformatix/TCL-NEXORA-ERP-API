@@ -7,6 +7,22 @@ from django.utils import timezone
 _THREE = Decimal('0.001')   # quantize target for 3 d.p. money fields
 _ZERO = Decimal('0')
 
+
+def _next_serial(numbers):
+    """Highest trailing serial in `numbers`, plus one.
+
+    Must not be derived from the newest row by `created_at`: `auto_now_add` ties
+    when several rows are created within the same clock tick, so the "newest" row
+    is arbitrary among the tied ones and can yield an already-used serial.
+    """
+    serials = []
+    for number in numbers:
+        try:
+            serials.append(int(number.rsplit('-', 1)[-1]))
+        except ValueError:
+            continue
+    return max(serials, default=0) + 1
+
 from ..terms_and_conditions.models import TermsandConditions
 from ..purchase_order.models import RequisitionRaisedForPO, PurchaseOrder, PurchaseOrderLineItems
 from requisition_management.models import RequisitionLineItem
@@ -138,19 +154,11 @@ class RequestForQuotation(models.Model):
             base = f'{self.po.po_no}-RFQ-{date_str}'
 
         # Append an incrementing serial to guarantee uniqueness within the same day
-        last = (
+        serial = _next_serial(
             RequestForQuotation.objects
             .filter(rfq_no__startswith=f'{base}-')
-            .order_by('-created_at')
-            .first()
+            .values_list('rfq_no', flat=True)
         )
-        if last:
-            try:
-                serial = int(last.rfq_no.rsplit('-', 1)[-1]) + 1
-            except ValueError:
-                serial = 1
-        else:
-            serial = 1
 
         return f'{base}-{serial}'
 
@@ -423,19 +431,11 @@ class SupplierQuotation(models.Model):
         date_str = timezone.now().strftime('%y%m%d')
         base = f'{self.rfq.rfq_no}-SQ-{date_str}'
 
-        last = (
+        serial = _next_serial(
             SupplierQuotation.objects
             .filter(quotation_no__startswith=f'{base}-')
-            .order_by('-created_at')
-            .first()
+            .values_list('quotation_no', flat=True)
         )
-        if last:
-            try:
-                serial = int(last.quotation_no.rsplit('-', 1)[-1]) + 1
-            except ValueError:
-                serial = 1
-        else:
-            serial = 1
 
         return f'{base}-{serial}'
 
@@ -835,19 +835,11 @@ class SupplierQuotationComparison(models.Model):
         date_str = timezone.now().strftime('%y%m%d')
         base = f'{self.rfq.rfq_no}-CS-{date_str}'
 
-        last = (
+        serial = _next_serial(
             SupplierQuotationComparison.objects
             .filter(comparison_no__startswith=f'{base}-')
-            .order_by('-created_at')
-            .first()
+            .values_list('comparison_no', flat=True)
         )
-        if last:
-            try:
-                serial = int(last.comparison_no.rsplit('-', 1)[-1]) + 1
-            except ValueError:
-                serial = 1
-        else:
-            serial = 1
 
         return f'{base}-{serial}'
 
