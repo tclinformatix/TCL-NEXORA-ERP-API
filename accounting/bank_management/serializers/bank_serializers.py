@@ -108,7 +108,7 @@ class BankAccountStatusHistorySerializer(serializers.ModelSerializer):
 
 # ── Treasury config ──────────────────────────────────────────────────────────
 class TreasuryAccountingConfigSerializer(serializers.ModelSerializer):
-    # Labels for every Account/Journal FK, so the frontend can render the saved
+    # Labels for every Account/Journal/CostCenter FK, so the frontend can render the saved
     # value ("code — name") in edit mode without an extra lookup per field.
     field_labels = serializers.SerializerMethodField()
 
@@ -126,7 +126,8 @@ class TreasuryAccountingConfigSerializer(serializers.ModelSerializer):
             if related is None:
                 continue
             code = getattr(related, 'code', None)
-            name = getattr(related, 'name', None)
+            # CostCenter carries no generic `.name` — it's `cost_center_name`.
+            name = getattr(related, 'name', None) or getattr(related, 'cost_center_name', None)
             if code or name:
                 labels[field.name] = {'code': code, 'name': name}
         return labels

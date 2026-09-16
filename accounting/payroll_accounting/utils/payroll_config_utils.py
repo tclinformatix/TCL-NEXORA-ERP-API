@@ -175,10 +175,9 @@ class PayrollAccountingConfigUtils:
 
         This is the list the payroll-run screen shows so the user can assign in one pass.
         """
-        from snapshot.models import EmployeeModelSnapshot
-
         from accounting.payroll_accounting.utils.config_resolver import (
             find_unassigned_employees,
+            get_active_employees,
         )
 
         if config is None:
@@ -194,11 +193,11 @@ class PayrollAccountingConfigUtils:
                     "Create one before running payroll."
                 )
 
+        # Same population as config-status, from the same function on purpose: this list and
+        # the count in the warning banner are the same question, and two spellings of it
+        # drift into two different numbers for the same company.
         company = config.company
-        employees = EmployeeModelSnapshot.objects.filter(
-            company_reference_id=company.reference_id, health='active',
-        ).order_by('employee_id')
-        return find_unassigned_employees(company, config, employees)
+        return find_unassigned_employees(company, config, get_active_employees(company))
 
 
     # ----------------------------------------------------------------- writes
