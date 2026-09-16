@@ -202,7 +202,13 @@ class BOQBudgetingLineUtils:
         """Fetch boq budgeting line with optional filters"""
         try:
             from requisition_management.models import RequisitionLineItem
-            queryset = BOQBudgetingLine.objects.all().order_by('created_at')
+            # select_related everything the list serializer / grouping loop below touch
+            # (boq_item, unit, boq_budgeting_header, version_id, and boq_item's
+            # sub_category/category) to avoid an N+1 per row.
+            queryset = BOQBudgetingLine.objects.select_related(
+                'boq_budgeting_header','version_id','unit',
+                'boq_item','boq_item__sub_category','boq_item__sub_category__category',
+            ).order_by('created_at')
             vat = None
             if boq_budgeting_header:
                 queryset = queryset.filter(boq_budgeting_header=boq_budgeting_header)
