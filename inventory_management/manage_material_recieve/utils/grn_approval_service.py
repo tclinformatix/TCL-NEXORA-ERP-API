@@ -80,6 +80,8 @@ class GRNApprovalService:
                 'before submitting for approval.'
             )
 
+        self._validate_requisition_fulfilment(grn)
+
         from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval
 
         grn.status = GoodsReceiptNoteStatus.PENDING_APPROVAL
@@ -406,6 +408,40 @@ class GRNApprovalService:
         if not has_received:
             errors.append('Receipt has no line items with received quantity > 0.')
 
+        if errors:
+            raise ValidationError(errors)
+
+    def _validate_requisition_fulfilment(self, grn):
+        """
+        Check the requisition-line invariants this GRN would breach, at submit time.
+
+        The approval cascade ends in ``_sync_requisition_fulfilment`` → ``recompute_for_lines``,
+        which re-saves each tagged requisition line and runs ``RequisitionLineItem.clean()``.
+        A breach there ("Ordered quantity cannot exceed requisition quantity.") aborts the whole
+        cascade after the signatory layer has already approved. Running the same numbers here
+        fails the submission instead, while the GRN is still editable.
+        """
+        from requisition_management.utils.fulfilment_sync import projected_fulfilment_errors
+
+        # requisition line pk → quantity this GRN would add to its received axis.
+        # PO receipts reach the requisition line through the PO line; general receipts stamp
+        # requisition_line directly — same two paths as _sync_requisition_fulfilment.
+        extra_received = {}
+        for line in grn.line_items.select_related('po_line_item').all():
+            received = line.received_quantity or _ZERO
+            if received <= _ZERO:
+                continue
+            req_line_id = line.requisition_line_id or (
+                line.po_line_item.tagged_requisition_line_id if line.po_line_item_id else None
+            )
+            if not req_line_id:
+                continue
+            extra_received[req_line_id] = extra_received.get(req_line_id, _ZERO) + received
+
+        if not extra_received:
+            return
+
+        errors = projected_fulfilment_errors(extra_received)
         if errors:
             raise ValidationError(errors)
 
