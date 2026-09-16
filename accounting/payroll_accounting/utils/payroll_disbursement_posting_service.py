@@ -29,6 +29,7 @@ from decimal import Decimal
 
 from django.core.exceptions import ValidationError
 
+from accounting.bank_management.utils.config_resolver import get_default_cost_center
 from accounting.bank_management.utils.posting_common import post_entry_lines, to_date
 
 from accounting.payroll_accounting.utils.config_resolver import (
@@ -57,6 +58,7 @@ from accounting.payroll_accounting.utils.narration_builder import (
 from accounting.payroll_accounting.utils.payment_mechanism import (
     CASH,
     CHEQUE,
+    cheque_book_bank_account_id,
     create_bank_transaction,
     issue_cheque,
     normalise_method,
@@ -172,6 +174,13 @@ def post_payroll_disbursement(*, company, payload):
         cost_center_map, location_names,
     )
 
+    # The bank or cash leg is one movement of money out of one account, so it is one line.
+    # Location belongs on the payable debits, which clear, cost centre by cost centre, the
+    # liability the accrual raised. The funding leg goes on the company's default analysis
+    # dimension, because a JournalLine must carry one and splitting a single withdrawal
+    # across locations says nothing the debits don't already say.
+    funding_cost_center = get_default_cost_center(company)
+
     lines = LineAccumulator()
 
     for group in groups.values():
@@ -189,20 +198,22 @@ def post_payroll_disbursement(*, company, payload):
                     who=member['who'], location=member['location'], method=funding.method,
                 ),
             )
-            # Cr the funding account. Merges per (account, cost center), so a location's
-            # slice of the withdrawal stays visible without one line per person.
-            lines.credit(
-                account=funding.ledger_account,
-                cost_center=member['cost_center'],
-                amount=member['amount'],
-                description=disbursement_funding_line(
-                    method=funding.method,
-                    bank_account=funding.bank_account,
-                    cash_account=funding.cash_account,
-                    headcount=len(group['members']),
-                    location=member['location'],
-                ),
-            )
+
+        # Cr the funding account, once for the whole group. Not merged: a cheque group and
+        # a transfer group drawing on the same ledger account stay two lines, so each
+        # still reconciles against its own instrument.
+        lines.credit(
+            account=funding.ledger_account,
+            cost_center=funding_cost_center,
+            amount=group['total'],
+            merge=False,
+            description=disbursement_funding_line(
+                method=funding.method,
+                bank_account=funding.bank_account,
+                cash_account=funding.cash_account,
+                headcount=len(group['members']),
+            ),
+        )
 
     total = assert_balanced(lines, f"Salary disbursement for {run_label}")
 
@@ -269,6 +280,7 @@ def post_payroll_disbursement(*, company, payload):
         company=company, config=config, journal=journal, entry=entry, groups=groups,
         payment_date=payment_date, currency=currency, run_label=run_label,
         batch_seq=batch_seq, salary_payable=salary_payable, payload=payload,
+        funding_cost_center=funding_cost_center,
     )
 
     entry._payroll_approval = route_for_approval(
@@ -283,6 +295,30 @@ def post_payroll_disbursement(*, company, payload):
 # GROUPING
 # =============================================================================
 
+def _cheque_bank_account_id(company, cheque_config, named_bank_id, cache):
+    """
+    The bank account a group of cheques draws on: the chosen book's.
+
+    A disburser picks the book, and the book belongs to exactly one account, so asking for
+    the account as well only created a way for the two to disagree. A named account that is
+    not the book's is refused. With no book at all the named account (or the company
+    default) stands, and ``issue_cheque`` refuses the missing book in its own words.
+    """
+    book_id = (cheque_config or {}).get('cheque_book_id')
+    if not book_id:
+        return named_bank_id
+    if book_id not in cache:
+        cache[book_id] = cheque_book_bank_account_id(company, book_id)
+    book_bank_id = str(cache[book_id])
+    if named_bank_id and str(named_bank_id) != book_bank_id:
+        raise ValidationError(
+            f"Cheque book {book_id} belongs to a different bank account than the one named "
+            f"for these cheques ({named_bank_id}). Pick a book of that account, or leave the "
+            "account blank to draw on the book's own."
+        )
+    return book_bank_id
+
+
 def _group_by_funding(employee_rows, payload, company, config, employees, subsidiaries,
                       cost_center_map, location_names):
     """
@@ -292,6 +328,9 @@ def _group_by_funding(employee_rows, payload, company, config, employees, subsid
     of different bank accounts land in different groups and get different credit lines —
     which is the only way each account's balance can be right.
 
+    Cheque exceptions are keyed apart from the batch's cheques: they come off a different
+    book, one cheque each, even when both books belong to the same account.
+
     Each funding source is resolved once per group rather than once per employee: the
     lookups are database round trips, and a 400-person run drawing on one account should
     make one of them.
@@ -300,6 +339,7 @@ def _group_by_funding(employee_rows, payload, company, config, employees, subsid
     batch_cash = payload.get('erp_cash_account_id')
 
     groups = OrderedDict()
+    book_accounts = {}
 
     for row in employee_rows:
         employee_id = str(row['employee_id'])
@@ -311,12 +351,23 @@ def _group_by_funding(employee_rows, payload, company, config, employees, subsid
 
         employee = employees[employee_id]
         method = normalise_method(row.get('payment_method'))
+        # Only a cheque is written differently for an exception; a transfer or a cash payout
+        # is the same instrument whoever asked for it.
+        is_exception = bool(row.get('is_exception')) and method == CHEQUE
 
         # Per-employee override first, then the batch default, then the company's.
         bank_id = row.get('erp_bank_account_id') or batch_bank
         cash_id = row.get('erp_cash_account_id') or batch_cash
 
-        key = (method, str(bank_id or ''), str(cash_id or ''))
+        if method == CHEQUE:
+            # For an exception the batch's account belongs to the batch's transfers, not to
+            # this cheque, so only an account named for the row itself can contradict the book.
+            named = row.get('erp_bank_account_id') or (None if is_exception else batch_bank)
+            bank_id = _cheque_bank_account_id(
+                company, cheque_config_for(payload, is_exception), named, book_accounts,
+            )
+
+        key = (method, str(bank_id or ''), str(cash_id or ''), is_exception)
         group = groups.get(key)
         if group is None:
             group = groups[key] = {
@@ -326,6 +377,7 @@ def _group_by_funding(employee_rows, payload, company, config, employees, subsid
                 ),
                 'members': [],
                 'total': ZERO,
+                'is_exception': is_exception,
             }
 
         cost_center = resolve_cost_center_for_employee(employee, cost_center_map, config)
@@ -361,16 +413,17 @@ def _dominant_group(groups):
 # =============================================================================
 
 def _create_instruments(*, company, config, journal, entry, groups, payment_date, currency,
-                        run_label, batch_seq, salary_payable, payload):
+                        run_label, batch_seq, salary_payable, payload, funding_cost_center):
     """
     The bank transactions and cheques behind the voucher that was just written.
 
     Runs after the entry exists because both need to point at it. Anything that fails here
     fails the whole disbursement — the caller holds the transaction — which is deliberate:
     a voucher claiming a cheque was written, with no cheque, is worse than a refusal.
-    """
-    cheque_config = payload.get('cheque') or {}
 
+    A bank transaction mirrors the voucher's single funding line, so it carries the same
+    cost centre that line does.
+    """
     for group in groups.values():
         funding = group['funding']
 
@@ -381,8 +434,9 @@ def _create_instruments(*, company, config, journal, entry, groups, payment_date
         if funding.method == CHEQUE:
             _write_cheques(
                 company=company, journal=journal, entry=entry, group=group,
-                cheque_config=cheque_config, payment_date=payment_date,
-                salary_payable=salary_payable, run_label=run_label, config=config,
+                cheque_config=cheque_config_for(payload, group['is_exception']),
+                payment_date=payment_date, salary_payable=salary_payable,
+                run_label=run_label, config=config, funding_cost_center=funding_cost_center,
             )
             continue
 
@@ -394,13 +448,27 @@ def _create_instruments(*, company, config, journal, entry, groups, payment_date
                 headcount=len(group['members']),
             ),
             reference=f"{run_label} batch {batch_seq}",
-            cost_center=group['members'][0]['cost_center'],
+            cost_center=funding_cost_center,
             counterparty_account=salary_payable,
         )
 
 
+def cheque_config_for(payload, is_exception):
+    """
+    The cheque block a group of cheque payees is written from.
+
+    Exceptions — employees an override moved onto cheque while the batch goes another way —
+    come off the exception book, one cheque each, because each is a named person. Everyone
+    else uses the batch's block. An exception with no block of its own falls back to the
+    batch's, which is what an older caller that knows nothing of exceptions sends.
+    """
+    if is_exception and payload.get('exception_cheque'):
+        return {**payload['exception_cheque'], 'mode': CHEQUE_PER_EMPLOYEE, 'payee_name': ''}
+    return payload.get('cheque') or {}
+
+
 def _write_cheques(*, company, journal, entry, group, cheque_config, payment_date,
-                   salary_payable, run_label, config):
+                   salary_payable, run_label, config, funding_cost_center):
     """One cheque for the group, or one per employee, per the caller's choice."""
     mode = str(cheque_config.get('mode') or CHEQUE_CONSOLIDATED).upper()
     if mode not in (CHEQUE_CONSOLIDATED, CHEQUE_PER_EMPLOYEE):
@@ -420,10 +488,16 @@ def _write_cheques(*, company, journal, entry, group, cheque_config, payment_dat
     )
 
     if mode == CHEQUE_CONSOLIDATED:
-        cost_center = _cheque_cost_center(group, cheque_config, config)
+        cost_center = _cheque_cost_center(cheque_config, funding_cost_center)
         issue_cheque(
             amount=group['total'],
             cost_center=cost_center,
+            # A cheque must name a project, and the company's default dimension often has
+            # none; the payees' own cost centre is the next truest answer.
+            project=(
+                getattr(cost_center, 'cost_center_project', None)
+                or getattr(group['members'][0]['cost_center'], 'cost_center_project', None)
+            ),
             payee_name=cheque_config.get('payee_name') or '',
             remarks=f"Salary — {run_label}, {len(group['members'])} employees",
             **common,
@@ -443,14 +517,14 @@ def _write_cheques(*, company, journal, entry, group, cheque_config, payment_dat
         )
 
 
-def _cheque_cost_center(group, cheque_config, config):
+def _cheque_cost_center(cheque_config, funding_cost_center):
     """
     Which cost center a single cheque covering several people is booked against.
 
-    A consolidated cheque spans everyone in the group, who may sit under different cost
-    centers, so there is no derivable answer — the caller names one. Falling back to the
-    first member's is not arbitrary in the common case: a consolidated cheque is normally
-    written for one location's staff, and then every member shares that cost center anyway.
+    The one the caller named, if any. Otherwise the same default dimension the voucher's
+    funding line carries: a consolidated cheque *is* that line's instrument, spanning
+    payees who may sit under several cost centres, so booking it to any one of theirs
+    would be arbitrary.
     """
     named = cheque_config.get('erp_cost_center_id')
     if named:
@@ -462,7 +536,7 @@ def _cheque_cost_center(group, cheque_config, config):
                 "to be booked."
             )
         return cost_center
-    return group['members'][0]['cost_center']
+    return funding_cost_center
 
 
 def _entry_total(entry):

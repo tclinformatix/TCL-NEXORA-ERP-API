@@ -219,6 +219,13 @@ def issue_cheque(*, company, funding, entry, amount, cheque_date, journal, cost_
             "A cheque book is required to issue a cheque — the cheque number comes off its "
             "next free leaf. Pick one of the books returned by the cheque-books endpoint."
         )
+    book_bank_id = cheque_book_bank_account_id(company, cheque_book_id)
+    if str(book_bank_id) != str(funding.bank_account.pk):
+        raise ValidationError(
+            f"Cheque book {cheque_book_id} belongs to a different bank account than "
+            f"'{funding.bank_account.account_number}', which this cheque is drawn on. A "
+            "cheque can only be written from a book of the account it draws on."
+        )
 
     project = project or _project_for(cost_center)
     if project is None:
@@ -254,6 +261,29 @@ def issue_cheque(*, company, funding, entry, amount, cheque_date, journal, cost_
         note='Issued for payroll' if not is_post_dated else 'Issued for payroll (post-dated)',
     )
     return cheque
+
+
+def cheque_book_bank_account_id(company, cheque_book_id):
+    """
+    The bank account a cheque book belongs to, company-scoped, or a refusal.
+
+    A cheque is drawn on its book's account, so the book is the authority on which account
+    that is. This is what lets a disburser pick a book without first naming the account.
+    """
+    from accounting.cheque_management.models import ChequeBook
+
+    bank_account_id = (
+        ChequeBook.objects
+        .filter(pk=cheque_book_id, bank_account__company=company)
+        .values_list('bank_account_id', flat=True)
+        .first()
+    )
+    if bank_account_id is None:
+        raise ValidationError(
+            f"Cheque book {cheque_book_id} was not found for this company. Pick one of the "
+            "books returned by the cheque-books endpoint."
+        )
+    return bank_account_id
 
 
 def _project_for(cost_center):

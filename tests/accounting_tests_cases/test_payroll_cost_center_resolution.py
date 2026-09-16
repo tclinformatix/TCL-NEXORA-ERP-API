@@ -184,8 +184,11 @@ class SingleAndMultiCenterResolutionTests(CostCenterResolutionBase):
 
 class EmployeeAssignmentPriorityTests(CostCenterResolutionBase):
 
-    def test_employee_assignment_outranks_the_location(self):
-        """A human's decision always wins, even over a location's own default."""
+    def test_the_payroll_location_outranks_an_employee_assignment(self):
+        """
+        A resolvable payroll location always wins; a stale assignment cannot move the
+        salary to another site's cost centre.
+        """
         self.cc_multi_a.is_payroll_default = True
         self.cc_multi_a.save(update_fields=['is_payroll_default'])
         employee = self._employee('E6', working_location=self.location_multi)
@@ -196,6 +199,35 @@ class EmployeeAssignmentPriorityTests(CostCenterResolutionBase):
 
         cc_map = build_cost_center_map(
             self.company, self.payroll_config, {'2'}, employees=[employee],
+        )
+
+        self.assertEqual(cc_map.for_employee(employee), self.cc_multi_a)
+
+    def test_an_assignment_made_under_the_working_location_is_ignored(self):
+        """Salary location resolves, so the pin to the working location's centre is not used."""
+        employee = self._employee(
+            'E6B', working_location=self.location_multi, salary_location=self.location_single,
+        )
+        PayrollEmployeeCostCenter.objects.create(
+            company=self.company, employee=employee, cost_center=self.cc_multi_b,
+            assignment_reason='MANUAL_OVERRIDE',
+        )
+
+        cc_map = build_cost_center_map(
+            self.company, self.payroll_config, {'1'}, employees=[employee],
+        )
+
+        self.assertEqual(cc_map.for_employee(employee), self.cc_single)
+
+    def test_an_assignment_fills_in_when_the_location_has_no_cost_center(self):
+        employee = self._employee('E6C', working_location=self.location_none)
+        PayrollEmployeeCostCenter.objects.create(
+            company=self.company, employee=employee, cost_center=self.cc_single,
+            assignment_reason='NO_COST_CENTER',
+        )
+
+        cc_map = build_cost_center_map(
+            self.company, self.payroll_config, {'3'}, employees=[employee],
         )
 
         self.assertEqual(cc_map.for_employee(employee), self.cc_single)

@@ -336,11 +336,19 @@ class CostCenterMap:
         return self._resolved.get(location_reference_id, default)
 
     def for_employee(self, employee):
-        """The cost center for one employee, or None if they need to be assigned one."""
-        assigned = self.employee_assignments.get(str(getattr(employee, 'pk', employee)))
-        if assigned:
-            return assigned
-        return self._resolved.get(payroll_location_ref(employee))
+        """
+        The cost center for one employee, or None if they need to be assigned one.
+
+        The payroll location (salary, else working) decides, always. A per-employee
+        assignment is consulted only when that location resolves to nothing. It used to
+        be the other way round, and assignments made back when cost centres followed the
+        working location kept charging a transferred employee's salary to their old site
+        long after their salary location said otherwise.
+        """
+        resolved = self._resolved.get(payroll_location_ref(employee))
+        if resolved:
+            return resolved
+        return self.employee_assignments.get(str(getattr(employee, 'pk', employee)))
 
     def reason_for(self, employee):
         """
@@ -497,9 +505,15 @@ def find_unassigned_employees(company, config, employees):
 
 
 _UNASSIGNED_REASON_TEXT = {
-    'NO_LOCATION': 'This employee has no working location set in HRM.',
-    'LOCATION_NOT_SYNCED': 'Their working location has not synced from HRM to ERP yet.',
-    'NO_COST_CENTER': 'Their working location has no active cost center.',
+    'NO_LOCATION': 'This employee has neither a salary location nor a working location set in HRM.',
+    'LOCATION_NOT_SYNCED': (
+        'Their payroll location (salary location, else working location) has not synced '
+        'from HRM to ERP yet.'
+    ),
+    'NO_COST_CENTER': (
+        'Their payroll location (salary location, else working location) has no active '
+        'cost center.'
+    ),
 }
 
 
