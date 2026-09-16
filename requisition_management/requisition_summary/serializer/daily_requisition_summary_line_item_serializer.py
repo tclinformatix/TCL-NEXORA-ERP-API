@@ -4,6 +4,20 @@ from ..models import DailyRequisitionSummaryLineItem, DailyRequisitionSummaryHea
 from requisition_management.models import RequisitionLineItem
 from decimal import Decimal
 
+
+def _get_line_project(line):
+    """
+    Resolve the project a requisition line belongs to.
+
+    BUDGETED_BOQ_ITEMS lines carry a mandatory project_work, but GENERAL_ITEMS
+    lines may leave project_work unset (see RequisitionLineItem.ITEM_TYPE).
+    The parent Requisition always has a mandatory project, so fall back to it.
+    """
+    if line.project_work:
+        return line.project_work.project
+    return line.requisition.project
+
+
 class DailyRequisitionSummaryLineItemListSerializer(serializers.ModelSerializer):
     requisition_pk = serializers.CharField(source='requisition_line.requisition.id',read_only=True)
     requistion_no = serializers.CharField(source='requisition_line.requisition.requisition_no',read_only=True)
@@ -61,13 +75,13 @@ class DailyRequisitionSummaryLineItemCreateSerializer(serializers.ModelSerialize
         ]
 
     def validate_requisition_line(self, line):
-        if not line.project_work or not line.project_work.project:
+        if not _get_line_project(line):
             raise serializers.ValidationError(
                 "Requisition line must have a project work with an associated project."
             )
-        if line.requisition.requisition_status not in ('APPROVED', 'SUBMITTED'):
+        if line.requisition.requisition_status != 'SUBMITTED':
             raise serializers.ValidationError(
-                f"Requisition line {line.pk} cannot be added: its requisition must be in APPROVED or SUBMITTED status."
+                f"Requisition line {line.pk} cannot be added: its requisition must be in SUBMITTED status."
             )
         today = timezone.localdate()
         if DailyRequisitionSummaryLineItem.objects.filter(
@@ -90,7 +104,7 @@ class DailyRequisitionSummaryLineItemCreateSerializer(serializers.ModelSerialize
 
     def create(self, validated_data):
         requisition_line = validated_data["requisition_line"]
-        project = requisition_line.project_work.project
+        project = _get_line_project(requisition_line)
         today = timezone.localdate()
         header, _ = DailyRequisitionSummaryHeader.objects.get_or_create(
             date=today,
@@ -131,12 +145,12 @@ class AddLineItemToTodaySummarySerializer(serializers.Serializer):
     requisition_line = serializers.PrimaryKeyRelatedField(queryset=RequisitionLineItem.objects.all())
 
     def validate_requisition_line(self, line):
-        if not line.project_work or not line.project_work.project:
+        if not _get_line_project(line):
             raise serializers.ValidationError("Requisition line must have a project work with an associated project.")
 
-        if line.requisition.requisition_status not in ('APPROVED', 'SUBMITTED'):
+        if line.requisition.requisition_status != 'SUBMITTED':
             raise serializers.ValidationError(
-                f"Requisition line {line.pk} cannot be added: its requisition must be in APPROVED or SUBMITTED status."
+                f"Requisition line {line.pk} cannot be added: its requisition must be in SUBMITTED status."
             )
 
         today = timezone.localdate()
@@ -156,7 +170,7 @@ class AddLineItemToTodaySummarySerializer(serializers.Serializer):
         header_type = validated_data["header_type"]
         added_by = validated_data.get("added_by")
         amount = requisition_line.line_total
-        project = requisition_line.project_work.project
+        project = _get_line_project(requisition_line)
         today = timezone.localdate()
 
         header, _ = DailyRequisitionSummaryHeader.objects.get_or_create(
@@ -192,16 +206,16 @@ class AddMultipleLineItemsToTodaySummarySerializer(serializers.Serializer):
             raise serializers.ValidationError("At least one requisition line is required.")
 
         for line in lines:
-            if not line.project_work or not line.project_work.project:
+            if not _get_line_project(line):
                 raise serializers.ValidationError(
                     f"Requisition line {line.pk} must have a project work with an associated project."
                 )
-            if line.requisition.requisition_status not in ('APPROVED', 'SUBMITTED'):
+            if line.requisition.requisition_status != 'SUBMITTED':
                 raise serializers.ValidationError(
-                    f"Requisition line {line.pk} cannot be added: its requisition must be in APPROVED or SUBMITTED status."
+                    f"Requisition line {line.pk} cannot be added: its requisition must be in SUBMITTED status."
                 )
 
-        projects = {line.project_work.project_id for line in lines}
+        projects = {_get_line_project(line).pk for line in lines}
         if len(projects) > 1:
             raise serializers.ValidationError(
                 "All requisition lines must belong to the same project."
@@ -225,7 +239,7 @@ class AddMultipleLineItemsToTodaySummarySerializer(serializers.Serializer):
         header_type = validated_data["header_type"]
         added_by = validated_data.get("added_by")
         amount = lines[0].line_total
-        project = lines[0].project_work.project
+        project = _get_line_project(lines[0])
         today = timezone.localdate()
 
         header, _ = DailyRequisitionSummaryHeader.objects.get_or_create(
