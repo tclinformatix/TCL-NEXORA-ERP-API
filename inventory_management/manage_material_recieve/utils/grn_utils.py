@@ -189,15 +189,15 @@ class GRNUtils:
         qs = GoodsReceiptNote.objects.select_related(
             'purchase_order__supplier', 'warehouse', 'received_by',
             'purchase_order__purchaser', 'requisition',
-        ).filter(
-            # PO receipts reach company via the PO→requisition chain; general receipts
-            # reach it via the directly-linked requisition.
-            Q(purchase_order__requisition__requisition_no__project__project_type__company__id=company_id)
-            | Q(requisition__project__project_type__company__id=company_id)
-        ).filter(
-            Q(purchase_order__requisition__requisition_no__project__project_location__in=self.user_locations)|
-            Q(requisition__project__project_location__in=self.user_locations)
-        ).order_by('-created_at')
+        ).filter(purchase_order__requisition__requisition_no__project__project_type__company__id=company_id,
+                 purchase_order__requisition__requisition_no__project__project_location__in=self.user_locations).order_by('-created_at')
+
+        if not qs:
+            qs = GoodsReceiptNote.objects.select_related(
+                'purchase_order__supplier', 'warehouse', 'received_by',
+                'purchase_order__purchaser', 'requisition',
+            ).filter(requisition__project__project_type__company__id=company_id,
+                requisition__project__project_location__in=self.user_locations).order_by('-created_at')
 
         if params.get('status'):
             qs = qs.filter(status=params['status'])
