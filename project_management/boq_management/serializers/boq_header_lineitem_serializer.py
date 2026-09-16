@@ -171,6 +171,14 @@ class BOQHeaderLineItemsUpdateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Item name is required")
         return value
 
+    def validate_work_breakdown(self, value):
+        # The model allows NULL, so a payload that sends `null` (e.g. a client that
+        # stringified NaN) would silently clear the link and strip Work Type / Work
+        # Breakdown off every later listing. An explicit key must carry a real value.
+        if value is None:
+            raise serializers.ValidationError("Work Breakdown is required.")
+        return value
+
     def validate_description(self, value):
         """Validate description"""
         if not value or not value.strip():
