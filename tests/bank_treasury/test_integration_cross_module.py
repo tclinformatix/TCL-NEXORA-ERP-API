@@ -34,12 +34,13 @@ class TestProcurementToPayment(BankTreasuryBase):
         self.svc = PaymentService()
 
     def test_payment_settles_ap_and_subledger_ties_out(self):
-        payable = self.make_payable("10000.000")
+        bill = self.make_bill("10000.000")
+        payable = bill.payable_records.get()
         payment = self.svc.create_payment({
             'payment_type': PaymentType.VENDOR, 'supplier': str(self.supplier.pk),
             'bank_account': str(self.bank_account.pk), 'payment_method': PaymentMethod.EFT,
             'amount': '10000.000', 'payment_date': TODAY.isoformat(),
-            'allocations': [{'purchase_payable': str(payable.pk), 'allocated_amount': '10000.000'}],
+            'allocations': [{'vendor_bill': str(bill.pk), 'allocated_amount': '10000.000'}],
         }, self.employee)
         self.svc.submit(payment, self.employee)
         self.svc.approve(payment, self.employee2)
@@ -51,14 +52,15 @@ class TestProcurementToPayment(BankTreasuryBase):
 
         # Payment debits AP by 10000 (Dr AP); the whole movement is supplier-tagged so the
         # subsidiary ledger ties exactly to the AP control account. (The offsetting vendor-bill
-        # credit is not posted by make_payable, hence the standalone +10000 debit here.)
+        # credit is not posted by make_bill, hence the standalone +10000 debit here.)
         ap_balance = _account_balance(self.ap)
         ap_supplier = _account_balance(self.ap, self.supplier_entity)
         self.assertEqual(ap_balance, Decimal("10000.000"))
         self.assertEqual(ap_supplier, ap_balance)  # sub-ledger ties to control
 
     def test_vendor_payment_by_cheque_clears_to_bank(self):
-        payable = self.make_payable("6000.000")
+        bill = self.make_bill("6000.000")
+        payable = bill.payable_records.get()
         leaf = self.cheque_book.leaves.filter(status=ChequeLeafStatus.AVAILABLE).first()
         cheque = ChequeService().create_cheque({
             'direction': ChequeDirection.ISSUED, 'company': str(self.company.pk),
@@ -71,7 +73,7 @@ class TestProcurementToPayment(BankTreasuryBase):
             'payment_type': PaymentType.VENDOR, 'supplier': str(self.supplier.pk),
             'bank_account': str(self.bank_account.pk), 'payment_method': PaymentMethod.CHEQUE,
             'cheque': str(cheque.pk), 'amount': '6000.000', 'payment_date': TODAY.isoformat(),
-            'allocations': [{'purchase_payable': str(payable.pk), 'allocated_amount': '6000.000'}],
+            'allocations': [{'vendor_bill': str(bill.pk), 'allocated_amount': '6000.000'}],
         }, self.employee)
         self.svc.submit(payment, self.employee)
         self.svc.approve(payment, self.employee2)

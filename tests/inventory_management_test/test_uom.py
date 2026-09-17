@@ -32,6 +32,7 @@ class TestBaseDatabase(APITestCase):
             'permission_manager.client.HRMPermissionClient.check_user_permission'
         )
         self.mock_check_permission = self.permission_client_patcher.start()
+        self.addCleanup(self.permission_client_patcher.stop)
         # Return True for all permission checks by default
         self.mock_check_permission.return_value = True
         
@@ -40,12 +41,14 @@ class TestBaseDatabase(APITestCase):
         # ====================================================================
         self.auth_patcher = patch('authentication.client.HRMAuthClient.validate_token')
         self.mock_validate_token = self.auth_patcher.start()
+        self.addCleanup(self.auth_patcher.stop)
         
         # ====================================================================
         # MOCK: Company Context
         # ====================================================================
         self.company_patcher = patch('system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company')
         self.mock_get_user_company_method = self.company_patcher.start()
+        self.addCleanup(self.company_patcher.stop)
         
         # ====================================================================
         # Create Test Companies
@@ -137,9 +140,6 @@ class TestBaseDatabase(APITestCase):
     
     def tearDown(self):
         """Clean up - stop all patchers"""
-        self.permission_client_patcher.stop()  # Stop permission mock
-        self.auth_patcher.stop()               # Stop auth mock
-        self.company_patcher.stop()            # Stop company mock
         self.client.credentials()
         super().tearDown()
     
@@ -297,16 +297,16 @@ class UnitOfMeasureTestCase(TestBaseDatabase):
         # Mock permission checks
         self.permission_patcher = patch('permission_manager.decorators.require_hrm_permission')
         self.mock_permission = self.permission_patcher.start()
+        self.addCleanup(self.permission_patcher.stop)
         self.mock_permission.return_value = lambda func: func
         
         # Mock get_user_company
         self.company_patcher = patch('system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company')
         self.mock_company = self.company_patcher.start()
+        self.addCleanup(self.company_patcher.stop)
         self.mock_company.return_value = self.mock_get_user_company
 
     def tearDown(self):
-        self.permission_patcher.stop()
-        self.company_patcher.stop()
         super().tearDown()
 
     # ========================================================================

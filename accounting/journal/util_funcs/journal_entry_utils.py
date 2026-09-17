@@ -498,8 +498,17 @@ class JournalEntryUtils:
 
         """
         from ..serializers import JournalEntryUpdateSerializer
+        from .system_voucher_workflow import is_locked_system_voucher
         # Prepare data for serializer - map payload keys
         SystemManager._check_user_company_permission(self.user_companies,journal_entry.company.id)
+        if is_locked_system_voucher(journal_entry):
+            locked = sorted(k for k in payload if k not in ('narration', 'reference'))
+            if locked:
+                return False, (
+                    f"Voucher {journal_entry.doc_no} was raised by a {journal_entry.system_source} "
+                    f"document; only its narration and reference can be edited here "
+                    f"(not {', '.join(locked)})."
+                ), None
         serializer_data = {}
         
         field_mapping = {
@@ -751,9 +760,15 @@ class JournalEntryUtils:
     @transaction.atomic
     def add_lines_to_journal_entry(self,entry,account_id,cost_center_id,description,debit,credit,subsidiary_entity_id=None):
         from ..serializers import JournalLineCreateSerializer,JournalLineSerializer
+        from .system_voucher_workflow import is_locked_system_voucher
         try:
             journal_entry = JournalEntry.objects.get(pk=entry)
             SystemManager._check_user_company_permission(self.user_companies,journal_entry.company.id)
+            if is_locked_system_voucher(journal_entry):
+                raise ValidationError(
+                    f"Lines cannot be added to voucher {journal_entry.doc_no}: its amounts come from "
+                    f"a {journal_entry.system_source} document and must match its stock movement."
+                )
             payload={
                 'entry':entry,
                 'account':account_id,
@@ -792,16 +807,32 @@ class JournalEntryUtils:
         Lines are only updatable if Journal is in DRAFT status.
         """
         from ..serializers import JournalLineUpdateSerializer
-        # # Early return if journal is not in DRAFT status
-        # if journal_line.entry.status != 'DRAFT':
-        #     return False, (
-        #         f"Line no {journal_line.line_no} cannot be edited. "
-        #         f"Journal status is {journal_line.entry.get_status_display()}. "
-        #         "Journal lines can only be edited in DRAFT status."
-        #     )
-        
-        # Prepare data for serializer - only include provided fields
+        from .system_voucher_workflow import is_locked_system_voucher
         SystemManager._check_user_company_permission(self.user_companies,journal_line.entry.company.id)
+        # Drafts are edited freely and a voucher under review by its signatory (checked in the
+        # serializer); a posted, reversed or archived voucher is a ledger record and never changes.
+        if journal_line.entry.status in ('POSTED', 'REVERSED', 'ARCHIVED'):
+            return False, (
+                f"Line no {journal_line.line_no} cannot be edited: voucher "
+                f"{journal_line.entry.doc_no} is {journal_line.entry.get_status_display()}. "
+                "Reverse it and raise a new voucher instead."
+            )
+        if is_locked_system_voucher(journal_line.entry):
+            # A verifier may correct where a line lands (account, cost center, description);
+            # the amounts and sub-ledger tag must keep matching the source document.
+            for field, current in (('debit', journal_line.debit), ('credit', journal_line.credit)):
+                if field in payload and Decimal(str(payload[field] or 0)) != (current or Decimal('0')):
+                    return False, (
+                        f"Line no {journal_line.line_no}: the {field} of a "
+                        f"{journal_line.entry.system_source} voucher comes from its source document "
+                        f"and cannot be changed."
+                    )
+            if 'subsidiary_entity_id' in payload and \
+                    str(payload['subsidiary_entity_id'] or '') != str(journal_line.subsidiary_entity_id or ''):
+                return False, (
+                    f"Line no {journal_line.line_no}: the sub-ledger tag of a "
+                    f"{journal_line.entry.system_source} voucher cannot be changed."
+                )
         serializer_data = {}
         
         if 'account_id' in payload:
@@ -817,7 +848,7 @@ class JournalEntryUtils:
         if 'subsidiary_entity_id' in payload:
             serializer_data['subsidiary_entity'] = payload['subsidiary_entity_id'] or None
 
-        if Decimal(payload['debit']) > Decimal('0.00') and Decimal(payload['credit']) > Decimal('0.00'):
+        if Decimal(str(payload.get('debit') or 0)) > Decimal('0.00') and Decimal(str(payload.get('credit') or 0)) > Decimal('0.00'):
             raise ValidationError("Cannot entry both debit and credit balance")
         
         # Use serializer for validation and update
@@ -855,7 +886,13 @@ class JournalEntryUtils:
         Lines are only deletable if Journal is in DRAFT status.
         """
         # Early return if journal is not in DRAFT status
+        from .system_voucher_workflow import is_locked_system_voucher
         SystemManager._check_user_company_permission(self.user_companies,journal_line.entry.company.id)
+        if is_locked_system_voucher(journal_line.entry):
+            return False, (
+                f"Line no {journal_line.line_no} cannot be deleted: the voucher was raised by a "
+                f"{journal_line.entry.system_source} document and must match its stock movement."
+            )
         if journal_line.entry.status != 'DRAFT':
             return False, (
                 f"Line no {journal_line.line_no} cannot be deleted. "
@@ -1130,7 +1167,26 @@ class JournalEntryUtils:
             journal_entry = JournalEntry.objects.get(pk=journal_entry_id)
             journal_entry.status = 'POSTED'
             journal_entry.save()
+            # A reversing entry that went through verification: only now is the original undone.
+            if journal_entry.reversal_of_id:
+                JournalEntry.objects.filter(pk=journal_entry.reversal_of_id, status='POSTED') \
+                    .update(status='REVERSED')
             JournalEntryUtils.cascade_linked_documents(journal_entry)
+            JournalEntryUtils._notify_posted(journal_entry)
+
+        except ValidationError:
+            raise
+        except JournalEntry.DoesNotExist:
+            raise
+        except Exception:
+            raise
+
+    @staticmethod
+    def _notify_posted(journal_entry):
+        """Tell the submitter and signatories. Best effort: the voucher is already posted, and a
+        notification problem must not roll back an approval (and the ledger) a person just gave."""
+        journal_entry_id = journal_entry.pk
+        try:
             # Nofity every one ( submitted by and all signatories )
             submitted_by = JournalEntrySubmittedBy.objects.filter(journal_entry=journal_entry).order_by('-pk').first()
             employee_id = submitted_by.submitted_by_user_id
@@ -1167,16 +1223,18 @@ class JournalEntryUtils:
                     'description':description
                 }
 
-                sent_notification = JournalEntryUtils.hrm_server.post(api_endpoint,payload)
+                try:
+                    sent_notification = JournalEntryUtils.hrm_server.post(api_endpoint,payload)
+                except Exception:
+                    sent_notification = None
                 if not sent_notification:
-                    raise ValidationError("Notification not sent")
-
-        except ValidationError:
-            raise
-        except JournalEntry.DoesNotExist:
-            raise
+                    logger.warning(
+                        "Voucher %s posted, but the approval notification to %s was not sent.",
+                        journal_entry.doc_no, getattr(people, 'employee_id', None),
+                    )
         except Exception:
-            raise
+            logger.warning("Voucher %s posted, but its approval notifications were not sent.",
+                           journal_entry.doc_no, exc_info=True)
 
     @staticmethod
     @transaction.atomic

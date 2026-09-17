@@ -259,16 +259,32 @@ class DebitNoteService:
                     line.qc_line, line.line_total or _ZERO, approver)
             line_values[str(line.pk)] = value
 
-        # B. Post GL journal (RETURN/PRICE_ADJ: Dr AP / Cr Inv ; SCRAP: Dr Loss / Cr Inv)
+        # B. Split each supplier claim between GR-IR (not yet billed) and AP (already billed)
+        splits = {}
+        if reason != DebitNoteReasonType.SCRAP:
+            from procurement.purchase_debit_note.utils.debit_note_split import split_debit_note_line
+            for line in debit_note.line_items.select_related('grn_line__po_line_item__purchase_order').all():
+                value = line_values.get(str(line.pk))
+                split = split_debit_note_line(line, line.line_total if value is None else value)
+                splits[str(line.pk)] = split
+                ProcurementDebitNoteLineItem.objects.filter(pk=line.pk).update(
+                    clearing_amount_base=split['clearing'], ap_amount_base=split['ap'],
+                    vat_amount_base=split['vat'], ait_amount_base=split['ait'],
+                    variance_amount_base=split['variance'], bill_credits=split['bill_credits'],
+                )
+
+        # C. Journal (SUBMITTED for Finance to verify and post)
         journal_entry, posted_total = self._journal_service.post_debit_note_journal(
-            debit_note, line_values,
+            debit_note, line_values, splits,
         )
 
-        # C. Reduce the linked payable — scrap is an internal loss, AP is unchanged
+        # D. The receipt's open GR-IR shrinks by the unbilled part; bills by the credit on theirs.
+        #    Scrap is an internal loss: the supplier is owed exactly as before.
         if reason != DebitNoteReasonType.SCRAP:
-            self._reduce_payable(debit_note, posted_total)
+            self._reduce_payable(debit_note, sum((s['clearing'] for s in splits.values()), _ZERO))
+            self._credit_bills(splits)
 
-        # D. Finalize debit note
+        # E. Finalize debit note
         ProcurementDebitNote.objects.filter(pk=debit_note.pk).update(
             status=DebitNoteStatus.POSTED,
             journal_entry=journal_entry,
@@ -286,13 +302,30 @@ class DebitNoteService:
         if not payable:
             return
         new_gross = max(_ZERO, (payable.gross_amount or _ZERO) - amount)
+        new_clearing = max(_ZERO, (payable.clearing_amount or _ZERO) - amount)
         new_total = max(_ZERO, (payable.total_amount or _ZERO) - amount)
         new_total_base = max(_ZERO, (payable.total_amount_base or _ZERO) - amount)
         PurchasePayableRecord.objects.filter(pk=payable.pk).update(
             gross_amount=new_gross,
+            # The debit note debits GR-IR by the returned value, so the open clearing shrinks too.
+            clearing_amount=new_clearing,
             total_amount=new_total,
             total_amount_base=new_total_base,
         )
+
+    @staticmethod
+    def _credit_bills(splits):
+        from procurement.vendor_bill.models import VendorBill
+        from procurement.vendor_bill.utils.vendor_bill_service import VendorBillService
+        per_bill = {}
+        for split in splits.values():
+            for credit in split['bill_credits']:
+                per_bill[credit['vendor_bill']] = per_bill.get(credit['vendor_bill'], _ZERO) + Decimal(credit['amount'])
+        for bill_id, amount in per_bill.items():
+            bill = VendorBill.objects.select_for_update().get(pk=bill_id)
+            bill.credited_amount = (bill.credited_amount or _ZERO) + amount
+            bill.save(update_fields=['credited_amount'])
+            VendorBillService.refresh_payment_status(bill)
 
     def _quarantine_unit_cost(self, item, warehouse):
         balance = WarehouseStockBalance.objects.filter(

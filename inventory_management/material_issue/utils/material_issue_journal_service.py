@@ -20,6 +20,7 @@ from django.contrib.contenttypes.models import ContentType
 
 from accounting.models import JournalEntry, JournalLine, FiscalPeriod
 from accounting.journal.posting_engine import PostingEngine
+from accounting.journal.util_funcs.system_voucher_workflow import submit_system_voucher
 
 _THREE = Decimal('0.001')
 _ZERO = Decimal('0')
@@ -161,6 +162,8 @@ class MaterialIssueJournalPostingService:
             narration=narration,
             reference=reference,
             status='SUBMITTED',
+            is_system_generated=True,
+            system_source='MATERIAL_ISSUE',
             external_model_content_type=ct,
             external_id=str(issue.pk),
         )
@@ -185,12 +188,8 @@ class MaterialIssueJournalPostingService:
             line_objs.append(line)
 
         JournalLine.objects.bulk_create(line_objs)
-        PostingEngine().post_entry(entry, create=True)
-        # Auto-post: a fully-approved material issue's voucher is finalized to POSTED
-        # (post_entry only assigns the doc-no + flips status for reversals).
-        if entry.status != 'POSTED':
-            entry.status = 'POSTED'
-            entry.save(update_fields=['status'])
+        # Validated and sent to the voucher approval queue — Finance posts it, not the issue.
+        submit_system_voucher(entry, document=issue)
         return entry
 
     def _get_warehouse_subsidiary(self, issue):

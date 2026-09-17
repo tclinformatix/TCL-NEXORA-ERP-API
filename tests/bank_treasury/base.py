@@ -192,3 +192,17 @@ class BankTreasuryBase(TestCase):
             accepted_quantity=Decimal("10"), unit_cost=Decimal(total) / Decimal("10"),
             gross_amount=gross, line_total=gross)
         return payable
+
+    def make_bill(self, total="10000.000", ait="0"):
+        """A POSTED vendor bill owing `total` (net of `ait` withheld on the bill) over a BILLED payable."""
+        from procurement.vendor_bill.models import VendorBill, BillStatus
+        payable = self.make_payable(total)
+        bill = VendorBill.objects.create(
+            company=self.company, purchase_order=payable.purchase_order, supplier=self.supplier,
+            supplier_invoice_no=f"INV-{total}-{VendorBill.objects.count()}", supplier_invoice_date=TODAY,
+            currency=self.currency, exchange_rate=Decimal("1"), status=BillStatus.POSTED,
+            gross_amount=Decimal(total) + Decimal(ait), ait_amount=Decimal(ait),
+            total_payable=Decimal(total), total_payable_base=Decimal(total), created_by=self.employee,
+        )
+        bill.payable_records.add(payable)
+        return bill

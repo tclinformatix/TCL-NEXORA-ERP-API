@@ -2,7 +2,7 @@ from rest_framework import viewsets,status
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from authentication.permissions import (IsAuthenticated)
-from permission_manager.decorators import require_hrm_permission
+from permission_manager.decorators import require_any_permission, require_hrm_permission
 from system_manager.error_flattener import flatten_error
 from ..purchase_order.utils.requisition_raised_for_po_utils import RequisitionRaisedForPOUtils
 from ..purchase_order.utils.purchase_order_utils import PurchaseOrderUtils
@@ -15,6 +15,26 @@ from ..rfq.utils.supplier_quotation_line_item_utils import SupplierQuotationLine
 import logging
 
 logger=logging.getLogger(__name__)
+
+# Dropdown/lookup data, gated by the pages that load it.
+RAISE_PAGES = [('raised-requisitions-for-purchase', 'view'), ('raised-requisitions-for-purchase', 'create'), ('requisition-list', 'view'), ('approved-requisitions', 'view')]
+
+# Purchase order list, create and edit.
+PO_PAGES = [('purchase-order', 'view'), ('purchase-order', 'create'), ('purchase-order', 'update')]
+
+# Terms are picked on the terms page and on a purchase order.
+TERMS_PAGES = [('terms-and-conditions', 'view'), ('terms-and-conditions', 'create'), ('purchase-order', 'view'), ('purchase-order', 'create'), ('purchase-order', 'update')]
+
+# Request for quotation.
+RFQ_PAGES = [('request-for-quotation', 'view'), ('request-for-quotation', 'create'), ('request-for-quotation', 'update')]
+
+# Supplier quotation.
+QUOTATION_PAGES = [('supplier-quotation', 'view'), ('supplier-quotation', 'create'), ('supplier-quotation', 'update')]
+
+# Comparative statement.
+CS_PAGES = [('comparative-statement', 'view'), ('comparative-statement', 'create'), ('comparative-statement', 'update')]
+
+
 class ProcurementManagementUtilityViewset(viewsets.ViewSet):
 
     @property
@@ -76,6 +96,7 @@ class ProcurementManagementUtilityViewset(viewsets.ViewSet):
     def comparision_cs(self):
         return QuotationComparisonUtils(self.request)
     
+    @require_any_permission(RAISE_PAGES)
     @action(detail=False,methods=['GET'],url_path='requisition-raised-for-po/utils',permission_classes=[IsAuthenticated])
     def get_requisition_raised_for_po_utility_informations(self,request):
         try:
@@ -86,6 +107,7 @@ class ProcurementManagementUtilityViewset(viewsets.ViewSet):
             logger.error(f"Error fetching requisition raised for po utility informations: {message}",exc_info=True)
             return Response({'error':f"Error while fetching requisition raised for po utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR) 
         
+    @require_any_permission(PO_PAGES)
     @action(detail=False,methods=['GET'],url_path='po/utils',permission_classes=[IsAuthenticated])
     def get_po_utility_informations(self,request):
         try:
@@ -96,6 +118,7 @@ class ProcurementManagementUtilityViewset(viewsets.ViewSet):
             logger.error(f"Error fetching po utility informations: {message}",exc_info=True)
             return Response({'error':f"Error while fetching po utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
+    @require_any_permission(PO_PAGES)
     @action(detail=False,methods=['GET'],url_path='po-requisition-list/utils',permission_classes=[IsAuthenticated])
     def get_po_requisition_list_utility_informations(self,request):
         try:
@@ -108,6 +131,7 @@ class ProcurementManagementUtilityViewset(viewsets.ViewSet):
             logger.error(f"Error fetching po utility informations: {message}",exc_info=True)
             return Response({'error':f"Error while fetching po utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
     
+    @require_any_permission(TERMS_PAGES)
     @action(detail=False,methods=['GET'],url_path='terms-and-conditions/utils',permission_classes=[IsAuthenticated])
     def get_terms_and_conditions_utility_informations(self,request):
         try:
@@ -118,6 +142,7 @@ class ProcurementManagementUtilityViewset(viewsets.ViewSet):
             logger.error(f"Error fetching terms and conditions utility informations: {message}",exc_info=True)
             return Response({'error':f"Error while fetching terms and conditions utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
+    @require_any_permission(RFQ_PAGES)
     @action(detail=False,methods=['GET'],url_path='rfq/utils',permission_classes=[IsAuthenticated])
     def get_rfq_utility_informations(self,request):
         try:
@@ -128,6 +153,7 @@ class ProcurementManagementUtilityViewset(viewsets.ViewSet):
             logger.error(f"Error fetching rfq utility informations: {message}",exc_info=True)
             return Response({'error':f"Error while fetching rfq utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
+    @require_any_permission(RFQ_PAGES)
     @action(detail=False,methods=['GET'],url_path='rfq/capable-vendors',permission_classes=[IsAuthenticated])
     def get_rfq_capable_vendors(self,request):
         """Vendors ranked by how much of this RFQ's items they can deliver.
@@ -149,6 +175,7 @@ class ProcurementManagementUtilityViewset(viewsets.ViewSet):
             logger.error(f"Error fetching rfq capable vendors: {message}",exc_info=True)
             return Response({'error':f"Error while fetching rfq capable vendors: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @require_any_permission(QUOTATION_PAGES)
     @action(detail=False,methods=['GET'],url_path='supplier-quotation-line-item/utils',permission_classes=[IsAuthenticated])
     def get_supplier_quotation_line_item_utility_informations(self,request):
         try:
@@ -159,6 +186,7 @@ class ProcurementManagementUtilityViewset(viewsets.ViewSet):
             logger.error(f"Error fetching rfq line item utility informations: {message}",exc_info=True)
             return Response({'error':f"Error while fetching rfq line item utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
+    @require_any_permission(QUOTATION_PAGES)
     @action(detail=False,methods=['GET'],url_path='supplier-quotation/utils',permission_classes=[IsAuthenticated])
     def get_supplier_quotation_utility_informations(self,request):
         try:
@@ -169,6 +197,7 @@ class ProcurementManagementUtilityViewset(viewsets.ViewSet):
             logger.error(f"Error fetching supplier quotation utility informations: {message}",exc_info=True)
             return Response({'error':f"Error while fetching supplier quotation utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
+    @require_any_permission(CS_PAGES)
     @action(detail=False,methods=['GET'],url_path='comparision-cs/utils',permission_classes=[IsAuthenticated])
     def get_comparision_cs_utility_informations(self,request):
         try:

@@ -112,6 +112,11 @@ class RequisitionRaisedForPOViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_200_OK,
             )
 
+        except (ValidationError, DjangoValidationError) as e:
+            # A missing / inaccessible company is the caller's mistake, not a server fault.
+            return Response(
+                {'error': _flatten_validation_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST,
+            )
         except Exception as e:
             message = flatten_error(e)
             logger.error(f"Error fetching raised-for-po records: {message}", exc_info=True)

@@ -58,13 +58,50 @@ def build_payable_trace(payable, include_po_summary=False):
     return trace
 
 
+def build_bill_trace(bill):
+    """Settlement trace for a vendor bill: what it bills (PO, GRNs, requisition) and what is still open."""
+    if not bill:
+        return None
+    grns, requisitions = [], []
+    for payable in bill.payable_records.all():
+        if payable.grn_id and payable.grn.grn_no not in grns:
+            grns.append(payable.grn.grn_no)
+        raised = payable.requisition
+        if raised and raised.requisition_no_id and raised.requisition_no.requisition_no not in requisitions:
+            requisitions.append(raised.requisition_no.requisition_no)
+    total = bill.total_payable or Decimal("0")
+    return {
+        'vendor_bill_id': str(bill.pk),
+        'bill_no': bill.bill_no,
+        'supplier_invoice_no': bill.supplier_invoice_no,
+        'supplier_invoice_date': bill.supplier_invoice_date.isoformat() if bill.supplier_invoice_date else None,
+        'bill_type': bill.bill_type,
+        'supplier_name': getattr(bill.supplier, 'supplier_name', None),
+        'currency_code': getattr(bill.currency, 'code', None),
+        'po_no': getattr(bill.purchase_order, 'po_no', None),
+        'grn_nos': grns,
+        'grn_no': ', '.join(grns) or None,
+        'requisition_no': ', '.join(requisitions) or None,
+        'total_amount': str(total),
+        'ait_withheld_on_bill': str(bill.ait_amount or Decimal("0")),
+        'settled_amount': str(bill.settled_amount or Decimal("0")),
+        'credited_amount': str(bill.credited_amount or Decimal("0")),
+        'remaining': str(bill.open_amount),
+        'status': bill.payment_status,
+    }
+
+
 class PaymentAllocationSerializer(serializers.ModelSerializer):
     payable_trace = serializers.SerializerMethodField()
+    bill_trace = serializers.SerializerMethodField()
 
     class Meta:
         model = PaymentAllocation
-        fields = ['id', 'purchase_payable', 'target_content_type', 'target_object_id',
-                  'allocated_amount', 'payable_trace']
+        fields = ['id', 'vendor_bill', 'purchase_payable', 'target_content_type', 'target_object_id',
+                  'allocated_amount', 'bill_trace', 'payable_trace']
+
+    def get_bill_trace(self, obj):
+        return build_bill_trace(obj.vendor_bill)
 
     def get_payable_trace(self, obj):
         return build_payable_trace(obj.purchase_payable, include_po_summary=True)

@@ -124,10 +124,24 @@ class VendorBill(models.Model):
         max_digits=18, decimal_places=3, default=0,
         help_text='Withholding tax (AIT) deducted from the supplier payment',
     )
-    other_charges = models.DecimalField(max_digits=18, decimal_places=3, default=0)
+    adjustment_added_amount = models.DecimalField(
+        max_digits=18, decimal_places=3, default=0, db_default=0,
+        help_text='Σ ADD bill adjustments carried from the PO',
+    )
+    adjustment_deducted_amount = models.DecimalField(
+        max_digits=18, decimal_places=3, default=0, db_default=0,
+        help_text='Σ DEDUCT bill adjustments carried from the PO',
+    )
+    other_charges = models.DecimalField(
+        max_digits=18, decimal_places=3, default=0,
+        help_text='Unplanned charges not on the PO — posted to purchase price variance',
+    )
     total_payable = models.DecimalField(
         max_digits=18, decimal_places=3, default=0,
-        help_text='gross − discount + vat − ait + other_charges (amount owed to supplier)',
+        help_text=(
+            'gross − discount + vat − ait + adjustments added − adjustments deducted + '
+            'other_charges (amount owed to supplier)'
+        ),
     )
     price_variance_amount = models.DecimalField(
         max_digits=18, decimal_places=3, default=0,
@@ -146,8 +160,13 @@ class VendorBill(models.Model):
         help_text='total_payable converted to base currency',
     )
 
-    # Settlement (payment processing out of scope — fields ready)
+    # Settlement: payments allocated to this bill, and supplier credits (debit notes on goods
+    # already billed). Open amount = total_payable − settled_amount − credited_amount.
     settled_amount = models.DecimalField(max_digits=18, decimal_places=3, default=0)
+    credited_amount = models.DecimalField(
+        max_digits=18, decimal_places=3, default=0, db_default=0,
+        help_text='Debit notes posted against goods on this bill (bill currency)',
+    )
     payment_status = models.CharField(
         max_length=20, null=False, blank=False,
         choices=BillPaymentStatus.choices, default=BillPaymentStatus.OUTSTANDING,
@@ -248,6 +267,10 @@ class VendorBill(models.Model):
             serial = 1
         return f'{prefix}{date_str}-{serial}'
 
+    @property
+    def open_amount(self):
+        return max(Decimal('0'), (self.total_payable or 0) - (self.settled_amount or 0) - (self.credited_amount or 0))
+
     def __str__(self):
         return f"Vendor Bill: {self.bill_no} | {self.get_status_display()} | {self.total_payable_base}"
 
@@ -317,6 +340,14 @@ class VendorBillLineItem(models.Model):
         help_text='billed_qty × invoice_unit_price − discount (gross before tax)',
     )
 
+    # What the PO says this billed quantity should carry (po_costing.bill_line_expected):
+    # {"discount": "…", "adjustments": [{id, name, direction, in_item_cost, amount}]}.
+    # NULL on lines created before PO-derived defaults existed.
+    expected_breakdown = models.JSONField(null=True, blank=True)
+    # GR-IR clearing this line debits when posted (base currency) — the billed share of what the
+    # GRN line credited. NULL = legacy formula (billed qty × PO price × bill rate).
+    clearing_amount_base = models.DecimalField(max_digits=18, decimal_places=3, null=True, blank=True)
+
     # Computed match results
     price_variance = models.DecimalField(max_digits=18, decimal_places=3, default=0)
     quantity_variance = models.DecimalField(max_digits=18, decimal_places=3, default=0)
@@ -338,3 +369,51 @@ class VendorBillLineItem(models.Model):
     def __str__(self):
         item_name = getattr(self.item, 'name', 'N/A') if self.item_id else 'N/A'
         return f"Line {self.line_no}: {item_name} | {self.billed_quantity} × {self.invoice_unit_price}"
+
+
+class VendorBillAdjustment(models.Model):
+    """
+    A PO adjustment as it appears on the supplier's bill — the billed share of it.
+
+    ``expected_amount`` is the PO's share for the quantities billed (recomputed on every
+    evaluation); ``amount`` is what the invoice actually says and defaults to expected. On
+    posting, adjustments in item cost settle against GR-IR (any difference is price variance);
+    the rest go to ProcurementAccountingConfig.other_po_charges_account.
+    """
+
+    vendor_bill = models.ForeignKey(
+        VendorBill, null=False, blank=False,
+        on_delete=models.CASCADE, related_name='adjustments',
+    )
+    po_adjustment = models.ForeignKey(
+        'procurement.PurchaseOrderAdjustment', null=True, blank=True,
+        on_delete=models.SET_NULL, related_name='bill_adjustments',
+    )
+    sequence = models.PositiveIntegerField(default=1)
+    name = models.CharField(max_length=200)
+    direction = models.CharField(max_length=10, choices=[('ADD', 'Add'), ('DEDUCT', 'Deduct')])
+    in_item_cost = models.BooleanField(default=True)
+    expected_amount = models.DecimalField(max_digits=18, decimal_places=3, default=0)
+    amount = models.DecimalField(max_digits=18, decimal_places=3, default=0)
+    amount_overridden = models.BooleanField(
+        default=False,
+        help_text='True once a user typed an amount; it then stops following expected_amount.',
+    )
+
+    class Meta:
+        verbose_name = 'Vendor Bill Adjustment'
+        verbose_name_plural = 'Vendor Bill Adjustments'
+        ordering = ['vendor_bill', 'sequence', 'id']
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(amount__gte=0), name='vendor_bill_adjustment_amount_non_negative',
+            ),
+        ]
+
+    @property
+    def signed_amount(self):
+        return self.amount if self.direction == 'ADD' else -self.amount
+
+    def __str__(self):
+        sign = '+' if self.direction == 'ADD' else '−'
+        return f"{sign} {self.name}: {self.amount}"

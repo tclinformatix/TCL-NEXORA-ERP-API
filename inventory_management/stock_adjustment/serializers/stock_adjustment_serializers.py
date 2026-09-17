@@ -51,6 +51,8 @@ class StockAdjustmentDetailSerializer(serializers.ModelSerializer):
     reason_code_display = serializers.CharField(source='get_reason_code_display', read_only=True)
     is_loss_reason = serializers.BooleanField(read_only=True)
     resolved_accounts = serializers.SerializerMethodField()
+    journal_doc_no = serializers.CharField(source='journal_entry.doc_no', read_only=True, default=None)
+    journal_entry_status = serializers.CharField(source='journal_entry.status', read_only=True, default=None)
     can_submit = serializers.SerializerMethodField()
     can_reverse = serializers.SerializerMethodField()
     signatory_details = serializers.SerializerMethodField()
@@ -64,7 +66,7 @@ class StockAdjustmentDetailSerializer(serializers.ModelSerializer):
             'adjustment_date', 'reason_code', 'reason_code_display', 'is_loss_reason',
             'resolved_accounts', 'reason',
             'approved_by', 'approved_at', 'rejected_by', 'rejected_at', 'rejection_reason',
-            'journal_entry', 'adjustment_value_base', 'is_reversed', 'reversal_of',
+            'journal_entry', 'journal_doc_no', 'journal_entry_status', 'adjustment_value_base', 'is_reversed', 'reversal_of',
             'remarks', 'created_at', 'created_by', 'last_updated_at', 'last_updated_by',
             'can_submit','can_reverse',
             'signatory_details','signatory_history'

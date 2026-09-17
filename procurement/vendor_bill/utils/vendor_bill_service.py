@@ -26,7 +26,7 @@ from django.contrib.contenttypes.models import ContentType
 from django.utils.text import capfirst
 
 from procurement.vendor_bill.models import (
-    VendorBill, VendorBillLineItem, BillStatus, MatchStatus,
+    VendorBill, VendorBillLineItem, VendorBillAdjustment, BillStatus, MatchStatus,
 )
 from procurement.vendor_bill.utils.three_way_match_service import ThreeWayMatchService
 from procurement.vendor_bill.utils.vendor_bill_journal_service import (
@@ -92,6 +92,126 @@ class VendorBillService:
         vat_pct = _rate(lp.get('vat_percentage'), vat_code_id, po_line.value_added_tax_percentage)
         ait_pct = _rate(lp.get('ait_percentage'), ait_code_id, po_line.advance_income_tax_percentage)
         return vat_code_id, vat_pct, ait_code_id, ait_pct
+
+    # ── PO-derived expectations ─────────────────────────────────────────────────
+
+    @staticmethod
+    def refresh_payment_status(bill):
+        """Payment status from what is still owed: total payable less payments and supplier credits."""
+        from procurement.vendor_bill.models import BillPaymentStatus
+        total = bill.total_payable or _ZERO
+        covered = (bill.settled_amount or _ZERO) + (bill.credited_amount or _ZERO)
+        if total > _ZERO and covered >= total:
+            status = BillPaymentStatus.FULLY_PAID
+        elif (bill.settled_amount or _ZERO) > _ZERO:
+            status = BillPaymentStatus.PARTIALLY_PAID
+        else:
+            status = BillPaymentStatus.OUTSTANDING
+        if bill.payment_status != status:
+            bill.payment_status = status
+            bill.save(update_fields=['payment_status'])
+        return status
+
+    @staticmethod
+    def line_clearing_base(line, rate=None):
+        """
+        GR-IR this GOODS line clears: its stored share of what the GRN credited, or — for a
+        line billing a legacy receipt / created before snapshots — billed qty × PO price × rate.
+        """
+        if line.clearing_amount_base is not None:
+            return _q(line.clearing_amount_base)
+        rate = Decimal(rate if rate is not None else (line.vendor_bill.exchange_rate or 1))
+        return _q(Decimal(line.billed_quantity or _ZERO) * Decimal(line.po_unit_price or _ZERO) * rate)
+
+    @staticmethod
+    def _expected_discount(line):
+        breakdown = line.expected_breakdown or {}
+        return _q(Decimal(str(breakdown.get('discount') or 0)))
+
+    def refresh_expected(self, bill):
+        """
+        Recompute, for every GOODS line, the PO's share for its billed quantity (discount,
+        adjustments, GR-IR clearing), and bring the bill's adjustment rows in line with it.
+        A row a user has typed an amount into keeps that amount; only its expectation moves.
+        """
+        from collections import defaultdict as _dd
+        from procurement.vendor_bill.models import ChargeType
+        from procurement.purchase_order.utils.po_costing import (
+            bill_line_expected, expected_json, po_cost_plan,
+        )
+
+        po = bill.purchase_order
+        plan = po_cost_plan(po)
+        expected_by_adjustment = _dd(lambda: _ZERO)
+        has_goods = False
+        for line in bill.line_items.select_related('grn_line__po_line_item', 'grn_line__grn'):
+            if line.charge_type != ChargeType.GOODS:
+                continue
+            has_goods = True
+            expected = bill_line_expected(
+                line.grn_line, line.billed_quantity, exclude_bill_id=bill.pk, plan=plan)
+            VendorBillLineItem.objects.filter(pk=line.pk).update(
+                expected_breakdown=expected_json(expected),
+                clearing_amount_base=expected['clearing_amount_base'],
+            )
+            for adj in expected['adjustments']:
+                expected_by_adjustment[adj['id']] += adj['amount']
+
+        rows = {row.po_adjustment_id: row for row in bill.adjustments.all()}
+        po_adjustments = list(po.adjustments.all()) if has_goods else []
+        keep = set()
+        for seq, adj in enumerate(po_adjustments, start=1):
+            expected = _q(expected_by_adjustment.get(adj.pk, _ZERO))
+            row = rows.get(adj.pk)
+            if row is None:
+                row = VendorBillAdjustment(vendor_bill=bill, po_adjustment=adj, amount=expected)
+            row.sequence = seq
+            row.name = adj.name
+            row.direction = adj.direction
+            row.in_item_cost = adj.in_item_cost
+            row.expected_amount = expected
+            if not row.amount_overridden:
+                row.amount = expected
+            row.save()
+            keep.add(row.pk)
+        bill.adjustments.exclude(pk__in=keep).delete()
+
+    @staticmethod
+    def _apply_adjustment_payload(bill, payload_rows):
+        """
+        ``[{id | po_adjustment, amount}]`` sets what the invoice says for a carried adjustment;
+        ``{id, reset: true}`` makes it follow the PO share again. Unknown rows are refused:
+        a charge that is not on the PO belongs in other_charges (price variance).
+        """
+        if not payload_rows:
+            return
+        if not isinstance(payload_rows, (list, tuple)):
+            raise ValidationError('adjustments must be a list.')
+        rows = list(bill.adjustments.all())
+        by_id = {str(r.pk): r for r in rows}
+        by_po = {str(r.po_adjustment_id): r for r in rows if r.po_adjustment_id}
+        for idx, item in enumerate(payload_rows, start=1):
+            if not isinstance(item, dict):
+                raise ValidationError(f'Adjustment {idx}: must be an object.')
+            row = by_id.get(str(item.get('id'))) or by_po.get(str(item.get('po_adjustment')))
+            if row is None:
+                raise ValidationError(
+                    f'Adjustment {idx}: not one of this bill\'s PO adjustments. Charges that are '
+                    f'not on the PO go in other charges.'
+                )
+            if item.get('reset'):
+                row.amount_overridden = False
+                row.amount = row.expected_amount
+            else:
+                try:
+                    amount = _q(Decimal(str(item.get('amount'))))
+                except Exception:
+                    raise ValidationError(f'{row.name}: amount must be a number.')
+                if amount < _ZERO:
+                    raise ValidationError(f'{row.name}: amount cannot be negative.')
+                row.amount = amount
+                row.amount_overridden = amount != row.expected_amount
+            row.save(update_fields=['amount', 'amount_overridden'])
 
     # ── Billable GRN discovery ─────────────────────────────────────────────────
 
@@ -251,6 +371,19 @@ class VendorBillService:
             )
             vat_code_id, vat_pct, ait_code_id, ait_pct = self._resolve_line_tax(lp, po_line)
 
+            # A goods line carries the PO's discount share for the billed quantity unless the
+            # invoice says otherwise — so the bill matches the PO without retyping anything.
+            if lp.get('discount_amount') is not None:
+                discount_amount = _q(lp.get('discount_amount'))
+            elif charge_type == ChargeType.GOODS:
+                from procurement.purchase_order.utils.po_costing import bill_line_expected
+                discount_amount = _q(bill_line_expected(
+                    grn_line, billed_quantity, exclude_bill_id=bill.pk)['discount'])
+            else:
+                discount_amount = _ZERO
+            if discount_amount < _ZERO:
+                raise ValidationError(f'Line {idx}: discount cannot be negative.')
+
             VendorBillLineItem.objects.create(
                 vendor_bill=bill,
                 line_no=idx,
@@ -267,14 +400,16 @@ class VendorBillService:
                 vat_percentage=vat_pct,
                 ait_tax_code_id=ait_code_id,
                 ait_percentage=ait_pct,
-                discount_amount=_q(lp.get('discount_amount')),
+                discount_amount=discount_amount,
             )
             payable_record_ids.add(grn.purchase_payable_id)
 
         if payable_record_ids:
             bill.payable_records.set(list(payable_record_ids))
 
-        # Compute amounts + match status
+        # Carry the PO's adjustments for the billed quantities, then compute amounts + match.
+        self.refresh_expected(bill)
+        self._apply_adjustment_payload(bill, payload.get('adjustments'))
         self._match_service(company).evaluate(bill, persist=True)
         bill.refresh_from_db()
         logger.info('Vendor Bill %s created for PO %s (%s lines).',
@@ -302,9 +437,15 @@ class VendorBillService:
             VendorBill.objects.filter(pk=bill.pk).update(**header_fields)
 
         # Per-line edits (by line id)
+        from procurement.vendor_bill.models import ChargeType
+        from procurement.purchase_order.utils.po_costing import bill_line_expected
         for lp in (payload.get('line_items') or []):
             line_id = lp.get('id')
             if not line_id:
+                continue
+            line = VendorBillLineItem.objects.filter(pk=line_id, vendor_bill=bill).select_related(
+                'grn_line__po_line_item').first()
+            if line is None:
                 continue
             updates = {}
             if lp.get('invoice_unit_price') is not None:
@@ -317,10 +458,19 @@ class VendorBillService:
                 updates['ait_percentage'] = Decimal(str(lp['ait_percentage']))
             if lp.get('discount_amount') is not None:
                 updates['discount_amount'] = _q(lp['discount_amount'])
+                if updates['discount_amount'] < _ZERO:
+                    raise ValidationError(f'Line {line.line_no}: discount cannot be negative.')
+            elif ('billed_quantity' in updates and line.charge_type == ChargeType.GOODS
+                  and _q(line.discount_amount) == self._expected_discount(line)):
+                # The discount was still the PO share; keep it following the quantity.
+                updates['discount_amount'] = _q(bill_line_expected(
+                    line.grn_line, updates['billed_quantity'], exclude_bill_id=bill.pk)['discount'])
             if updates:
-                VendorBillLineItem.objects.filter(pk=line_id, vendor_bill=bill).update(**updates)
+                VendorBillLineItem.objects.filter(pk=line.pk).update(**updates)
 
         bill.refresh_from_db()
+        self.refresh_expected(bill)
+        self._apply_adjustment_payload(bill, payload.get('adjustments'))
         self._match_service(bill.company).evaluate(bill, persist=True)
         bill.refresh_from_db()
         return bill
@@ -337,6 +487,7 @@ class VendorBillService:
         if not bill.line_items.exists():
             raise ValidationError('Cannot submit a bill with no line items.')
 
+        self.refresh_expected(bill)
         stats = self._match_service(bill.company).evaluate(bill, persist=True)
         if stats['match_status'] == MatchStatus.EXCEPTION:
             exception_lines = [l['line_no'] for l in stats['lines'] if l['match_status'] == MatchStatus.EXCEPTION]
@@ -404,7 +555,9 @@ class VendorBillService:
     # ── Posting cascade ──────────────────────────────────────────────────────────
 
     def _execute_posting_cascade(self, bill, approver):
-        # 1. Re-validate the three-way match
+        # 1. Re-validate the three-way match. Expected shares are refreshed first: which
+        #    bills are POSTED decides who takes the final rounding remainder of GR-IR.
+        self.refresh_expected(bill)
         stats = self._match_service(bill.company).evaluate(bill, persist=True)
         bill.refresh_from_db()
         if stats['match_status'] == MatchStatus.EXCEPTION:
@@ -453,8 +606,7 @@ class VendorBillService:
             if not payable_id:
                 continue
             if line.charge_type == ChargeType.GOODS:
-                po_unit_price_base = Decimal(line.po_unit_price or _ZERO) * rate
-                goods_inc[payable_id] += _q(Decimal(line.billed_quantity or _ZERO) * po_unit_price_base)
+                goods_inc[payable_id] += self.line_clearing_base(line, rate)
             else:
                 invoice_base = Decimal(line.invoice_unit_price or _ZERO) * rate
                 landed_inc[payable_id] += _q(Decimal(line.billed_quantity or _ZERO) * invoice_base)
@@ -464,10 +616,11 @@ class VendorBillService:
             new_goods = max(_ZERO, _q((payable.billed_amount or _ZERO) + sign * goods_inc[payable_id]))
             new_landed = max(_ZERO, _q((payable.billed_landed_amount or _ZERO) + sign * landed_inc[payable_id]))
             updates = {'billed_amount': new_goods, 'billed_landed_amount': new_landed}
+            clearing = payable.clearing_amount or _ZERO
             if payable.status != PayableStatus.REVERSED:
-                if new_goods >= (payable.gross_amount or _ZERO) and (payable.gross_amount or _ZERO) > _ZERO:
+                if new_goods >= clearing and clearing > _ZERO:
                     updates['status'] = PayableStatus.BILLED
-                elif payable.status == PayableStatus.BILLED and new_goods < (payable.gross_amount or _ZERO):
+                elif payable.status == PayableStatus.BILLED and new_goods < clearing:
                     updates['status'] = PayableStatus.OUTSTANDING
             PurchasePayableRecord.objects.filter(pk=payable_id).update(**updates)
 
@@ -530,15 +683,21 @@ class VendorBillService:
             )
         if not reason:
             raise ValidationError('A reversal reason is required.')
+        if (bill.settled_amount or _ZERO) > _ZERO or (bill.credited_amount or _ZERO) > _ZERO:
+            raise ValidationError(
+                f'Vendor Bill {bill.bill_no} has payments ({bill.settled_amount}) or supplier credits '
+                f'({bill.credited_amount}) against it. Reverse the payments first; a bill with posted '
+                f'debit notes cannot be reversed.'
+            )
 
-        from accounting.journal.posting_engine import PostingEngine
+        from accounting.journal.util_funcs.system_voucher_workflow import reverse_or_void_voucher
 
-        # A. Reverse the journal entry
+        # A. Reverse the journal entry (or withdraw + archive it if it was never posted)
         if bill.journal_entry_id:
-            PostingEngine().reverse_entry(
-                original=bill.journal_entry,
-                reversal_date=timezone.now().date(),
-                reason=f'Reversal of Vendor Bill {bill.bill_no}: {reason}',
+            reverse_or_void_voucher(
+                bill.journal_entry, timezone.now().date(),
+                f'Reversal of Vendor Bill {bill.bill_no}: {reason}',
+                employee=employee,
             )
 
         # B. Roll back clearing records (goods + landed) and PO billing counters

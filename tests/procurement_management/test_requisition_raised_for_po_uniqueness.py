@@ -1,16 +1,17 @@
 """
 RequisitionRaisedForPO Uniqueness Enforcement Tests
 ====================================================
+Uniqueness is per LINE ITEM, not per requisition (procurement migration 0019 dropped the
+requisition-level constraint so a requisition can be raised a few lines at a time).
 Validates that:
   1. First raise of an approved requisition always succeeds.
-  2. A second raise of the SAME requisition is blocked at the application layer
-     with a clear error message (before hitting the DB constraint).
-  3. A second raise is also blocked at the DB constraint level (partial unique index
-     on status != 'CANCELLED').
+  2. Raising a line that an active raise already holds is blocked with a message naming
+     the requisition, the raise and its status.
+  3. Other lines of the same requisition can still be raised: appended to a PENDING raise,
+     or a new raise when the existing one is locked (PO created).
   4. After cancelling the existing record a new raise is permitted.
   5. Different requisitions can independently be raised without conflict.
   6. The API view surfaces a proper 400 response with a human-readable message.
-  7. Concurrent raises are serialised by select_for_update so only one succeeds.
 
 Run with:
     python manage.py test tests.procurement_management.test_requisition_raised_for_po_uniqueness
@@ -105,7 +106,7 @@ class RaisedForPOBase(TestCase):
             short_name="UTC",
         )
 
-    def _make_requisition(self, req_no, status="APPROVED"):
+    def _make_requisition(self, req_no, status="APPROVED", lines=1):
         req = Requisition.objects.create(
             requisition_no=req_no,
             project=self.project,
@@ -115,14 +116,15 @@ class RaisedForPOBase(TestCase):
             created_by=self.employee,
             requisition_status=status,
         )
-        RequisitionLineItem.objects.create(
-            requisition=req,
-            line_no=1,
-            requisition_item=self.item,
-            unit=self.uom,
-            requisition_quantity=Decimal("50.000"),
-            unit_price=Decimal("100.000"),
-        )
+        for line_no in range(1, lines + 1):
+            RequisitionLineItem.objects.create(
+                requisition=req,
+                line_no=line_no,
+                requisition_item=self.item,
+                unit=self.uom,
+                requisition_quantity=Decimal("50.000"),
+                unit_price=Decimal("100.000"),
+            )
         return req
 
     def _make_utils(self):
@@ -174,7 +176,7 @@ class RaisedForPOBase(TestCase):
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# 1. Application-layer uniqueness enforcement
+# 1. Application-layer uniqueness enforcement (per line item)
 # ─────────────────────────────────────────────────────────────────────────────
 
 class TestRaiseForPOApplicationGuard(RaisedForPOBase):
@@ -189,45 +191,56 @@ class TestRaiseForPOApplicationGuard(RaisedForPOBase):
         self.assertIsNotNone(result)
         self.assertEqual(RequisitionRaisedForPO.objects.filter(requisition_no=req).count(), 1)
 
-    def test_second_raise_same_requisition_blocked(self):
-        """
-        Calling raise_for_po() twice for the same requisition raises ValidationError
-        with a message that identifies the existing record's status.
-        """
+    def test_second_raise_same_lines_blocked(self):
+        """Raising the same line items twice is blocked; only one record exists."""
         req = self._make_requisition("UTC-REQ-APP-002")
         utils = self._make_utils()
-
-        # First raise — must succeed
         utils.raise_for_po({"requisition_id": str(req.id), "raise_entire": True})
 
-        # Second raise — must be blocked
         with self.assertRaises(ValidationError) as ctx:
             utils.raise_for_po({"requisition_id": str(req.id), "raise_entire": True})
 
         error_str = str(ctx.exception)
-        self.assertIn("UTC-REQ-APP-002", error_str,
-                      "Error message must include the requisition number")
-        self.assertIn("already been raised", error_str.lower(),
-                      "Error message must state the record already exists")
-        # Only one record must exist
+        self.assertIn("UTC-REQ-APP-002", error_str, "Error message must include the requisition number")
+        self.assertIn("already been raised", error_str.lower())
         self.assertEqual(RequisitionRaisedForPO.objects.filter(requisition_no=req).count(), 1)
 
-    def test_error_message_includes_current_status(self):
-        """
-        The blocking error message tells the user the current status of the
-        existing raise record so they know what action to take.
-        """
+    def test_error_message_names_raise_and_status(self):
+        """The message says which raise holds the line and its status, so the user knows what to do."""
         req = self._make_requisition("UTC-REQ-APP-003")
         utils = self._make_utils()
         utils.raise_for_po({"requisition_id": str(req.id), "raise_entire": True})
+        existing = RequisitionRaisedForPO.objects.get(requisition_no=req)
 
-        try:
+        with self.assertRaises(ValidationError) as ctx:
             utils.raise_for_po({"requisition_id": str(req.id), "raise_entire": True})
-            self.fail("Expected ValidationError was not raised")
-        except ValidationError as e:
-            # The existing record is PENDING; error should say so
-            self.assertIn("Pending Approval", str(e),
-                          "Error must include the human-readable status label")
+        self.assertIn(existing.raise_no, str(ctx.exception))
+        self.assertIn("(Pending)", str(ctx.exception))
+
+    def test_other_lines_append_to_pending_raise(self):
+        """A different line of the same requisition joins the existing PENDING raise."""
+        req = self._make_requisition("UTC-REQ-APP-007", lines=2)
+        line1, line2 = list(req.line_items.order_by("line_no"))
+        utils = self._make_utils()
+        utils.raise_for_po({"requisition_id": str(req.id), "raise_entire": False, "line_item_ids": [str(line1.id)]})
+        utils.raise_for_po({"requisition_id": str(req.id), "raise_entire": False, "line_item_ids": [str(line2.id)]})
+
+        raises = RequisitionRaisedForPO.objects.filter(requisition_no=req)
+        self.assertEqual(raises.count(), 1)
+        self.assertEqual(raises.first().requisition_line_items.count(), 2)
+
+    def test_other_lines_get_new_raise_when_existing_is_locked(self):
+        """When the existing raise already has a PO, the remaining lines get a new raise."""
+        req = self._make_requisition("UTC-REQ-APP-008", lines=2)
+        line1, line2 = list(req.line_items.order_by("line_no"))
+        utils = self._make_utils()
+        utils.raise_for_po({"requisition_id": str(req.id), "raise_entire": False, "line_item_ids": [str(line1.id)]})
+        RequisitionRaisedForPO.objects.filter(requisition_no=req).update(status="PO_CREATED")
+
+        utils.raise_for_po({"requisition_id": str(req.id), "raise_entire": False, "line_item_ids": [str(line2.id)]})
+        self.assertEqual(RequisitionRaisedForPO.objects.filter(requisition_no=req).count(), 2)
+        self.assertEqual(
+            RequisitionRaisedForPO.objects.filter(requisition_no=req, status="PENDING").count(), 1)
 
     def test_raise_non_approved_requisition_blocked(self):
         """Requisitions that are not APPROVED cannot be raised for PO."""
@@ -257,153 +270,61 @@ class TestRaiseForPOApplicationGuard(RaisedForPOBase):
 # ─────────────────────────────────────────────────────────────────────────────
 
 class TestRaiseAfterCancel(RaisedForPOBase):
-    """
-    A CANCELLED record does not block re-raising the same requisition.
-    This mirrors SAP/Oracle behaviour: cancel the PR, create a fresh one.
-    """
+    """A CANCELLED record does not block re-raising the same lines."""
 
     def test_raise_after_cancel_allowed(self):
-        """
-        After an existing PENDING record is cancelled, raise_for_po() for the
-        same requisition must succeed.
-        """
         req = self._make_requisition("UTC-REQ-CANCEL-001")
         utils = self._make_utils()
-
-        # First raise
         utils.raise_for_po({"requisition_id": str(req.id), "raise_entire": True})
+        RequisitionRaisedForPO.objects.filter(requisition_no=req).update(status="CANCELLED")
 
-        # Cancel the record directly (simulating admin/cancel action)
-        RequisitionRaisedForPO.objects.filter(
-            requisition_no=req
-        ).update(status="CANCELLED")
-
-        # Second raise after cancellation — must succeed
         result = utils.raise_for_po({"requisition_id": str(req.id), "raise_entire": True})
         self.assertIsNotNone(result)
 
-        # Two total records: one CANCELLED, one PENDING
         all_records = RequisitionRaisedForPO.objects.filter(requisition_no=req)
         self.assertEqual(all_records.count(), 2)
         self.assertEqual(all_records.filter(status="CANCELLED").count(), 1)
         self.assertEqual(all_records.filter(status="PENDING").count(), 1)
 
     def test_second_raise_blocked_when_rfq_status(self):
-        """
-        A raise record in RFQ status is active — re-raising must still be blocked.
-        """
+        """A raise record in RFQ status is active — re-raising its lines is blocked."""
         req = self._make_requisition("UTC-REQ-CANCEL-002")
         utils = self._make_utils()
         utils.raise_for_po({"requisition_id": str(req.id), "raise_entire": True})
-
-        # Move to RFQ (simulating RFQ creation)
-        RequisitionRaisedForPO.objects.filter(
-            requisition_no=req
-        ).update(status="RFQ")
+        RequisitionRaisedForPO.objects.filter(requisition_no=req).update(status="RFQ")
 
         with self.assertRaises(ValidationError) as ctx:
             utils.raise_for_po({"requisition_id": str(req.id), "raise_entire": True})
-
-        self.assertIn("On RFQ", str(ctx.exception),
-                      "Error must reflect the RFQ status label")
+        self.assertIn("On RFQ", str(ctx.exception), "Error must reflect the RFQ status label")
 
     def test_second_raise_blocked_when_po_created(self):
-        """A raise record in PO_CREATED status is active — re-raising must be blocked."""
         req = self._make_requisition("UTC-REQ-CANCEL-003")
         utils = self._make_utils()
         utils.raise_for_po({"requisition_id": str(req.id), "raise_entire": True})
-
-        RequisitionRaisedForPO.objects.filter(
-            requisition_no=req
-        ).update(status="PO_CREATED")
+        RequisitionRaisedForPO.objects.filter(requisition_no=req).update(status="PO_CREATED")
 
         with self.assertRaises(ValidationError):
             utils.raise_for_po({"requisition_id": str(req.id), "raise_entire": True})
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# 3. Database-level constraint (partial unique index)
+# 3. Model: no requisition-level constraint (line-level rule lives in the service)
 # ─────────────────────────────────────────────────────────────────────────────
 
-class TestDatabaseConstraint(RaisedForPOBase):
-    """
-    Directly verifies the partial UniqueConstraint enforced at the database layer,
-    bypassing the application-layer guard.
-    """
+class TestNoRequisitionLevelConstraint(RaisedForPOBase):
 
-    def test_constraint_name_exists_in_meta(self):
-        """The UniqueConstraint with the expected name is declared on the model."""
-        constraint_names = [
-            c.name for c in RequisitionRaisedForPO._meta.constraints
-        ]
-        self.assertIn(
-            "unique_active_raise_per_requisition",
-            constraint_names,
-            "DB constraint must be declared in model Meta",
-        )
+    def test_requisition_level_constraint_removed(self):
+        """Migration 0019 removed it so a requisition can be raised a few lines at a time."""
+        names = [c.name for c in RequisitionRaisedForPO._meta.constraints]
+        self.assertNotIn("unique_active_raise_per_requisition", names)
 
-    def test_db_blocks_duplicate_active_records(self):
-        """
-        Directly creating a second non-CANCELLED record for the same requisition
-        at the ORM level raises IntegrityError (DB constraint kicks in).
-        """
+    def test_db_allows_two_active_raises_for_one_requisition(self):
         req = self._make_requisition("UTC-REQ-DB-001")
-
-        RequisitionRaisedForPO.objects.create(
-            requisition_no=req,
-            status="PENDING",
-            created_by=self.employee,
-        )
-
-        with self.assertRaises(IntegrityError):
-            RequisitionRaisedForPO.objects.create(
-                requisition_no=req,
-                status="PENDING",
-                created_by=self.employee,
-            )
-
-    def test_db_allows_second_cancelled_record(self):
-        """
-        The partial unique index only covers non-CANCELLED rows.
-        Two CANCELLED records for the same requisition must be allowed.
-        """
-        req = self._make_requisition("UTC-REQ-DB-002")
-
-        RequisitionRaisedForPO.objects.create(
-            requisition_no=req,
-            status="CANCELLED",
-            created_by=self.employee,
-        )
-        # Should not raise
+        RequisitionRaisedForPO.objects.create(requisition_no=req, status="PO_CREATED", created_by=self.employee)
         try:
-            RequisitionRaisedForPO.objects.create(
-                requisition_no=req,
-                status="CANCELLED",
-                created_by=self.employee,
-            )
+            RequisitionRaisedForPO.objects.create(requisition_no=req, status="PENDING", created_by=self.employee)
         except IntegrityError:
-            self.fail("Two CANCELLED records for the same requisition must be allowed by the DB constraint")
-
-    def test_db_allows_active_after_cancelled(self):
-        """
-        One CANCELLED + one PENDING record for the same requisition is allowed.
-        """
-        req = self._make_requisition("UTC-REQ-DB-003")
-
-        RequisitionRaisedForPO.objects.create(
-            requisition_no=req,
-            status="CANCELLED",
-            created_by=self.employee,
-        )
-        # Active record after cancel — must be allowed
-        try:
-            RequisitionRaisedForPO.objects.create(
-                requisition_no=req,
-                status="PENDING",
-                created_by=self.employee,
-            )
-        except IntegrityError:
-            self.fail("One CANCELLED + one PENDING must be allowed by the partial constraint")
+            self.fail("Two active raises for different lines of one requisition must be allowed")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -411,96 +332,67 @@ class TestDatabaseConstraint(RaisedForPOBase):
 # ─────────────────────────────────────────────────────────────────────────────
 
 class TestRaiseForPOAPIResponse(RaisedForPOBase):
-    """
-    Tests the full HTTP path: POST /api/procurement/purchase-order/raised-for-po/raise-for-po/
-    The view must return 400 with an 'error' key on duplicate raise, not 500.
-    """
+    """POST /api/procurement/purchase-order/raised-for-po/raise-for-po/ → 400, never 500, on duplicates."""
+
+    URL = "/api/procurement/purchase-order/raised-for-po/raise-for-po/"
 
     def setUp(self):
         super().setUp()
+        permission = patch(
+            "permission_manager.client.HRMPermissionClient.check_user_permission", return_value=True)
+        permission.start()
+        self.addCleanup(permission.stop)
         self.client = APIClient()
-        # Simulate a valid bearer token that the DRF auth layer will accept
         self.client.credentials(HTTP_AUTHORIZATION="Bearer test-token-utc")
 
+    def _raise(self, req):
+        return self.client.post(
+            self.URL, data={"requisition_id": str(req.id), "raise_entire": True}, format="json")
+
     def test_api_first_raise_returns_201(self):
-        """POST raise-for-po on a fresh requisition → HTTP 201."""
-        req = self._make_requisition("UTC-REQ-API-001")
-
-        response = self.client.post(
-            "/api/procurement/purchase-order/raised-for-po/raise-for-po/",
-            data={"requisition_id": str(req.id), "raise_entire": True},
-            format="json",
-        )
-
-        self.assertEqual(response.status_code, 201, response.data)
+        response = self._raise(self._make_requisition("UTC-REQ-API-001"))
+        self.assertEqual(response.status_code, 201, response.json())
 
     def test_api_duplicate_raise_returns_400(self):
-        """POST raise-for-po on already-raised requisition → HTTP 400."""
         req = self._make_requisition("UTC-REQ-API-002")
+        self._raise(req)
+        response = self._raise(req)
 
-        # First raise
-        self.client.post(
-            "/api/procurement/purchase-order/raised-for-po/raise-for-po/",
-            data={"requisition_id": str(req.id), "raise_entire": True},
-            format="json",
-        )
-
-        # Second raise — must be 400
-        response = self.client.post(
-            "/api/procurement/purchase-order/raised-for-po/raise-for-po/",
-            data={"requisition_id": str(req.id), "raise_entire": True},
-            format="json",
-        )
-
-        self.assertEqual(response.status_code, 400, response.data)
-        self.assertIn("error", response.data,
-                      "Response must contain 'error' key with an explanation")
-        error_msg = response.data["error"]
-        self.assertIn("UTC-REQ-API-002", error_msg,
-                      "Error message must include the requisition number")
-        self.assertIn("already", error_msg.lower(),
-                      "Error message must indicate the record already exists")
+        self.assertEqual(response.status_code, 400, response.json())
+        error_msg = response.json()["error"]
+        self.assertIn("UTC-REQ-API-002", error_msg)
+        self.assertIn("already", error_msg.lower())
 
     def test_api_returns_400_not_500_on_duplicate(self):
-        """The API must not return 500 for a duplicate raise — it must be a clean 400."""
         req = self._make_requisition("UTC-REQ-API-003")
-
-        self.client.post(
-            "/api/procurement/purchase-order/raised-for-po/raise-for-po/",
-            data={"requisition_id": str(req.id), "raise_entire": True},
-            format="json",
-        )
-        response = self.client.post(
-            "/api/procurement/purchase-order/raised-for-po/raise-for-po/",
-            data={"requisition_id": str(req.id), "raise_entire": True},
-            format="json",
-        )
-
-        self.assertNotEqual(response.status_code, 500,
-                             "Duplicate raise must never surface as a 500 error")
+        self._raise(req)
+        response = self._raise(req)
         self.assertEqual(response.status_code, 400)
 
     def test_api_unauthenticated_returns_401(self):
-        """Without a token the endpoint must return 401."""
         req = self._make_requisition("UTC-REQ-API-004")
-        client = APIClient()  # no credentials
-        response = client.post(
-            "/api/procurement/purchase-order/raised-for-po/raise-for-po/",
-            data={"requisition_id": str(req.id), "raise_entire": True},
-            format="json",
-        )
+        response = APIClient().post(
+            self.URL, data={"requisition_id": str(req.id), "raise_entire": True}, format="json")
         self.assertIn(response.status_code, [401, 403])
 
-    def test_api_fetch_returns_200(self):
-        """GET /fetch/ on an existing record returns 200."""
-        req = self._make_requisition("UTC-REQ-API-005")
-        self.client.post(
-            "/api/procurement/purchase-order/raised-for-po/raise-for-po/",
-            data={"requisition_id": str(req.id), "raise_entire": True},
-            format="json",
-        )
+    def test_api_permission_denied_returns_403(self):
+        """Without the raised-requisitions-for-purchase.create permission the raise is refused."""
+        req = self._make_requisition("UTC-REQ-API-006")
+        with patch("permission_manager.client.HRMPermissionClient.check_user_permission", return_value=False):
+            response = self._raise(req)
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(RequisitionRaisedForPO.objects.filter(requisition_no=req).exists())
 
+    def test_api_fetch_returns_200(self):
+        req = self._make_requisition("UTC-REQ-API-005")
+        self._raise(req)
         response = self.client.get(
-            "/api/procurement/purchase-order/raised-for-po/fetch/",
-        )
-        self.assertEqual(response.status_code, 200)
+            "/api/procurement/purchase-order/raised-for-po/fetch/", {"company_id": str(self.company.pk)})
+        self.assertEqual(response.status_code, 200, response.json())
+        # Rows are also scoped to the caller's project locations; this fixture's project has
+        # none, so only the envelope is asserted here.
+        self.assertIn("results", response.json())
+
+    def test_api_fetch_without_company_is_400_not_500(self):
+        response = self.client.get("/api/procurement/purchase-order/raised-for-po/fetch/")
+        self.assertEqual(response.status_code, 400)

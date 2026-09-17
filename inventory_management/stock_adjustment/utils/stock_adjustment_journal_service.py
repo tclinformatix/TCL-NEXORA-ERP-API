@@ -25,6 +25,7 @@ from django.contrib.contenttypes.models import ContentType
 
 from accounting.models import JournalEntry, JournalLine, FiscalPeriod
 from accounting.journal.posting_engine import PostingEngine
+from accounting.journal.util_funcs.system_voucher_workflow import submit_system_voucher
 
 from inventory_management.stock_adjustment.models import AdjustmentDirection
 from inventory_management.stock_adjustment.utils.reason_account_resolver import (
@@ -125,6 +126,7 @@ class StockAdjustmentJournalPostingService:
             company=adjustment.company, journal=journal, date=adjustment.adjustment_date,
             period=period, currency=currency, narration=narration, reference=reference,
             status='SUBMITTED', external_model_content_type=ct, external_id=str(adjustment.pk),
+            is_system_generated=True, system_source='STOCK_ADJUSTMENT',
         )
         line_objs = []
         for i, ld in enumerate(lines_data, start=1):
@@ -140,15 +142,9 @@ class StockAdjustmentJournalPostingService:
                 line.subsidiary_name = getattr(subsidiary, 'display_name', '')
             line_objs.append(line)
         JournalLine.objects.bulk_create(line_objs)
-        PostingEngine().post_entry(entry, create=True)
-        # Auto-post: an approved adjustment's voucher is finalized to POSTED (post_entry
-        # only assigns the doc-no + flips status for reversals), mirroring the GRN /
-        # material-issue vouchers. Without this the write-on/write-off never reaches the
-        # trial balance while the stock has already moved — so the very document whose
-        # job is to correct inventory value would itself create GL divergence.
-        if entry.status != 'POSTED':
-            entry.status = 'POSTED'
-            entry.save(update_fields=['status'])
+        # Validated and sent to the voucher approval queue — Finance posts it. Until then the
+        # GL reconciliation shows the stock movement as an unposted-voucher timing difference.
+        submit_system_voucher(entry, document=adjustment)
         return entry
 
     def _get_warehouse_subsidiary(self, adjustment):

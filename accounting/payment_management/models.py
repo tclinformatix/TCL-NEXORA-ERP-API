@@ -134,7 +134,13 @@ class PaymentAllocation(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     payment = models.ForeignKey(Payment, on_delete=models.CASCADE, related_name='allocations')
 
-    # Primary (procurement) settlement target
+    # Supplier settlement target: the posted vendor bill, which carries what is actually owed
+    # (goods − discount ± adjustments + VAT − AIT withheld on the bill).
+    vendor_bill = models.ForeignKey(
+        'procurement.VendorBill', null=True, blank=True, on_delete=models.PROTECT,
+        related_name='payment_allocations')
+    # Legacy target (allocations created before bills were paid directly): the GRN clearing
+    # record, which holds goods + landed cost only. Read and settled, no longer created.
     purchase_payable = models.ForeignKey(
         'procurement.PurchasePayableRecord', null=True, blank=True, on_delete=models.PROTECT,
         related_name='payment_allocations')
@@ -148,7 +154,8 @@ class PaymentAllocation(models.Model):
                                            validators=[MinValueValidator(Decimal("0.001"))])
 
     class Meta:
-        indexes = [models.Index(fields=['payment']), models.Index(fields=['purchase_payable'])]
+        indexes = [models.Index(fields=['payment']), models.Index(fields=['purchase_payable']),
+                   models.Index(fields=['vendor_bill'])]
 
     def __str__(self):
         return f"Alloc {self.allocated_amount} of {self.payment_id}"

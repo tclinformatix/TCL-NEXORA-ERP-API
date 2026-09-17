@@ -477,6 +477,34 @@ class GoodsReceiptNoteLineItem(models.Model):
 
     remarks = models.TextField(null=True, blank=True)
 
+    # ── Cost snapshot, written once when the GRN is approved (see po_costing) ──────────────
+    # NULL cost_basis = approved before snapshots existed; readers fall back to the legacy
+    # PO-price formula for those. Amounts in PO currency unless the name says _base.
+    cost_basis = models.CharField(
+        max_length=20, null=True, blank=True,
+        help_text="Costing rule used at approval (NULL = legacy receipt without a snapshot)",
+    )
+    po_goods_amount = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, null=True, blank=True,
+        help_text="received qty × PO unit price")
+    po_discount_amount = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, null=True, blank=True,
+        help_text="This receipt's share of the PO line discount")
+    item_cost_adjustment_amount = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, null=True, blank=True,
+        help_text="Signed share of PO adjustments that are part of item cost")
+    other_adjustment_amount = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, null=True, blank=True,
+        help_text="Signed share of PO adjustments not in item cost (booked on the vendor bill)")
+    adjustment_breakdown = models.JSONField(null=True, blank=True,
+        help_text="Per-adjustment shares: [{id, name, direction, in_item_cost, amount}]")
+    cost_exchange_rate = models.DecimalField(max_digits=18, decimal_places=6, null=True, blank=True,
+        help_text="PO exchange rate used to convert to base currency")
+    landed_cost_base = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, null=True, blank=True,
+        help_text="Third-party transport + handling capitalised on this line (base currency)")
+    stock_unit_cost = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, null=True, blank=True,
+        help_text="Unit cost booked into stock (base currency)")
+    stock_value_base = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, null=True, blank=True,
+        help_text="Stock value booked: received qty × stock_unit_cost (base currency)")
+    clearing_amount_base = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, null=True, blank=True,
+        help_text="GR-IR clearing credited for the supplier's goods (base currency)")
+
     # Audit — creation
     created_at = models.DateTimeField(null=False, blank=False, auto_now_add=True)
     created_by = models.ForeignKey(

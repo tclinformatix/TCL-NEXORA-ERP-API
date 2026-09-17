@@ -70,9 +70,14 @@ class PaymentService:
             payment.save(update_fields=['cheque'])
 
         for alloc in payload.get('allocations', []) or []:
+            if alloc.get('purchase_payable') and not alloc.get('vendor_bill'):
+                raise ValidationError(
+                    "Pay the supplier's vendor bill, not the goods receipt: the bill carries what is "
+                    "actually owed (after discounts, adjustments, VAT and AIT)."
+                )
             PaymentAllocation.objects.create(
                 payment=payment,
-                purchase_payable_id=alloc.get('purchase_payable'),
+                vendor_bill_id=alloc.get('vendor_bill'),
                 target_content_type_id=alloc.get('target_content_type'),
                 target_object_id=alloc.get('target_object_id', ''),
                 allocated_amount=Decimal(str(alloc['allocated_amount'])),
@@ -87,7 +92,8 @@ class PaymentService:
             raise ValidationError(
                 f"Allocations ({allocated}) exceed payment amount ({payment.amount}).")
         if payment.payment_type == PaymentType.VENDOR and allocated <= 0:
-            raise ValidationError("Vendor payments require at least one allocation to a payable.")
+            raise ValidationError("Vendor payments require at least one allocation to a vendor bill.")
+        self._ap.validate_bill_allocations(payment)
 
     def _create_issued_cheque(self, payment, payload):
         """Create a DRAFT issued Cheque for a cheque payment from a chosen cheque book.
@@ -242,7 +248,7 @@ class PaymentService:
     @transaction.atomic
     def post(self, payment, employee=None):
         self._poster.post(payment)            # RELEASED -> POSTED + GL + cash txn
-        self._ap.apply_payment(payment)       # settle procurement payables
+        self._ap.apply_payment(payment)       # settle vendor bills (and legacy receipt payables)
         self._history(payment, PaymentStatus.RELEASED, PaymentStatus.POSTED, "Posted", employee)
         return payment
 

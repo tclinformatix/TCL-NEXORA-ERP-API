@@ -5,6 +5,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from authentication.permissions import IsAuthenticated
+from permission_manager.decorators import require_any_permission
 from requisition_management.pagination import CustomPageNumberPagination
 
 from procurement.purchase_payable.models import PurchasePayableRecord
@@ -13,6 +14,10 @@ from procurement.purchase_payable.serializers.payable_serializers import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+# Receipt payables are read while billing, in procurement reports and by accounting setup.
+PAYABLE_READERS = [('vendor-bill', 'view'), ('procurement-reports', 'view'), ('procurement-accounting-config', 'view')]
 
 
 class PurchasePayableViewSet(viewsets.ViewSet):
@@ -32,6 +37,7 @@ class PurchasePayableViewSet(viewsets.ViewSet):
             self._paginator = self.pagination_class()
         return self._paginator
 
+    @require_any_permission(PAYABLE_READERS)
     @action(detail=False, methods=['GET'], url_path='fetch',
             permission_classes=[IsAuthenticated])
     def fetch_payables(self, request):
@@ -64,6 +70,7 @@ class PurchasePayableViewSet(viewsets.ViewSet):
             logger.error('fetch_payables failed: %s', e, exc_info=True)
             return Response({'error': str(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @require_any_permission(PAYABLE_READERS)
     @action(detail=True, methods=['GET'], url_path='detail',
             permission_classes=[IsAuthenticated])
     def get_detail(self, request, pk=None):

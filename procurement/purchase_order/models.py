@@ -196,33 +196,38 @@ class PurchaseOrder(models.Model):
     # Financials
     subtotal = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=0) # line item total
 
-    value_added_tax_percentage = models.DecimalField(
+    # The header rates are DEFAULTS that pre-fill new line items — nothing more. Totals are
+    # always computed from each line's own rate (see recalculate_po_totals), so these are
+    # never applied to subtotal or grand_total. The db_column keeps the original column
+    # name: the rename is code-only and needs no schema change.
+    default_value_added_tax_percentage = models.DecimalField(
         max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=0,
-        help_text="VAT percentage (e.g. 15.000 for 15%)"
+        db_column='value_added_tax_percentage',
+        help_text="Default VAT % pre-filled on new line items (e.g. 15.000). Not applied to totals.",
     )
     value_added_tax_amount = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=0)
 
-    advance_income_tax_percentage = models.DecimalField(
+    default_advance_income_tax_percentage = models.DecimalField(
         max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=0,
-        help_text="AIT percentage (e.g. 5.000 for 5%)"
+        db_column='advance_income_tax_percentage',
+        help_text="Default AIT % pre-filled on new line items (e.g. 5.000). Not applied to totals.",
     )
     advance_income_tax_amount = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=0)
 
-    additional_discount_amount = models.DecimalField(
-        max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=0,
-        help_text="PO-level discount entered on the header, on top of line item discounts"
-    )
     discount_amount = models.DecimalField(
         max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=0,
-        help_text="Total discount: sum of line item discounts + additional_discount_amount"
+        help_text="Sum of line item discounts. PO-level deductions are PurchaseOrderAdjustment rows."
     )
 
-    others_additional_particulars =models.CharField(null=True, blank=True, max_length=200)
-    others_additional_particulars_amount = models.DecimalField(
-        max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=0
-    )
+    # PO-level charges and deductions (freight, rebates, an extra discount...) are
+    # PurchaseOrderAdjustment rows — see `adjustments`. They replaced the single
+    # additional_discount_amount / others_additional_particulars(_amount) fields; those
+    # columns are left in the table, unused and nullable, until a follow-up drops them.
 
-    grand_total = models.DecimalField(max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=0) # all including line item
+    grand_total = models.DecimalField(
+        max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=0,
+        help_text="Lines total (gross + VAT − AIT − line discounts) + added adjustments − deducted adjustments",
+    )
 
     # Status
     status = models.CharField(
@@ -493,3 +498,71 @@ class PurchaseOrderLineItems(models.Model):
         return f"Line {self.line_no}: {po_no} | {item_name} — Qty: {self.ordered_quantity}"
 
 
+class PurchaseOrderAdjustmentDirection(models.TextChoices):
+    ADD = 'ADD', 'Add'
+    DEDUCT = 'DEDUCT', 'Deduct'
+
+
+class PurchaseOrderAdjustment(models.Model):
+    """
+    A named PO-level charge or deduction — "Freight" added, "Early payment rebate" deducted.
+
+    Applied once, after tax, to the grand total: they never change a line's VAT, AIT or
+    line total. A PO can carry any number of them.
+
+    ``in_item_cost`` decides where the money lands once goods arrive (see po_costing):
+    spread over the lines into stock value, or booked to the "PO charges not in item cost"
+    account when the supplier's bill posts.
+    """
+
+    purchase_order = models.ForeignKey(
+        PurchaseOrder, null=False, blank=False,
+        on_delete=models.CASCADE,
+        related_name='adjustments',
+    )
+    sequence = models.PositiveIntegerField(
+        default=1, help_text="Display order within the PO (auto-managed)",
+    )
+    name = models.CharField(max_length=200)
+    direction = models.CharField(
+        max_length=10, choices=PurchaseOrderAdjustmentDirection.choices,
+        help_text="ADD increases the grand total; DEDUCT reduces it.",
+    )
+    amount = models.DecimalField(
+        max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES,
+        help_text="Always positive — the direction carries the sign.",
+    )
+    in_item_cost = models.BooleanField(
+        default=True, db_default=True,
+        help_text=(
+            "True: spread over the PO lines into received stock value (freight, insurance, a "
+            "trade discount). False: booked to the 'PO charges not in item cost' account on the "
+            "vendor bill."
+        ),
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    created_by = models.ForeignKey(
+        EmployeeModelSnapshot, null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='created_po_adjustments',
+    )
+
+    class Meta:
+        verbose_name = 'Purchase Order Adjustment'
+        verbose_name_plural = 'Purchase Order Adjustments'
+        ordering = ['purchase_order', 'sequence', 'id']
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(amount__gt=0),
+                name='po_adjustment_amount_positive',
+            ),
+        ]
+
+    @property
+    def signed_amount(self):
+        return self.amount if self.direction == PurchaseOrderAdjustmentDirection.ADD else -self.amount
+
+    def __str__(self):
+        sign = '+' if self.direction == PurchaseOrderAdjustmentDirection.ADD else '−'
+        return f"{sign} {self.name}: {self.amount}"

@@ -12,11 +12,9 @@ from requisition_management.pagination import CustomPageNumberPagination
 from system_manager.error_flattener import flatten_error
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 
-from procurement.purchase_payable.models import PurchasePayableRecord, PayableStatus
-
 from accounting.payment_management.models import Payment
 from accounting.payment_management.serializers.payment_serializers import (
-    PaymentListSerializer, PaymentDetailSerializer, build_payable_trace,
+    PaymentListSerializer, PaymentDetailSerializer, build_bill_trace,
 )
 from accounting.payment_management.utils.payment_service import PaymentService
 from accounting.bank_management.utils.request_context import get_acting_employee
@@ -110,27 +108,29 @@ class PaymentViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='fetch-open-payables',
             permission_classes=[IsAuthenticated])
     def fetch_open_payables(self, request):
-        """Open (BILLED / PARTIALLY_PAID) payables for a supplier, each with its source-doc trace."""
+        """
+        What can be paid to a supplier: POSTED vendor bills with an open amount (total payable
+        less payments and supplier credits), each with its Requisition → PO → GRN trace.
+        """
+        from procurement.vendor_bill.models import VendorBill, BillStatus
         supplier = request.query_params.get('supplier')
         company = request.query_params.get('company')
-        qs = PurchasePayableRecord.objects.filter(
-            status__in=[PayableStatus.BILLED, PayableStatus.PARTIALLY_PAID],
-            company__in=self._user_companies,
-        ).select_related(
-            'supplier', 'grn', 'purchase_order', 'requisition__requisition_no',
-        ).prefetch_related('vendor_bills')
+        qs = VendorBill.objects.filter(
+            status=BillStatus.POSTED, company__in=self._user_companies,
+        ).select_related('supplier', 'purchase_order', 'currency').prefetch_related(
+            'payable_records__grn', 'payable_records__requisition__requisition_no',
+        )
         if supplier:
             qs = qs.filter(supplier_id=supplier)
         if company:
             qs = qs.filter(company_id=company)
         data = []
-        for r in qs.order_by('created_at'):
-            remaining = (r.total_amount or 0) - (r.settled_amount or 0)
-            if remaining <= 0:
+        for bill in qs.order_by('supplier_invoice_date', 'created_at'):
+            if bill.open_amount <= 0:
                 continue
-            row = build_payable_trace(r)
-            row['id'] = str(r.pk)
-            row['supplier'] = str(r.supplier_id)
+            row = build_bill_trace(bill)
+            row['id'] = str(bill.pk)
+            row['supplier'] = str(bill.supplier_id)
             data.append(row)
         return Response({'results': data})
 

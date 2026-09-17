@@ -23,8 +23,55 @@ from django.utils.timezone import localtime
 from audit.utils import _format_field_name,_format_change_display
 from django.core.exceptions import ValidationError
 from django.db import DatabaseError
+from procurement.purchase_order.utils.po_amount_rules import (
+    LINE_AMOUNT_FIELDS, POAmountError, error_response_body, grand_total_error,
+    item_cost_error, line_amount_errors, po_totals, raise_if, to_decimal,
+)
 
 logger = logging.getLogger(__name__)
+
+_ZERO = Decimal('0')
+
+
+def _line_amounts(data, label):
+    """Parse a line payload's amount fields; absent ones default to zero (as before)."""
+    return {
+        'ordered_quantity': to_decimal(data.get('ordered_quantity'), f'{label}: ordered quantity', default=_ZERO),
+        'unit_price': to_decimal(data.get('unit_price'), f'{label}: unit price', default=_ZERO),
+        'value_added_tax_percentage': to_decimal(data.get('value_added_tax_percentage'), f'{label}: VAT %', default=_ZERO),
+        'advance_income_tax_percentage': to_decimal(data.get('advance_income_tax_percentage'), f'{label}: AIT %', default=_ZERO),
+        'discount_amount': to_decimal(data.get('discount_amount'), f'{label}: discount', default=_ZERO),
+    }
+
+
+def check_projected_po(po, *, new_lines=(), changed_line=None, changed_fields=None, removed_line=None):
+    """
+    Raise POAmountError if the lines being written break a rule, or if the PO they would
+    produce has a negative grand total that is worse than the current one. Nothing is saved.
+    """
+    errors = [
+        e for line in new_lines
+        for e in line_amount_errors(line, label=f'Line {line.line_no}')
+    ]
+    if changed_line is not None:
+        errors += line_amount_errors(changed_line, changed=changed_fields, label=f'Line {changed_line.line_no}')
+    raise_if(errors)
+
+    existing = list(po.line_items.select_related('vat_tax_code', 'ait_tax_code'))
+    projected_lines = [
+        changed_line if changed_line is not None and line.pk == changed_line.pk else line
+        for line in existing
+        if removed_line is None or line.pk != removed_line.pk
+    ] + list(new_lines)
+
+    adjustments = list(po.adjustments.all())
+    current = po_totals(existing, adjustments)['grand_total']
+    projected = po_totals(projected_lines, adjustments)['grand_total']
+    raise_if([
+        grand_total_error(projected, current=current),
+        item_cost_error(projected_lines, adjustments, current_lines=existing,
+                        current_adjustments=adjustments),
+    ])
 
 
 class PurchaseOrderLineItemUtils:
@@ -146,21 +193,14 @@ class PurchaseOrderLineItemUtils:
                 line_no=line_no,
                 item_id=item_id,
                 description=payload.get('description', ''),
-                ordered_quantity=Decimal(str(ordered_quantity)),
                 order_unit_id=order_unit_id,
-                unit_price=Decimal(str(payload.get('unit_price', 0))),
                 vat_tax_code_id=payload.get('vat_tax_code_id'),
-                value_added_tax_percentage=Decimal(
-                    str(payload.get('value_added_tax_percentage', 0))
-                ),
                 ait_tax_code_id=payload.get('ait_tax_code_id'),
-                advance_income_tax_percentage=Decimal(
-                    str(payload.get('advance_income_tax_percentage', 0))
-                ),
-                discount_amount=Decimal(str(payload.get('discount_amount', 0))),
                 tagged_requisition_line_id=tagged_req_line_id,
                 created_by=employee,
+                **_line_amounts(payload, f'Line {line_no}'),
             )
+            check_projected_po(po, new_lines=[line_item])
             line_item.save()
 
             recalculate_po_totals(po)
@@ -189,6 +229,8 @@ class PurchaseOrderLineItemUtils:
                 response_body['warnings'] = warnings
             return Response(response_body, status=STATUS.HTTP_201_CREATED)
 
+        except POAmountError as exc:
+            return Response(error_response_body(exc), status=STATUS.HTTP_400_BAD_REQUEST)
         except Exception as e:
             logger.error('create_line_item failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
@@ -250,32 +292,33 @@ class PurchaseOrderLineItemUtils:
             line_no = self._next_line_no(po)
             created_items = []
 
-            for item in items:
-                line_item = PurchaseOrderLineItems(
+            # Build every line first and check them together, so a bad line N cannot leave
+            # lines 1..N-1 saved (the handler below returns a 400 without rolling back).
+            new_lines = []
+            for offset, item in enumerate(items):
+                new_lines.append(PurchaseOrderLineItems(
                     purchase_order=po,
-                    line_no=line_no,
+                    line_no=line_no + offset,
                     item_id=item['item_id'],
                     description=item.get('description', ''),
-                    ordered_quantity=Decimal(str(item['ordered_quantity'])),
                     order_unit_id=item['order_unit_id'],
-                    unit_price=Decimal(str(item.get('unit_price', 0))),
                     vat_tax_code_id=item.get('vat_tax_code_id'),
-                    value_added_tax_percentage=Decimal(str(item.get('value_added_tax_percentage', 0))),
                     ait_tax_code_id=item.get('ait_tax_code_id'),
-                    advance_income_tax_percentage=Decimal(str(item.get('advance_income_tax_percentage', 0))),
-                    discount_amount=Decimal(str(item.get('discount_amount', 0))),
                     tagged_requisition_line_id=item.get('tagged_requisition_line_id'),
                     created_by=employee,
-                )
+                    **_line_amounts(item, f'Line {line_no + offset}'),
+                ))
+            check_projected_po(po, new_lines=new_lines)
+
+            for line_item in new_lines:
                 line_item.save()
                 created_items.append(line_item)
                 AuditLogMixin().log_action(
                     request=self.request,
                     action='CREATE',
                     instance=line_item,
-                    changes={'line_no': line_no, 'po': po.po_no},
+                    changes={'line_no': line_item.line_no, 'po': po.po_no},
                 )
-                line_no += 1
 
             recalculate_po_totals(po)
 
@@ -295,6 +338,8 @@ class PurchaseOrderLineItemUtils:
                 response_body['warnings'] = warnings
             return Response(response_body, status=STATUS.HTTP_201_CREATED)
 
+        except POAmountError as exc:
+            return Response(error_response_body(exc), status=STATUS.HTTP_400_BAD_REQUEST)
         except Exception as e:
             logger.error('bulk_create_line_items failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
@@ -322,11 +367,15 @@ class PurchaseOrderLineItemUtils:
             ]
             old_data = {f: str(getattr(line_item, f, '')) for f in updatable}
 
+            label = f'Line {line_item.line_no}'
+            changed_fields = set()
             for field in updatable:
                 if field in payload:
                     val = payload[field]
                     if field not in ('description',):
-                        val = Decimal(str(val))
+                        val = to_decimal(val, f'{label}: {field.replace("_", " ")}')
+                        if val != getattr(line_item, field):
+                            changed_fields.add(field)
                     setattr(line_item, field, val)
 
             # Tax code FKs (master source of rate + GL routing)
@@ -334,6 +383,14 @@ class PurchaseOrderLineItemUtils:
                 line_item.vat_tax_code_id = payload['vat_tax_code_id']
             if 'ait_tax_code_id' in payload:
                 line_item.ait_tax_code_id = payload['ait_tax_code_id']
+
+            # Only the rules touching a value this request changes are enforced, so an
+            # unrelated edit on a legacy line (e.g. its remarks) is not refused.
+            check_projected_po(
+                line_item.purchase_order,
+                changed_line=line_item,
+                changed_fields=changed_fields & set(LINE_AMOUNT_FIELDS),
+            )
 
             line_item.last_updated_by = employee
             line_item.save()
@@ -364,6 +421,8 @@ class PurchaseOrderLineItemUtils:
                 response_body['warnings'] = warnings
             return Response(response_body, status=STATUS.HTTP_200_OK)
 
+        except POAmountError as exc:
+            return Response(error_response_body(exc), status=STATUS.HTTP_400_BAD_REQUEST)
         except Exception as e:
             logger.error('update_line_item failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
@@ -387,6 +446,10 @@ class PurchaseOrderLineItemUtils:
             line_no = line_item.line_no
             po_no = po.po_no
 
+            # Removing a line lowers the lines total; refuse it if the PO-level discount
+            # would then push the grand total below zero.
+            check_projected_po(po, removed_line=line_item)
+
             AuditLogMixin().log_action(
                 request=self.request,
                 action='DELETE',
@@ -400,6 +463,8 @@ class PurchaseOrderLineItemUtils:
                 'message': f'Line item {line_no} removed from PO {po_no}.',
             }, status=STATUS.HTTP_200_OK)
 
+        except POAmountError as exc:
+            return Response(error_response_body(exc), status=STATUS.HTTP_400_BAD_REQUEST)
         except Exception as e:
             logger.error('delete_line_item failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)

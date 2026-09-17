@@ -531,7 +531,7 @@ class TestVendorBillReversal(VendorBillBase):
             svc._execute_posting_cascade(bill, self.employee)
 
         bill.refresh_from_db()
-        with patch("accounting.journal.posting_engine.PostingEngine.reverse_entry",
+        with patch("accounting.journal.util_funcs.system_voucher_workflow.submit_reversal",
                    return_value=MagicMock(pk="rev-je")):
             svc.reverse(bill, self.employee, reason="Wrong invoice")
 

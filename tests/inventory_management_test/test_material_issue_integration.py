@@ -130,7 +130,7 @@ class TestRequisitionFulfilment(MaterialIssueIntegrationBase):
         svc = self._run_cascade_mocked_journal(issue)
 
         issue.refresh_from_db()
-        with patch("accounting.journal.posting_engine.PostingEngine.reverse_entry", return_value=None):
+        with patch("accounting.journal.util_funcs.system_voucher_workflow.submit_reversal", return_value=None):
             svc.reverse(issue, reversed_by=self.employee, reason="undo")
 
         req_line.refresh_from_db()
@@ -238,7 +238,7 @@ class TestBudgetConsumption(MaterialIssueIntegrationBase):
 
         # Reversal restores consumption.
         issue.refresh_from_db()
-        with patch("accounting.journal.posting_engine.PostingEngine.reverse_entry", return_value=None):
+        with patch("accounting.journal.util_funcs.system_voucher_workflow.submit_reversal", return_value=None):
             svc.reverse(issue, reversed_by=self.employee, reason="undo")
         boq_line.refresh_from_db()
         self.assertEqual(boq_line.consumption, Decimal("0.000"))
@@ -270,7 +270,7 @@ class TestBudgetConsumption(MaterialIssueIntegrationBase):
 
         # Reversal removes the link.
         issue.refresh_from_db()
-        with patch("accounting.journal.posting_engine.PostingEngine.reverse_entry", return_value=None):
+        with patch("accounting.journal.util_funcs.system_voucher_workflow.submit_reversal", return_value=None):
             svc.reverse(issue, reversed_by=self.employee, reason="undo")
         self.assertFalse(BudgetActualLink.objects.filter(
             budget_line=budget_line, actual_source='material_issue').exists())
@@ -343,7 +343,7 @@ class TestWIPCapitalization(MaterialIssueIntegrationBase):
         issue.refresh_from_db()
         # GL reversal is shared infra (covered elsewhere); this test asserts the WIP
         # subledger unwind, so the reversing entry is mocked.
-        with patch("accounting.journal.posting_engine.PostingEngine.reverse_entry", return_value=None):
+        with patch("accounting.journal.util_funcs.system_voucher_workflow.submit_reversal", return_value=None):
             svc.reverse(issue, reversed_by=self.employee, reason="undo")
 
         wip_entry = WIPEntry.objects.get(source_object_id=str(issue.pk))

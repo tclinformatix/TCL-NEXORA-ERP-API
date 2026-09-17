@@ -185,7 +185,7 @@ class TestMaterialIssueCascade(MaterialIssueBase):
             svc._execute_issue_cascade(issue, self.employee)
 
         issue.refresh_from_db()  # cascade updates via .update(); reload the APPROVED status
-        with patch("accounting.journal.posting_engine.PostingEngine.reverse_entry",
+        with patch("accounting.journal.util_funcs.system_voucher_workflow.submit_reversal",
                    return_value=None):
             svc.reverse(issue, reversed_by=self.employee, reason="Test reversal")
 

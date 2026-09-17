@@ -5,6 +5,7 @@ from django.utils.html import format_html, format_html_join
 
 from procurement.purchase_order.models import (
     PurchaseOrder,
+    PurchaseOrderAdjustment,
     PurchaseOrderLineItems,
     RequisitionRaisedForPO,
 )
@@ -359,10 +360,25 @@ class PurchaseOrderLineItemInline(admin.TabularInline):
         )
 
 
+class PurchaseOrderAdjustmentInline(admin.TabularInline):
+    """
+    Read-only: adjustments feed grand_total, which only the PO API recalculates. Editing them
+    here would leave the stored totals stale.
+    """
+    model = PurchaseOrderAdjustment
+    extra = 0
+    fields = ['sequence', 'name', 'direction', 'amount', 'created_by', 'created_at']
+    readonly_fields = fields
+    can_delete = False
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+
 @admin.register(PurchaseOrder)
 class PurchaseOrderAdmin(admin.ModelAdmin):
 
-    inlines = [PurchaseOrderLineItemInline]
+    inlines = [PurchaseOrderLineItemInline, PurchaseOrderAdjustmentInline]
 
     # ── List view ─────────────────────────────────────────────────────────────
 
@@ -422,10 +438,9 @@ class PurchaseOrderAdmin(admin.ModelAdmin):
         ('Financials', {
             'fields': (
                 'subtotal',
-                'value_added_tax_percentage', 'value_added_tax_amount',
-                'advance_income_tax_percentage', 'advance_income_tax_amount',
+                'default_value_added_tax_percentage', 'value_added_tax_amount',
+                'default_advance_income_tax_percentage', 'advance_income_tax_amount',
                 'discount_amount',
-                'others_additional_particulars', 'others_additional_particulars_amount',
                 'grand_total',
             ),
         }),

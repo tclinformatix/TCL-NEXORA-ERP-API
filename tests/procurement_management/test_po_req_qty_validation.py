@@ -161,7 +161,7 @@ class POReqQtyValidationBase(TestCase):
             supplier=self.supplier,
             purchase_currency=self.currency,
             exchange_currency=self.currency,
-            exchange_rate=Decimal("1.000000"),
+            exchange_rate=Decimal("1.000"),
             purchaser=self.employee,
             created_by=self.employee,
             expected_delivery_date=TOMORROW,

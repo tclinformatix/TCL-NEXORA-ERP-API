@@ -14,7 +14,7 @@ from audit.mixins import AuditLogMixin
 
 from procurement.purchase_order.models import (
     PurchaseOrder, PurchaseOrderLineItems, PurchaseOrderStatusChoices,
-    RequisitionRaisedForPO
+    RequisitionRaisedForPO, PurchaseOrderAdjustment,
 )
 from procurement.quotation.models import RequestForQuotation
 from requisition_management.models import (Requisition)
@@ -35,6 +35,11 @@ from audit.utils import _format_field_name,_format_change_display
 from django.core.exceptions import ValidationError
 from django.db import DatabaseError
 from supplier_management.models import Supplier
+from procurement.purchase_order.utils.po_amount_rules import (
+    ADD, DEDUCT, POAmountError, error_response_body, grand_total_error, header_amount_errors,
+    item_cost_error, line_amount_errors, line_figures, parse_adjustments, po_totals, raise_if,
+    to_decimal,
+)
 from accounting.models import Currency
 from accounting.serializers import CurrencyListSerializer
 from django.db.models import Q
@@ -135,67 +140,100 @@ def recalculate_po_totals(po):
 
     Called after every PO line item create / update / delete.
     Also called by _generate_pos_from_cs().
+
+    The arithmetic is shared with the write-path validation (po_amount_rules), so what is
+    checked before a save is exactly what gets stored. Each addition and deduction is applied
+    once: line VAT/AIT/discounts inside line_total, PO-level adjustments only in grand_total.
+    The header default rates are never applied.
     """
-    lines = list(po.line_items.all())
-    subtotal = _ZERO
-    total_vat = _ZERO
-    total_ait = _ZERO
-    total_discount = _ZERO
+    lines = list(po.line_items.select_related('vat_tax_code', 'ait_tax_code'))
 
     for line in lines:
-        base = (line.unit_price * line.ordered_quantity).quantize(_THREE, rounding=ROUND_HALF_UP)
-
         # Tax codes are the master: snapshot their rate onto the line's percentage so
         # historical amounts never drift if a code's rate later changes.
-        vat_pct = line.vat_tax_code.rate if line.vat_tax_code_id else line.value_added_tax_percentage
-        ait_pct = line.ait_tax_code.rate if line.ait_tax_code_id else line.advance_income_tax_percentage
-
-        vat_amount = (
-            base * vat_pct / Decimal('100')
-        ).quantize(_THREE, rounding=ROUND_HALF_UP)
-
-        ait_amount = (
-            base * ait_pct / Decimal('100')
-        ).quantize(_THREE, rounding=ROUND_HALF_UP)
-
-        line_total = (
-            base + vat_amount - ait_amount - line.discount_amount
-        ).quantize(_THREE, rounding=ROUND_HALF_UP)
-
+        f = line_figures(line)
         PurchaseOrderLineItems.objects.filter(pk=line.pk).update(
-            value_added_tax_percentage=vat_pct,
-            advance_income_tax_percentage=ait_pct,
-            value_added_tax_amount=vat_amount,
-            advance_income_tax_amount=ait_amount,
-            line_total=line_total,
+            value_added_tax_percentage=f['vat_pct'],
+            advance_income_tax_percentage=f['ait_pct'],
+            value_added_tax_amount=f['vat'],
+            advance_income_tax_amount=f['ait'],
+            line_total=f['line_total'],
         )
 
-        subtotal += base
-        total_vat += vat_amount
-        total_ait += ait_amount
-        total_discount += line.discount_amount
-
-    # Header-level discount is stored separately so line recalcs never wipe it
-    total_discount += po.additional_discount_amount or _ZERO
-
-    grand_total = (
-        subtotal + total_vat - total_ait - total_discount
-        + po.others_additional_particulars_amount
-    ).quantize(_THREE, rounding=ROUND_HALF_UP)
-
-    PurchaseOrder.objects.filter(pk=po.pk).update(
-        subtotal=subtotal,
-        value_added_tax_amount=total_vat,
-        advance_income_tax_amount=total_ait,
-        discount_amount=total_discount,
-        grand_total=grand_total,
-    )
+    # PO-level adjustments live in their own rows, so line recalcs never wipe them
+    totals = po_totals(lines, po.adjustments.all())
+    PurchaseOrder.objects.filter(pk=po.pk).update(**totals)
     # Keep in-memory state consistent for callers that hold this instance
-    po.subtotal = subtotal
-    po.value_added_tax_amount = total_vat
-    po.advance_income_tax_amount = total_ait
-    po.discount_amount = total_discount
-    po.grand_total = grand_total
+    for field, value in totals.items():
+        setattr(po, field, value)
+
+
+# Header keys renamed to default_* — the old spelling is still accepted on writes.
+_LEGACY_HEADER_KEYS = {
+    'default_value_added_tax_percentage': 'value_added_tax_percentage',
+    'default_advance_income_tax_percentage': 'advance_income_tax_percentage',
+}
+
+_HEADER_AMOUNT_FIELDS = {
+    'default_value_added_tax_percentage': 'Default VAT %',
+    'default_advance_income_tax_percentage': 'Default AIT %',
+}
+
+
+def _adjustments_from_payload(payload):
+    """
+    The ``adjustments`` list, validated. Clients built before adjustments existed send one
+    "others" charge and an additional discount instead; those are turned into rows.
+    Returns None when the payload says nothing about adjustments.
+    """
+    if 'adjustments' in payload:
+        return parse_adjustments(payload.get('adjustments'))
+
+    legacy_keys = ('others_additional_particulars_amount', 'additional_discount_amount', 'discount_amount')
+    if not any(key in payload for key in legacy_keys):
+        return None
+    rows = []
+    others = to_decimal(payload.get('others_additional_particulars_amount'), 'Other charges', default=_ZERO)
+    if others:
+        rows.append({
+            'name': (payload.get('others_additional_particulars') or '').strip() or 'Other charges',
+            'direction': ADD, 'amount': others,
+        })
+    # Older clients still send the header discount as discount_amount
+    additional = to_decimal(
+        payload.get('additional_discount_amount', payload.get('discount_amount')),
+        'Additional discount', default=_ZERO,
+    )
+    if additional:
+        rows.append({'name': 'Additional discount', 'direction': DEDUCT, 'amount': additional})
+    return parse_adjustments(rows)
+
+
+def _replace_adjustments(po, rows, employee):
+    """Store ``rows`` (clean dicts) as the PO's adjustments, in order."""
+    PurchaseOrderAdjustment.objects.filter(purchase_order=po).delete()
+    PurchaseOrderAdjustment.objects.bulk_create([
+        PurchaseOrderAdjustment(
+            purchase_order=po, sequence=idx, name=row['name'],
+            direction=row['direction'], amount=row['amount'],
+            in_item_cost=row.get('in_item_cost', True), created_by=employee,
+        )
+        for idx, row in enumerate(rows, start=1)
+    ])
+
+
+def _adjustments_snapshot(adjustments):
+    return [
+        f"{'+' if a['direction'] == ADD else '−'} {a['name']}: {a['amount']}"
+        f"{'' if a.get('in_item_cost', True) else ' (not in item cost)'}"
+        for a in adjustments
+    ]
+
+
+def _payload_value(payload, key, legacy_key):
+    """``payload[key]``, falling back to the pre-rename ``legacy_key`` older clients send."""
+    value = payload.get(key)
+    return value if value is not None else payload.get(legacy_key)
 
 
 def _resolve_default_currency(company_snapshot=None):
@@ -532,22 +570,10 @@ class PurchaseOrderUtils:
         # Resolve required FK fields
         purchase_currency_id = payload.get('purchase_currency_id')
         exchange_currency_id = payload.get('exchange_currency_id')
-        value_added_tax_percentage = payload.get('value_added_tax_percentage')
-        # value_added_tax_amount = payload.get('value_added_tax_amount')
-        advance_income_tax_percentage = payload.get('advance_income_tax_percentage')
-        # advance_income_tax_amount = payload.get('advance_income_tax_amount')
-        # Older clients send the header discount as discount_amount
-        additional_discount_amount = payload.get(
-            'additional_discount_amount', payload.get('discount_amount')
-        ) or 0
-        others_additional_particulars =payload.get('others_additional_particulars')
-        others_additional_particulars_amount = payload.get('others_additional_particulars_amount')
-
-        if others_additional_particulars and not others_additional_particulars_amount:
-            return Response(
-                {'error': 'others_additional_particulars_amount is required.'},
-                status=STATUS.HTTP_400_BAD_REQUEST,
-            )
+        # Header rates are defaults for new lines. Older clients send them under the
+        # pre-rename keys, which are still accepted.
+        default_vat_raw = _payload_value(payload, 'default_value_added_tax_percentage', 'value_added_tax_percentage')
+        default_ait_raw = _payload_value(payload, 'default_advance_income_tax_percentage', 'advance_income_tax_percentage')
 
         if not purchase_currency_id or not exchange_currency_id:
             return Response(
@@ -582,6 +608,32 @@ class PurchaseOrderUtils:
                 status=STATUS.HTTP_400_BAD_REQUEST,
             )
 
+        # Amount rules — checked on the whole projected PO before anything is written.
+        try:
+            default_vat = to_decimal(default_vat_raw, 'Default VAT %', default=_ZERO)
+            default_ait = to_decimal(default_ait_raw, 'Default AIT %', default=_ZERO)
+            adjustments = _adjustments_from_payload(payload) or []
+            errors = header_amount_errors(default_vat=default_vat, default_ait=default_ait)
+            parsed_lines = []
+            for idx, li_data in enumerate(line_items_data, start=1):
+                label = f'Line {idx}'
+                line = PurchaseOrderLineItems(
+                    ordered_quantity=to_decimal(li_data.get('ordered_quantity'), f'{label}: ordered quantity', default=_ZERO),
+                    unit_price=to_decimal(li_data.get('unit_price'), f'{label}: unit price', default=_ZERO),
+                    value_added_tax_percentage=to_decimal(li_data.get('value_added_tax_percentage'), f'{label}: VAT %', default=_ZERO),
+                    advance_income_tax_percentage=to_decimal(li_data.get('advance_income_tax_percentage'), f'{label}: AIT %', default=_ZERO),
+                    discount_amount=to_decimal(li_data.get('discount_amount'), f'{label}: discount', default=_ZERO),
+                )
+                errors += line_amount_errors(line, label=label)
+                parsed_lines.append(line)
+            raise_if(errors)
+            raise_if([
+                grand_total_error(po_totals(parsed_lines, adjustments)['grand_total']),
+                item_cost_error(parsed_lines, adjustments),
+            ])
+        except POAmountError as exc:
+            return Response(error_response_body(exc), status=STATUS.HTTP_400_BAD_REQUEST)
+
         try:
             # Create PO header
             po = PurchaseOrder(
@@ -591,11 +643,8 @@ class PurchaseOrderUtils:
                 purchase_currency_id=purchase_currency_id,
                 exchange_currency_id=exchange_currency_id,
                 exchange_rate=exchange_rate,
-                value_added_tax_percentage=value_added_tax_percentage,
-                advance_income_tax_percentage=advance_income_tax_percentage,
-                additional_discount_amount=additional_discount_amount,
-                others_additional_particulars=others_additional_particulars,
-                others_additional_particulars_amount=others_additional_particulars_amount,
+                default_value_added_tax_percentage=default_vat,
+                default_advance_income_tax_percentage=default_ait,
                 expected_delivery_date=expected_delivery_date,
                 delivery_address=delivery_address,
                 delivery_contact_person=delivery_contact_person,
@@ -641,19 +690,16 @@ class PurchaseOrderUtils:
                     line_no=idx,
                     item_id=item_id,
                     description=li_data.get('description', ''),
-                    ordered_quantity=Decimal(str(ordered_quantity)),
+                    ordered_quantity=parsed_lines[idx - 1].ordered_quantity,
                     order_unit_id=order_unit_id,
-                    unit_price=Decimal(str(unit_price)),
-                    value_added_tax_percentage=Decimal(
-                        str(li_data.get('value_added_tax_percentage', 0))
-                    ),
-                    advance_income_tax_percentage=Decimal(
-                        str(li_data.get('advance_income_tax_percentage', 0))
-                    ),
-                    discount_amount=Decimal(str(li_data.get('discount_amount', 0))),
+                    unit_price=parsed_lines[idx - 1].unit_price,
+                    value_added_tax_percentage=parsed_lines[idx - 1].value_added_tax_percentage,
+                    advance_income_tax_percentage=parsed_lines[idx - 1].advance_income_tax_percentage,
+                    discount_amount=parsed_lines[idx - 1].discount_amount,
                     tagged_requisition_line_id=tagged_req_line_id,
                     created_by=employee,
                 )
+            _replace_adjustments(po, adjustments, employee)
             recalculate_po_totals(po)
 
             # Transition raised_for_po.status â†’ PO_CREATED
@@ -666,7 +712,10 @@ class PurchaseOrderUtils:
                 request=self.request,
                 action='CREATE',
                 instance=po,
-                changes={'po_no': po.po_no, 'supplier': str(supplier_id)},
+                changes={
+                    'po_no': po.po_no, 'supplier': str(supplier_id),
+                    'adjustments': _adjustments_snapshot(adjustments),
+                },
             )
             _tx_descriptions = {
                 'direct': f'Purchase Order {po.po_no} created directly.',
@@ -710,20 +759,55 @@ class PurchaseOrderUtils:
                 'error': f'Only DRAFT/REJECTED purchase orders can be updated. Current status: {instance.get_status_display()}.'
             }, status=STATUS.HTTP_400_BAD_REQUEST)
 
+        # Older clients send the default rates under their pre-rename keys.
+        payload = {key: payload.get(key) for key in payload}
+        for key, legacy_key in _LEGACY_HEADER_KEYS.items():
+            if key not in payload and legacy_key in payload:
+                payload[key] = payload[legacy_key]
+
+        # Amount rules, checked against the projected PO before anything is saved.
+        try:
+            amounts = {
+                field: to_decimal(payload[field], label, default=_ZERO)
+                for field, label in _HEADER_AMOUNT_FIELDS.items()
+                if field in payload
+            }
+            raise_if(header_amount_errors(
+                default_vat=amounts.get('default_value_added_tax_percentage'),
+                default_ait=amounts.get('default_advance_income_tax_percentage'),
+            ))
+            # A present `adjustments` list replaces the PO's adjustments as a whole.
+            new_adjustments = _adjustments_from_payload(payload)
+            old_adjustments = [
+                {'name': a.name, 'direction': a.direction, 'amount': a.amount,
+                 'in_item_cost': a.in_item_cost}
+                for a in instance.adjustments.all()
+            ]
+            if new_adjustments is not None and new_adjustments != old_adjustments:
+                lines = list(instance.line_items.select_related('vat_tax_code', 'ait_tax_code'))
+                current = po_totals(lines, old_adjustments)
+                projected = po_totals(lines, new_adjustments)
+                raise_if([
+                    grand_total_error(projected['grand_total'], current=current['grand_total']),
+                    item_cost_error(lines, new_adjustments, current_lines=lines,
+                                    current_adjustments=old_adjustments),
+                ])
+        except POAmountError as exc:
+            return Response(error_response_body(exc), status=STATUS.HTTP_400_BAD_REQUEST)
+
         employee = self._get_employee_snapshot()
         try:
             updatable = [
                 'supplier_id', 'terms_and_conditions_id', 'terms_and_conditions_text','expected_delivery_date',
                 'delivery_address', 'remarks', 'exchange_rate',
                 'purchase_currency_id', 'exchange_currency_id',
-                'others_additional_particulars', 'others_additional_particulars_amount',
-                'value_added_tax_percentage', 'advance_income_tax_percentage',
-                'additional_discount_amount',
                 'delivery_contact_person_contact_no',
             ]
             for field in updatable:
                 if field in payload:
                     setattr(instance, field, payload[field])
+            for field, value in amounts.items():
+                setattr(instance, field, value)
 
             # The FK's to_field is employee_id, so the column holds the employee id
             # directly. Blanking it is a legitimate edit, hence the explicit `in payload`.
@@ -732,7 +816,19 @@ class PurchaseOrderUtils:
 
             instance.last_updated_by = employee
             instance.save()
-            # Header discount / other charges feed grand_total, so keep totals in sync
+            if new_adjustments is not None and new_adjustments != old_adjustments:
+                _replace_adjustments(instance, new_adjustments, employee)
+                AuditLogMixin().log_action(
+                    request=self.request,
+                    action='UPDATE',
+                    instance=instance,
+                    changes={'adjustments': {
+                        'old': _adjustments_snapshot(old_adjustments),
+                        'new': _adjustments_snapshot(new_adjustments),
+                    }},
+                    operation=f'PO-level adjustments updated on {instance.po_no}.',
+                )
+            # Adjustments feed grand_total, so keep totals in sync
             recalculate_po_totals(instance)
 
             from procurement.purchase_order.serializers.purchase_order_serializers import (
@@ -771,6 +867,23 @@ class PurchaseOrderUtils:
         if not instance.line_items.exists():
             return Response({
                 'error': 'At least one line item is required before submitting.'
+            }, status=STATUS.HTTP_400_BAD_REQUEST)
+
+        # Hard block: amounts must make sense, whoever wrote them (legacy data included).
+        lines = list(instance.line_items.select_related('vat_tax_code', 'ait_tax_code'))
+        amount_errors = [
+            e for line in lines
+            for e in line_amount_errors(line, changed={'discount_amount'}, label=f'Line {line.line_no}')
+        ]
+        adjustments = list(instance.adjustments.all())
+        grand = po_totals(lines, adjustments)['grand_total']
+        amount_errors.append(grand_total_error(grand))
+        amount_errors.append(item_cost_error(lines, adjustments))
+        amount_errors = [e for e in amount_errors if e]
+        if amount_errors:
+            return Response({
+                'error': 'Purchase Order cannot be submitted: ' + ' '.join(amount_errors),
+                'errors': amount_errors,
             }, status=STATUS.HTTP_400_BAD_REQUEST)
 
         # Hard block: verify no PO line would exceed its requisition line quantity ceiling
@@ -1123,14 +1236,16 @@ class PurchaseOrderUtils:
                 "exchange_rate":po.exchange_rate,
                 "exchange_currency":po.exchange_currency.name,
                 "subtotal":po.subtotal,
-                "value_added_tax_percentage":po.value_added_tax_percentage,
+                "default_value_added_tax_percentage":po.default_value_added_tax_percentage,
                 "value_added_tax_amount":po.value_added_tax_amount,
-                "advance_income_tax_percentage":po.advance_income_tax_percentage,
+                "default_advance_income_tax_percentage":po.default_advance_income_tax_percentage,
                 "advance_income_tax_amount":po.advance_income_tax_amount,
-                "additional_discount_amount":po.additional_discount_amount,
+
                 "discount_amount":po.discount_amount,
-                "others_additional_particulars":po.others_additional_particulars,
-                "others_additional_particulars_amount":po.others_additional_particulars_amount,
+                "adjustments":[
+                    {"name":a.name,"direction":a.direction,"amount":a.amount}
+                    for a in po.adjustments.all()
+                ],
                 "grand_total":po.grand_total,
                 "status":po.get_status_display(),
                 "expected_delivery_date":po.expected_delivery_date,

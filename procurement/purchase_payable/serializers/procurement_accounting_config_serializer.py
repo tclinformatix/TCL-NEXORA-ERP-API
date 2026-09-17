@@ -54,6 +54,8 @@ class ProcurementAccountingConfigDetailSerializer(serializers.ModelSerializer):
 
     landed_cost_clearing_account_name = serializers.CharField(source='landed_cost_clearing_account.name', read_only=True, default=None)
     landed_cost_clearing_account_code = serializers.CharField(source='landed_cost_clearing_account.code', read_only=True, default=None)
+    other_po_charges_account_name = serializers.CharField(source='other_po_charges_account.name', read_only=True, default=None)
+    other_po_charges_account_code = serializers.CharField(source='other_po_charges_account.code', read_only=True, default=None)
 
     class Meta:
         model = ProcurementAccountingConfig
@@ -73,6 +75,7 @@ class ProcurementAccountingConfigDetailSerializer(serializers.ModelSerializer):
             'ait_payable_account', 'ait_payable_account_name', 'ait_payable_account_code',
             'purchase_price_variance_account', 'purchase_price_variance_account_name', 'purchase_price_variance_account_code',
             'landed_cost_clearing_account', 'landed_cost_clearing_account_name', 'landed_cost_clearing_account_code',
+            'other_po_charges_account', 'other_po_charges_account_name', 'other_po_charges_account_code',
             'price_tolerance_percentage',
             'created_at', 'updated_at',
         ]
@@ -94,6 +97,7 @@ class ProcurementAccountingConfigCreateSerializer(serializers.ModelSerializer):
             'ait_payable_account',
             'purchase_price_variance_account',
             'landed_cost_clearing_account',
+            'other_po_charges_account',
             'price_tolerance_percentage',
         ]
 
@@ -113,6 +117,7 @@ class ProcurementAccountingConfigUpdateSerializer(serializers.ModelSerializer):
             'ait_payable_account',
             'purchase_price_variance_account',
             'landed_cost_clearing_account',
+            'other_po_charges_account',
             'price_tolerance_percentage',
         ]
 
@@ -132,6 +137,7 @@ class ProcurementAccountingConfigCoreCreateSerializer(serializers.ModelSerialize
             'price_tolerance_percentage',
             'purchase_price_variance_account',
             'landed_cost_clearing_account',
+            'other_po_charges_account',
         ]
 
 
@@ -147,6 +153,7 @@ class ProcurementAccountingConfigCoreUpdateSerializer(serializers.ModelSerialize
             'price_tolerance_percentage',
             'purchase_price_variance_account',
             'landed_cost_clearing_account',
+            'other_po_charges_account',
         ]
 
 

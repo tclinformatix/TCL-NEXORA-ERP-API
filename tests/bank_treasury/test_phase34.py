@@ -165,12 +165,12 @@ class TestEFT(BankTreasuryBase):
 
     def _approved_payment(self):
         from accounting.payment_management.models import PaymentType, PaymentMethod
-        payable = self.make_payable("5000.000")
+        bill = self.make_bill("5000.000")
         p = self.pay.create_payment({
             'payment_type': PaymentType.VENDOR, 'supplier': str(self.supplier.pk),
             'bank_account': str(self.bank_account.pk), 'payment_method': PaymentMethod.EFT,
             'amount': '5000.000', 'payment_date': TODAY.isoformat(),
-            'allocations': [{'purchase_payable': str(payable.pk), 'allocated_amount': '5000.000'}]},
+            'allocations': [{'vendor_bill': str(bill.pk), 'allocated_amount': '5000.000'}]},
             self.employee)
         self.pay.submit(p, self.employee)
         self.pay.approve(p, self.employee2)
@@ -221,7 +221,7 @@ class TestCashManagement(BankTreasuryBase):
 class TestForecast(BankTreasuryBase):
     def test_generate_includes_ap_outflow(self):
         from accounting.cash_forecasting.utils.forecast_service import CashForecastService
-        self.make_payable("8000.000")
+        self.make_bill("8000.000")
         svc = CashForecastService()
         forecast = svc.generate(self.company, 'MONTHLY', TODAY.isoformat(), self.employee)
         summary = svc.summary(forecast)

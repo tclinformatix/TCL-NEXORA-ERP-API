@@ -22,6 +22,7 @@ class TestBaseDatabase(APITestCase):
             'permission_manager.client.HRMPermissionClient.check_user_permission'
         )
         self.mock_check_permission = self.permission_client_patcher.start()
+        self.addCleanup(self.permission_client_patcher.stop)
         self.mock_check_permission.return_value = True  # Allow all by default
         
         # ====================================================================
@@ -29,6 +30,7 @@ class TestBaseDatabase(APITestCase):
         # ====================================================================
         self.patcher = patch('authentication.client.HRMAuthClient.validate_token')
         self.mock_validate_token = self.patcher.start()
+        self.addCleanup(self.patcher.stop)
         
         # ====================================================================
         # Create Test Companies
@@ -113,8 +115,6 @@ class TestBaseDatabase(APITestCase):
     
     def tearDown(self):
         """Clean up - stop all patchers"""
-        self.permission_client_patcher.stop()
-        self.patcher.stop()
         self.client.credentials()
         super().tearDown()
     
@@ -281,10 +281,10 @@ class ItemCategoryTestCase(TestBaseDatabase):
         # ====================================================================
         self.company_patcher = patch('system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company')
         self.mock_company = self.company_patcher.start()
+        self.addCleanup(self.company_patcher.stop)
         self.mock_company.return_value = self.mock_get_user_company
 
     def tearDown(self):
-        self.company_patcher.stop()
         super().tearDown()
 
     # ========================================================================

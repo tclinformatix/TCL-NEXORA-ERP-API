@@ -59,8 +59,10 @@ def open_balance(*pairs):
     one query instead of one per row, and the parity test asserts it.
     """
     result = None
-    for held, settled in pairs:
-        term = Coalesce(F(held), Value(Decimal('0'))) - Coalesce(F(settled), Value(Decimal('0')))
+    for held, *settled_fields in pairs:
+        term = Coalesce(F(held), Value(Decimal('0')))
+        for settled in settled_fields:          # e.g. payments and supplier credits
+            term = term - Coalesce(F(settled), Value(Decimal('0')))
         result = term if result is None else result + term
     return Greatest(result, Value(Decimal('0')), output_field=MONEY_FIELD)
 

@@ -46,7 +46,10 @@ class JournalViewsetTests(TestBaseDatabase):
             'system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company'
         )
         self.mock_get_company = self.company_patcher.start()
-        self.mock_get_company.return_value = self.company_01
+        # Stopped after each test: left running, it leaked into every suite that ran later.
+        self.addCleanup(self.company_patcher.stop)
+        # get_user_company() returns (own_company, allowed_companies).
+        self.mock_get_company.return_value = (self.company_01, [self.company_01])
         
         # Create test journals
         self.journal_01 = Journal.objects.create(

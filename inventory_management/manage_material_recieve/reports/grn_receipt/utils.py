@@ -4,10 +4,12 @@ Builds the printable context for a material-receive receipt (GRN) PDF.
 Everything the document asserts is read from the record or from the service that
 owns the calculation — never recomputed here:
 
-* the per-line landed cost comes from
-  :meth:`GRNStockPostingService.compute_line_landed_base`, the same call the
-  stock ledger and the GR-IR journal split use, so the receipt cannot disagree
-  with the general ledger;
+* a PO line's values come from the cost snapshot written when the receipt was
+  approved (po_costing) — the numbers the stock ledger and GR-IR voucher used —
+  or, before approval, from the same costing function as a preview. Goods value
+  is net of the PO discount share and includes item-cost PO adjustments;
+* a receipt approved before snapshots existed keeps the PO-price formula with
+  :meth:`GRNStockPostingService.compute_line_landed_base`;
 * the receipt's company comes from
   :meth:`GRNCreationService.resolve_grn_company`, which walks both source chains
   (a requisition-general receipt has no purchase order at all);
@@ -251,6 +253,32 @@ class GRNReceiptExportUtils:
 
     # ── line valuation ──────────────────────────────────────────────────────
 
+    def _line_values(self, grn, line, received):
+        """(goods unit cost, goods value, landed, inventory value), all base currency."""
+        snapshot = None
+        if line.cost_basis:
+            snapshot = {
+                'clearing_amount_base': line.clearing_amount_base,
+                'landed_cost_base': line.landed_cost_base,
+                'stock_value_base': line.stock_value_base,
+            }
+        elif (line.po_line_item_id and received > _ZERO
+              and grn.status != GoodsReceiptNoteStatus.APPROVED):
+            from procurement.purchase_order.utils.po_costing import grn_line_cost
+            try:
+                snapshot = grn_line_cost(line, grn)
+            except Exception:
+                snapshot = None
+        if snapshot is not None:
+            goods_value = _q3(snapshot['clearing_amount_base'])
+            unit_cost = _q3(goods_value / received) if received > _ZERO else _ZERO
+            return unit_cost, goods_value, _q3(snapshot['landed_cost_base']), _q3(snapshot['stock_value_base'])
+
+        unit_cost = self._line_unit_cost_base(grn, line)
+        goods_value = _q3(received * unit_cost)
+        landed = self._line_landed_base(grn, line)
+        return unit_cost, goods_value, landed, _q3(goods_value + landed)
+
     def _line_unit_cost_base(self, grn, line):
         """Goods unit cost in base currency, before landed cost.
 
@@ -353,10 +381,7 @@ class GRNReceiptExportUtils:
         for idx, line in enumerate(lines, start=1):
             item = line.resolved_item
             received = _dec(line.received_quantity)
-            unit_cost = self._line_unit_cost_base(grn, line)
-            goods_value = _q3(received * unit_cost)
-            landed = self._line_landed_base(grn, line)
-            inventory_value = _q3(goods_value + landed)
+            unit_cost, goods_value, landed, inventory_value = self._line_values(grn, line, received)
 
             if line.po_line_item_id and line.po_line_item.order_unit_id:
                 uom = line.po_line_item.order_unit.symbol

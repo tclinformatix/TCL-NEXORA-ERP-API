@@ -4,15 +4,18 @@ Vendor Bill Journal Posting Service
 Creates and posts the GL journal entry when a Vendor Bill is approved/posted.
 
 Two-account / GR-IR journal (base currency, supplier-tagged on clearing + AP):
-  Dr  GR-IR Clearing (default_ap_account)   = goods value the GRN booked (billed portion)
+  Dr  GR-IR Clearing (default_ap_account)   = what the GRN credited for the billed quantity
+                                              (PO price − discount ± item-cost adjustments)
   Dr  Input VAT (input_vat_account)         = recoverable VAT
+  Dr/Cr Other PO charges account            = PO adjustments NOT in item cost
   Dr  Purchase Price Variance               = balancing plug if unfavorable
         Cr  Accounts Payable (grni_ap_account) = total payable owed to supplier
         Cr  AIT Payable (ait_payable_account)  = withheld AIT
         Cr  Purchase Price Variance            = balancing plug if favorable
 
-The PPV line is a balancing plug capturing (invoice − PO price) variance net of any
-invoice discount / other charges, so the entry always balances.
+Because GR-IR clears at exactly what the receipt booked, the PPV plug holds only real
+differences: invoice price vs PO price, a discount or adjustment billed differently from the
+PO, unplanned other charges, the bill/receipt exchange-rate difference and unit-cost rounding.
 
 Mirrors the _build_and_post_entry pattern in
 inventory_management/manage_material_recieve/utils/grn_journal_posting_service.py.
@@ -25,6 +28,7 @@ from django.contrib.contenttypes.models import ContentType
 
 from accounting.models import JournalEntry, JournalLine, FiscalPeriod
 from accounting.journal.posting_engine import PostingEngine
+from accounting.journal.util_funcs.system_voucher_workflow import submit_system_voucher
 
 _THREE = Decimal('0.001')
 _ZERO = Decimal('0')
@@ -68,11 +72,12 @@ class VendorBillJournalPostingService:
         vat_by_account = defaultdict(Decimal)
         ait_by_account = defaultdict(Decimal)
 
+        from procurement.vendor_bill.utils.vendor_bill_service import VendorBillService
+
         for line in bill.line_items.select_related('vat_tax_code__gl_account', 'ait_tax_code__gl_account').all():
             billed_qty = Decimal(line.billed_quantity or _ZERO)
             if line.charge_type == ChargeType.GOODS:
-                po_unit_price_base = Decimal(line.po_unit_price or _ZERO) * rate
-                gr_ir_clearing += _q(billed_qty * po_unit_price_base)
+                gr_ir_clearing += VendorBillService.line_clearing_base(line, rate)
             else:
                 invoice_base = Decimal(line.invoice_unit_price or _ZERO) * rate
                 landed_clearing += _q(billed_qty * invoice_base)
@@ -90,8 +95,18 @@ class VendorBillJournalPostingService:
         ait_total = _q(sum(ait_by_account.values(), _ZERO))
         ap_total = _q(Decimal(bill.total_payable or _ZERO) * rate)
 
-        # PPV balancing plug (price variance net of discounts, GOODS only): Cr known − Dr known
-        ppv = _q((ap_total + ait_total) - (gr_ir_clearing + landed_clearing + vat_total))
+        # PO adjustments that are not part of item cost: charges debit, deductions credit.
+        other_po_charges = _q(sum(
+            (a.signed_amount for a in bill.adjustments.all() if not a.in_item_cost), _ZERO,
+        ) * rate)
+        if other_po_charges != _ZERO and not config.other_po_charges_account_id:
+            raise ValidationError(
+                'This bill carries PO adjustments that are not part of item cost, but no '
+                '"PO charges not in item cost" account is set in Procurement Accounting Config.'
+            )
+
+        # PPV balancing plug (real variances only): Cr known − Dr known
+        ppv = _q((ap_total + ait_total) - (gr_ir_clearing + landed_clearing + vat_total + other_po_charges))
 
         # Account lookup helper for tax lines
         from accounting.models import Account
@@ -126,6 +141,19 @@ class VendorBillJournalPostingService:
                     'description': f'Input VAT — {bill.bill_no}',
                     'debit': amount, 'credit': _ZERO,
                 })
+        # Other PO charges not in item cost
+        if other_po_charges > _ZERO:
+            lines_data.append({
+                'account': config.other_po_charges_account,
+                'description': f'PO charges not in item cost — {bill.bill_no}',
+                'debit': other_po_charges, 'credit': _ZERO,
+            })
+        elif other_po_charges < _ZERO:
+            lines_data.append({
+                'account': config.other_po_charges_account,
+                'description': f'PO deductions not in item cost — {bill.bill_no}',
+                'debit': _ZERO, 'credit': -other_po_charges,
+            })
         # PPV plug
         if ppv > _ZERO:
             lines_data.append({
@@ -186,6 +214,8 @@ class VendorBillJournalPostingService:
             narration=narration,
             reference=reference,
             status='SUBMITTED',
+            is_system_generated=True,
+            system_source='VENDOR_BILL',
             external_model_content_type=ct,
             external_id=str(bill.pk),
         )
@@ -210,15 +240,16 @@ class VendorBillJournalPostingService:
             line_objs.append(line)
 
         JournalLine.objects.bulk_create(line_objs)
-        PostingEngine().post_entry(entry, create=True)
+        # Validated and sent to the voucher approval queue — Finance posts it.
+        submit_system_voucher(entry, document=bill)
         return entry
 
     @staticmethod
     def _resolve_cost_center(bill):
         """
-        Resolve the cost center to tag on the bill's journal lines. Prefer the source
-        PO requisition's cost center (same dimension the GRN journal used), then fall
-        back to any cost center for the company. JournalLine.cost_center is NOT NULL,
+        Resolve the cost center to tag on the bill's journal lines: the dimension the GRN
+        voucher used (source requisition, else the receiving warehouse — so GR-IR nets out per
+        cost center), then any cost center of the company. JournalLine.cost_center is NOT NULL,
         so a missing dimension must fail with an actionable error, not an IntegrityError.
         """
         cc = None
@@ -227,9 +258,14 @@ class VendorBillJournalPostingService:
         except Exception:
             cc = None
         if cc is None:
+            line = bill.line_items.filter(grn_line__isnull=False).select_related('grn_line__grn__warehouse').first()
+            cc = getattr(getattr(getattr(line, 'grn_line', None), 'grn', None), 'warehouse', None)
+            cc = getattr(cc, 'cost_center', None)
+        if cc is None:
+            from django.db.models import Q
             from cost_center.models import CostCenter
             cc = CostCenter.objects.filter(
-                cost_center_type__company=bill.company
+                Q(cost_center_type__company=bill.company) | Q(company=bill.company)
             ).order_by('id').first()
         if cc is None:
             raise ValidationError(
@@ -244,6 +280,7 @@ class VendorBillJournalPostingService:
             return ProcurementAccountingConfig.objects.select_related(
                 'default_ap_account', 'grni_ap_account', 'input_vat_account',
                 'ait_payable_account', 'purchase_price_variance_account', 'vendor_bill_journal',
+                'other_po_charges_account',
             ).get(company=bill.company)
         except ProcurementAccountingConfig.DoesNotExist:
             raise ValidationError(

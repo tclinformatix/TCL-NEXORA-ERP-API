@@ -109,7 +109,8 @@ class PayablesReportUtils:
         if supplier_id:
             bill_qs = bill_qs.filter(supplier_id=supplier_id)
         for bill in bill_qs:
-            open_amt = (bill.total_payable_base or _ZERO) - (bill.settled_amount or _ZERO)
+            # Less payments and supplier credits (debit notes on goods already billed).
+            open_amt = (bill.total_payable_base or _ZERO) - (bill.settled_amount or _ZERO) - (bill.credited_amount or _ZERO)
             if open_amt <= _ZERO:
                 continue
             age = (as_of - _to_date(bill.supplier_invoice_date)).days
@@ -124,7 +125,8 @@ class PayablesReportUtils:
         if supplier_id:
             payable_qs = payable_qs.filter(supplier_id=supplier_id)
         for rec in payable_qs:
-            goods_open = (rec.gross_amount or _ZERO) - (rec.billed_amount or _ZERO)
+            # GR-IR holds what the receipt credited (net of PO discounts, with item-cost adjustments).
+            goods_open = (rec.clearing_amount or _ZERO) - (rec.billed_amount or _ZERO)
             landed_open = (rec.landed_cost_amount or _ZERO) - (rec.billed_landed_amount or _ZERO)
             gr_ir_open = goods_open + landed_open
             if gr_ir_open <= _ZERO:
@@ -179,7 +181,7 @@ class PayablesReportUtils:
         rows = []
         totals = {'received': _ZERO, 'billed': _ZERO, 'outstanding': _ZERO}
         for rec in qs:
-            received = (rec.gross_amount or _ZERO) + (rec.landed_cost_amount or _ZERO)
+            received = (rec.clearing_amount or _ZERO) + (rec.landed_cost_amount or _ZERO)
             billed = (rec.billed_amount or _ZERO) + (rec.billed_landed_amount or _ZERO)
             outstanding = received - billed
             if received <= _ZERO and outstanding <= _ZERO:

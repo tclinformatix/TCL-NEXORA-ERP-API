@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from procurement.vendor_bill.models import VendorBill, VendorBillLineItem
+from procurement.vendor_bill.models import VendorBill, VendorBillAdjustment, VendorBillLineItem
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 
 
@@ -23,8 +23,20 @@ class VendorBillLineSerializer(serializers.ModelSerializer):
             'vat_tax_code', 'vat_code', 'vat_percentage', 'vat_amount',
             'ait_tax_code', 'ait_code', 'ait_percentage', 'ait_amount',
             'discount_amount', 'line_total',
+            'expected_breakdown', 'clearing_amount_base',
             'price_variance', 'quantity_variance',
             'line_match_status', 'match_status_display',
+        ]
+
+
+class VendorBillAdjustmentSerializer(serializers.ModelSerializer):
+    signed_amount = serializers.DecimalField(max_digits=18, decimal_places=3, read_only=True)
+
+    class Meta:
+        model = VendorBillAdjustment
+        fields = [
+            'id', 'po_adjustment', 'sequence', 'name', 'direction', 'in_item_cost',
+            'expected_amount', 'amount', 'amount_overridden', 'signed_amount',
         ]
 
 
@@ -54,11 +66,16 @@ class VendorBillDetailSerializer(serializers.ModelSerializer):
     supplier_name = serializers.CharField(source='supplier.supplier_name', read_only=True, default=None)
     po_no = serializers.CharField(source='purchase_order.po_no', read_only=True, default=None)
     journal_doc_no = serializers.CharField(source='journal_entry.doc_no', read_only=True, default=None)
+    # The bill posts to AP on approval; its voucher waits in the voucher approval queue.
+    journal_entry_status = serializers.CharField(source='journal_entry.status', read_only=True, default=None)
     line_items = VendorBillLineSerializer(many=True, read_only=True)
+    adjustments = VendorBillAdjustmentSerializer(many=True, read_only=True)
     tax_summary = serializers.SerializerMethodField()
     # Dynamic signatory approval chain (consumed by the frontend SignatoryCard).
     signatory_details = serializers.SerializerMethodField()
     signatory_history = serializers.SerializerMethodField()
+
+    open_amount = serializers.DecimalField(max_digits=18, decimal_places=3, read_only=True)
 
     class Meta:
         model = VendorBill
@@ -70,12 +87,14 @@ class VendorBillDetailSerializer(serializers.ModelSerializer):
             'payment_status', 'payment_status_display',
             'company', 'purchase_order', 'po_no', 'supplier', 'supplier_name',
             'gross_amount', 'discount_amount', 'vat_amount', 'ait_amount',
+            'adjustment_added_amount', 'adjustment_deducted_amount',
             'other_charges', 'total_payable', 'price_variance_amount',
             'currency', 'exchange_rate', 'total_payable_base', 'settled_amount',
-            'journal_entry', 'journal_doc_no', 'ap_account', 'clearing_account',
+            'credited_amount', 'open_amount',
+            'journal_entry', 'journal_doc_no', 'journal_entry_status', 'ap_account', 'clearing_account',
             'remarks', 'rejected_at', 'rejection_reason',
             'created_at', 'last_updated_at',
-            'tax_summary', 'line_items',
+            'tax_summary', 'line_items', 'adjustments',
             'signatory_details', 'signatory_history',
         ]
 

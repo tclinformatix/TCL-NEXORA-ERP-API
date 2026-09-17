@@ -13,12 +13,17 @@ class PurchaseOrderExcelExportUtil(RequisitionExcelExportUtil):
     that AIT is *withheld*, i.e. subtracted, not added:
 
         gross      = qty * unit_price
-        vat_amt    = gross * vat_pct  / 100
-        ait_amt    = gross * ait_pct  / 100
-        line_total = gross + vat_amt - ait_amt - discount
+        vat_amt    = (gross - discount) * vat_pct / 100
+        ait_amt    = (gross - discount) * ait_pct / 100
+        line_total = gross - discount + vat_amt - ait_amt
 
         subtotal    = SUM(gross)          <- the base, not SUM(line_total)
-        grand_total = subtotal + SUM(vat) - SUM(ait) - SUM(discount) + others
+        grand_total = subtotal - SUM(line discount) + SUM(vat) - SUM(ait)
+                      ± each PO-level adjustment
+
+    Each adjustment appears exactly once in the summary. The line discounts are already
+    inside each Line Total, so the summary starts from the gross subtotal — never from
+    SUM(line_total) — or they would be taken off twice.
     """
 
     # Column positions (1-indexed). Excel is not width-constrained the way portrait
@@ -168,9 +173,9 @@ class PurchaseOrderExcelExportUtil(RequisitionExcelExportUtil):
                 (self.COL_UNIT_PRICE, line.get('unit_price'), self.RIGHT, self.NUMBER_FORMAT),
                 (self.COL_GROSS, f'=ROUND({qty}{r}*{price}{r},3)', self.RIGHT, self.NUMBER_FORMAT),
                 (self.COL_VAT_PCT, line.get('vat_percentage'), self.RIGHT, self.PERCENT_FORMAT),
-                (self.COL_VAT_AMT, f'=ROUND({gross}{r}*{vat_p}{r}/100,3)', self.RIGHT, self.NUMBER_FORMAT),
+                (self.COL_VAT_AMT, f'=ROUND(({gross}{r}-{disc}{r})*{vat_p}{r}/100,3)', self.RIGHT, self.NUMBER_FORMAT),
                 (self.COL_AIT_PCT, line.get('ait_percentage'), self.RIGHT, self.PERCENT_FORMAT),
-                (self.COL_AIT_AMT, f'=ROUND({gross}{r}*{ait_p}{r}/100,3)', self.RIGHT, self.NUMBER_FORMAT),
+                (self.COL_AIT_AMT, f'=ROUND(({gross}{r}-{disc}{r})*{ait_p}{r}/100,3)', self.RIGHT, self.NUMBER_FORMAT),
                 (self.COL_DISCOUNT, line.get('discount_amount'), self.RIGHT, self.NUMBER_FORMAT),
                 # AIT is withheld -> subtracted, matching recalculate_po_totals.
                 (self.COL_LINE_TOTAL,
@@ -228,7 +233,7 @@ class PurchaseOrderExcelExportUtil(RequisitionExcelExportUtil):
 
     # ── summary block, wired to the totals row ──────────────────────────────
 
-    def _write_summary_block(self, others_label, others_amount):
+    def _write_summary_block(self, adjustments=()):
         t = self._totals_row
         gross = f'{get_column_letter(self.COL_GROSS)}{t}'
         vat = f'{get_column_letter(self.COL_VAT_AMT)}{t}'
@@ -243,10 +248,12 @@ class PurchaseOrderExcelExportUtil(RequisitionExcelExportUtil):
 
         rows = [
             ('Subtotal', f'={gross}', False),
-            ('Add: VAT', f'={vat}', False),
-            ('Less: AIT (withheld)', f'=-{ait}', False),
-            ('Less: Discount', f'=-{disc}', False),
-            (f'Add: {others_label}', others_amount, False),
+            ('Less: Line discounts', f'=-{disc}', False),
+            ('Add: VAT (on discounted value)', f'={vat}', False),
+            ('Less: AIT withheld (on discounted value)', f'=-{ait}', False),
+        ] + [
+            # Signed: an addition is positive, a deduction negative, so the SUM below works.
+            (label, signed, False) for label, signed in adjustments
         ]
 
         value_cells = []
@@ -261,7 +268,7 @@ class PurchaseOrderExcelExportUtil(RequisitionExcelExportUtil):
             self.ws.row_dimensions[r].height = 14
             self._current_row += 1
 
-        # Grand total = subtotal + VAT - AIT - discount + others, all by reference.
+        # Grand total = subtotal + VAT - AIT - line discounts ± adjustments, all by reference.
         r = self._current_row
         self.ws.merge_cells(start_row=r, start_column=label_col,
                             end_row=r, end_column=value_col - 1)
@@ -306,12 +313,12 @@ class PurchaseOrderExcelExportUtil(RequisitionExcelExportUtil):
     # ── public API ──────────────────────────────────────────────────────────
 
     def build(self, info_data, info_table_header, line_items, line_items_table_header,
-              others_label='Other Charges', others_amount=0, terms_text='', sum_quantity=True):
+              adjustments=(), terms_text='', sum_quantity=True):
         self._write_title(self.TOTAL_COLS)
         self._write_info_table(info_data, info_table_header, self.TOTAL_COLS)
         self._write_line_items_table(self.COLUMN_NAMES, line_items, line_items_table_header,
                                      sum_quantity=sum_quantity)
-        self._write_summary_block(others_label, others_amount)
+        self._write_summary_block(adjustments)
         self._write_terms(terms_text)
         self._set_column_widths()
         return self

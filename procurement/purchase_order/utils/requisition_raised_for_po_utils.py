@@ -323,19 +323,23 @@ class RequisitionRaisedForPOUtils:
                 .prefetch_related('requisition_line_items')
             )
 
-            already_raised_ids = set()
+            # Which active raise already holds each requested line — so the message can say
+            # where the line went and in what state, not just that it is taken.
+            holders = {}
             for r in all_active_raises:
-                already_raised_ids |= set(r.requisition_line_items.values_list('id', flat=True))
+                for line_id, line_no in r.requisition_line_items.values_list('id', 'line_no'):
+                    if line_id in requested_ids:
+                        holders.setdefault(r, []).append(line_no)
 
-            conflicting_ids = requested_ids & already_raised_ids
-            if conflicting_ids:
-                conflicting_line_nos = list(
-                    RequisitionLineItem.objects.filter(id__in=conflicting_ids)
-                    .values_list('line_no', flat=True)
+            if holders:
+                details = '; '.join(
+                    f"line(s) {sorted(line_nos)} in {r.raise_no} ({r.get_status_display()})"
+                    for r, line_nos in holders.items()
                 )
                 raise ValidationError(
-                    f"The following line items are already raised: {sorted(conflicting_line_nos)}. "
-                    f"Each line item can only be raised once."
+                    f"Requisition {requisition.requisition_no}: some line items have already been "
+                    f"raised for PO — {details}. Each line item can only be raised once; cancel "
+                    f"that raise to raise them again."
                 )
 
             # Find the best target raise to append to:

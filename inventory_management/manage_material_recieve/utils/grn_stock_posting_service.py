@@ -40,7 +40,7 @@ class GRNStockPostingService:
     def __init__(self):
         self._movement = StockMovementService()
 
-    def post_receipt(self, grn, employee=None):
+    def post_receipt(self, grn, employee=None, unit_costs=None):
         """
         Create stock ledger entries and update warehouse balances for an approved GRN.
         Called once per GRN approval from GRNApprovalService.
@@ -48,6 +48,9 @@ class GRNStockPostingService:
         Receive-to-quarantine: the FULL received quantity is booked into the
         QUARANTINE stock bucket. QC inspection later reclassifies it to AVAILABLE
         (accept) or withdraws it (reject → return/scrap).
+
+        ``unit_costs`` ({str(line.pk): unit cost}) comes from the approval cascade's costing
+        pass; without it each line is costed here.
 
         Returns a list of created InventoryStockLedger instances.
         """
@@ -67,7 +70,10 @@ class GRNStockPostingService:
             if received_qty <= _ZERO:
                 continue
 
-            unit_cost = self._compute_landed_unit_cost(line, grn)
+            if unit_costs is not None and str(line.pk) in unit_costs:
+                unit_cost = unit_costs[str(line.pk)]
+            else:
+                unit_cost = self._compute_landed_unit_cost(line, grn)
             item = line.po_line_item.item
 
             ledger, _total = self._movement.apply_in(
@@ -254,20 +260,15 @@ class GRNStockPostingService:
         return (line_landed_local * rate).quantize(_THREE, rounding=ROUND_HALF_UP)
 
     def _compute_landed_unit_cost(self, grn_line, grn):
-        """IAS 2 landed unit cost: PO unit price (base) + allocated transport/handling per unit."""
-        po_line = grn_line.po_line_item
-        received_qty = grn_line.received_quantity or _ZERO
-        po_unit_price = po_line.unit_price or _ZERO
+        """
+        IAS 2 unit cost: (PO price − discount share ± item-cost adjustment shares) in base
+        currency plus third-party transport/handling, per unit. See po_costing.grn_line_cost.
+        """
+        from procurement.purchase_order.utils.po_costing import grn_line_cost
 
-        po_exchange_rate = getattr(grn.purchase_order, 'exchange_rate', Decimal('1')) or Decimal('1')
-        po_unit_price_base = (po_unit_price * po_exchange_rate).quantize(_THREE, rounding=ROUND_HALF_UP)
-
-        line_landed_base = self.compute_line_landed_base(grn_line, grn)
-        landed_per_unit = (
-            (line_landed_base / received_qty).quantize(_THREE, rounding=ROUND_HALF_UP)
-            if received_qty > _ZERO else _ZERO
-        )
-        return po_unit_price_base + landed_per_unit
+        if (grn_line.received_quantity or _ZERO) <= _ZERO:
+            return _ZERO
+        return grn_line_cost(grn_line, grn)['stock_unit_cost']
 
     def _get_or_create_balance(self, item, warehouse, company=None, stock_status=StockStatus.AVAILABLE):
         """

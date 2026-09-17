@@ -236,6 +236,15 @@ class GRNWorkflowBase(TestCase):
         self.patcher_company.start()
         self.addCleanup(self.patcher_company.stop)
 
+        # Grant the HRM feature permissions the GRN views are gated on (@require_hrm_permission).
+        # Denial is covered separately in TestGRNPermissionGate.
+        self.patcher_hrm_perm = patch(
+            "permission_manager.client.HRMPermissionClient.check_user_permission",
+            return_value=True,
+        )
+        self.patcher_hrm_perm.start()
+        self.addCleanup(self.patcher_hrm_perm.stop)
+
         # Mock the company-permission guard (HRM-backed) to a no-op
         self.patcher_perm = patch(
             "system_manager.utils.system_manager_utils.SystemManager._check_user_company_permission",
@@ -784,18 +793,20 @@ class TestGRNReversal(GRNWorkflowBase):
     def test_30_reverse_via_api(self):
         """POST reverse on APPROVED GRN returns 200."""
         grn = self._approve_grn("API-01")
-        resp = self.client.post(
-            f"/api/inventory-management/receiving/grn/{grn.pk}/reverse/",
-            {"reversal_reason": "Wrong goods received"},
-            format="json",
-        )
+        # The fixture voucher has no lines; its (submitted) reversal is covered in test_po_costing_flow.
+        with patch("accounting.journal.util_funcs.system_voucher_workflow.submit_reversal"):
+            resp = self.client.post(
+                f"/api/inventory-management/receiving/grn/{grn.pk}/reverse/",
+                {"reversal_reason": "Wrong goods received"},
+                format="json",
+            )
         self.assertEqual(resp.status_code, 200)
 
     def test_31_stock_ledger_reversal_entry_created(self):
         """Reversal creates REVERSAL_RECEIPT ledger entry for each original line."""
         grn = self._approve_grn("STOCK-REV-01")
         from inventory_management.manage_material_recieve.utils.grn_approval_service import GRNApprovalService
-        with patch("accounting.journal.posting_engine.PostingEngine.reverse_entry",
+        with patch("accounting.journal.util_funcs.system_voucher_workflow.submit_reversal",
                    return_value=MagicMock(pk="fake-reversal-je")):
             GRNApprovalService().reverse(grn, self.employee, reason="Test reversal")
 
@@ -811,7 +822,7 @@ class TestGRNReversal(GRNWorkflowBase):
         qty_before = balance_before.quantity
 
         from inventory_management.manage_material_recieve.utils.grn_approval_service import GRNApprovalService
-        with patch("accounting.journal.posting_engine.PostingEngine.reverse_entry",
+        with patch("accounting.journal.util_funcs.system_voucher_workflow.submit_reversal",
                    return_value=MagicMock(pk="fake-rev-je")):
             GRNApprovalService().reverse(grn, self.employee, reason="Test")
 
@@ -825,7 +836,7 @@ class TestGRNReversal(GRNWorkflowBase):
         received_before = self.po_line.received_quantity
 
         from inventory_management.manage_material_recieve.utils.grn_approval_service import GRNApprovalService
-        with patch("accounting.journal.posting_engine.PostingEngine.reverse_entry",
+        with patch("accounting.journal.util_funcs.system_voucher_workflow.submit_reversal",
                    return_value=MagicMock(pk="fake-rev-je")):
             GRNApprovalService().reverse(grn, self.employee, reason="Test")
 
@@ -839,7 +850,7 @@ class TestGRNReversal(GRNWorkflowBase):
         self.assertEqual(payable.status, PayableStatus.OUTSTANDING)
 
         from inventory_management.manage_material_recieve.utils.grn_approval_service import GRNApprovalService
-        with patch("accounting.journal.posting_engine.PostingEngine.reverse_entry",
+        with patch("accounting.journal.util_funcs.system_voucher_workflow.submit_reversal",
                    return_value=MagicMock(pk="fake-rev-je")):
             GRNApprovalService().reverse(grn, self.employee, reason="Test")
 
@@ -851,7 +862,7 @@ class TestGRNReversal(GRNWorkflowBase):
         grn = self._approve_grn("FLAG-REV-01")
 
         from inventory_management.manage_material_recieve.utils.grn_approval_service import GRNApprovalService
-        with patch("accounting.journal.posting_engine.PostingEngine.reverse_entry",
+        with patch("accounting.journal.util_funcs.system_voucher_workflow.submit_reversal",
                    return_value=MagicMock(pk="fake-rev-je")):
             GRNApprovalService().reverse(grn, self.employee, reason="Test")
 
@@ -866,13 +877,13 @@ class TestGRNReversal(GRNWorkflowBase):
 
         from inventory_management.manage_material_recieve.utils.grn_approval_service import GRNApprovalService
         svc = GRNApprovalService()
-        with patch("accounting.journal.posting_engine.PostingEngine.reverse_entry",
+        with patch("accounting.journal.util_funcs.system_voucher_workflow.submit_reversal",
                    return_value=MagicMock(pk="fake-rev-je")):
             svc.reverse(grn, self.employee, reason="First reversal")
 
         grn.refresh_from_db()
         with self.assertRaises(ValidationError):
-            with patch("accounting.journal.posting_engine.PostingEngine.reverse_entry",
+            with patch("accounting.journal.util_funcs.system_voucher_workflow.submit_reversal",
                        return_value=MagicMock(pk="fake-rev-je2")):
                 svc.reverse(grn, self.employee, reason="Second reversal")
 
@@ -889,7 +900,7 @@ class TestGRNReversal(GRNWorkflowBase):
         from inventory_management.manage_material_recieve.utils.grn_approval_service import GRNApprovalService
         svc = GRNApprovalService()
         with self.assertRaises(ValidationError) as ctx:
-            with patch("accounting.journal.posting_engine.PostingEngine.reverse_entry",
+            with patch("accounting.journal.util_funcs.system_voucher_workflow.submit_reversal",
                        return_value=MagicMock()):
                 svc.reverse(grn, self.employee, reason="Test")
 

@@ -87,40 +87,33 @@ class JournalLineUpdateSerializer(serializers.ModelSerializer):
             'subsidiary_entity': {'required': False, 'allow_null': True},
         }
 
-    def validate(self, data):
-        """Validate debit/credit amounts."""
-        # Get current or new values
-        debit = data.get('debit', self.instance.debit if self.instance else 0) or 0
-        credit = data.get('credit', self.instance.credit if self.instance else 0) or 0
-        
-        # Validate amounts
-        if debit < 0 or credit < 0:
-            raise serializers.ValidationError("Debit and credit amounts cannot be negative.")
-        
-        if debit > 0 and credit > 0:
-            raise serializers.ValidationError("A line cannot have both debit and credit amounts.")
-        
-        if debit == 0 and credit == 0:
-            raise serializers.ValidationError("Either debit or credit amount must be provided.")
-        
-        return data
-    
     def validate(self, attrs):
         from django.contrib.contenttypes.models import ContentType
+
+        # Amounts first. (This used to be a second `validate` method that the status check
+        # below silently replaced, so negative or two-sided lines were accepted on update.)
+        debit = attrs.get('debit', self.instance.debit if self.instance else 0) or 0
+        credit = attrs.get('credit', self.instance.credit if self.instance else 0) or 0
+        if debit < 0 or credit < 0:
+            raise serializers.ValidationError("Debit and credit amounts cannot be negative.")
+        if debit > 0 and credit > 0:
+            raise serializers.ValidationError("A line cannot have both debit and credit amounts.")
+        if debit == 0 and credit == 0:
+            raise serializers.ValidationError("Either debit or credit amount must be provided.")
 
         status = self.instance.entry.status.lower()
         if status == 'draft':
             return attrs
         elif status in ['posted','reversed','archived']:
-            raise serializers.ValidationError(f"Journal Entry cannot be eddited as status is in {status}.")
+            raise serializers.ValidationError(f"Journal Entry cannot be edited as its status is {status}.")
         else:
-            #submitted status
+            # Submitted: only the signatory whose turn it is (or the last layer) may correct it.
             request = self.context.get('request')
             employee = EmployeeModelSnapshot.objects.filter(employee_id=request.user.employee_id).first()
             content_type = ContentType.objects.get_for_model(self.instance.entry)
             if ERPSignatoryApproval.can_employee_action_now(employee,self.instance.entry,allow_time=False)[0] or ERPSignatoryApproval._is_last_layer_signatory(employee,content_type,self.instance.entry.pk):
                 return attrs
-            raise serializers.ValidationError(f"You are now allowed to edit now.")
+            raise serializers.ValidationError("You are not allowed to edit this voucher now.")
 
 ################################## JournalLine Serializer ############################################
 class JournalLineSerializer(serializers.ModelSerializer):

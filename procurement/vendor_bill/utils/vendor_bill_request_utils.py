@@ -82,9 +82,18 @@ class VendorBillRequestUtils:
             supplier_id=params.get('supplier'),
             purchase_order_id=params.get('purchase_order'),
         )
+        from procurement.purchase_order.utils.po_costing import bill_line_expected, po_cost_plan
+
+        plans = {}
         data = []
         for line, available in rows:
             grn = line.grn
+            po = grn.purchase_order
+            if po.pk not in plans:
+                plans[po.pk] = po_cost_plan(po)
+            # What billing all of the available quantity should carry from the PO; the form
+            # prorates it as the user edits the quantity, and the server recomputes on save.
+            expected = bill_line_expected(line, available, plan=plans[po.pk])
             data.append({
                 'grn_line': str(line.pk),
                 'grn': str(grn.pk),
@@ -97,6 +106,16 @@ class VendorBillRequestUtils:
                 'po_unit_price': str(line.po_line_item.unit_price),
                 'received_quantity': str(line.received_quantity),
                 'available_to_bill': str(available),
+                'po_discount_amount': str(line.po_line_item.discount_amount),
+                'expected_discount': f"{expected['discount']:.3f}",
+                'expected_adjustments': [
+                    {'po_adjustment': a['id'], 'name': a['name'], 'direction': a['direction'],
+                     'in_item_cost': a['in_item_cost'], 'amount': f"{a['amount']:.3f}"}
+                    for a in expected['adjustments']
+                ],
+                'stock_unit_cost': str(line.stock_unit_cost) if line.cost_basis else None,
+                'vat_percentage': str(line.po_line_item.value_added_tax_percentage),
+                'ait_percentage': str(line.po_line_item.advance_income_tax_percentage),
             })
         return data
 

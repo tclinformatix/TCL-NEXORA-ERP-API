@@ -14,7 +14,6 @@ from django.core.exceptions import ValidationError
 from django.contrib.contenttypes.models import ContentType
 from django.utils.text import capfirst
 
-from accounting.journal.posting_engine import PostingEngine
 
 from inventory_management import stock_adjustment
 from inventory_management.opening_stock.models import OpeningStock, OpeningStockStatus
@@ -142,9 +141,12 @@ class OpeningStockService:
 
         self._stock_service.post_reversal(opening, employee=reversed_by)
         if opening.journal_entry_id:
-            PostingEngine().reverse_entry(
-                original=opening.journal_entry, reversal_date=timezone.now().date(),
-                reason=f'Reversal of Opening Stock {opening.opening_no}: {reason}')
+            from accounting.journal.util_funcs.system_voucher_workflow import reverse_or_void_voucher
+            # Posted → reversing entry; still awaiting approval → withdrawn and archived.
+            reverse_or_void_voucher(
+                opening.journal_entry, timezone.now().date(),
+                f'Reversal of Opening Stock {opening.opening_no}: {reason}',
+                employee=reversed_by)
         OpeningStock.objects.filter(pk=opening.pk).update(
             is_reversed=True, last_updated_by=reversed_by)
         logger.info('Opening Stock %s reversed: %s', opening.opening_no, reason)

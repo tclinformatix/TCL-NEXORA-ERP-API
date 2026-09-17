@@ -4,8 +4,13 @@ GRN Journal Posting Service
 Creates and posts the automatic GL journal entry when a GRN is approved.
 
 Journal structure (IAS 2, landed cost basis):
-  Dr  ItemCategory.inventory_account   (one line per category)
-  Cr  ProcurementAccountingConfig.default_ap_account  (single AP line, supplier tagged)
+  Dr  ItemCategory.inventory_account   (one line per category) = stock value booked
+  Cr  GR-IR clearing (default_ap_account, supplier tagged)   = supplier goods value: PO price
+                                                                − discount ± item-cost adjustments
+  Cr  Landed-cost clearing                                    = third-party transport/handling
+
+Amounts come from each line's cost snapshot (po_costing); a line without one uses the
+PO-price formula.
 
 Uses the same _build_and_post_entry pattern as:
   accounting/asset_management/utils/event_utils.py:_build_and_post_entry()
@@ -19,6 +24,7 @@ from django.contrib.contenttypes.models import ContentType
 
 from accounting.models import JournalEntry, JournalLine, FiscalPeriod, JournalSequence
 from accounting.journal.posting_engine import PostingEngine
+from accounting.journal.util_funcs.system_voucher_workflow import submit_system_voucher
 
 _THREE = Decimal('0.001')
 _ZERO = Decimal('0')
@@ -39,8 +45,8 @@ class GRNJournalPostingService:
                                pre-computed by GRNStockPostingService so costs are consistent
 
         Returns:
-            JournalEntry (status=POSTED, is_system_generated=True — the approved GRN's
-            voucher is auto-posted, consistent with the material-issue voucher)
+            JournalEntry (status=SUBMITTED, is_system_generated=True) — routed to the
+            voucher approval queue; Finance verifies and posts it
         """
         config = self._get_accounting_config(grn)
         journal = config.default_grn_journal
@@ -74,12 +80,16 @@ class GRNJournalPostingService:
             if received_qty <= _ZERO:
                 continue
 
-            unit_cost = landed_unit_costs.get(str(line.pk), _ZERO)
-            line_total = (received_qty * unit_cost).quantize(_THREE, rounding=ROUND_HALF_UP)
-
-            po_unit_price_base = ((line.po_line_item.unit_price or _ZERO) * po_exchange_rate)
-            line_goods = (received_qty * po_unit_price_base).quantize(_THREE, rounding=ROUND_HALF_UP)
-            line_landed = stock_service.compute_line_landed_base(line, grn)
+            if line.cost_basis:
+                line_total = line.stock_value_base or _ZERO
+                line_landed = line.landed_cost_base or _ZERO
+                line_goods = line.clearing_amount_base or _ZERO
+            else:
+                unit_cost = landed_unit_costs.get(str(line.pk), _ZERO)
+                line_total = (received_qty * unit_cost).quantize(_THREE, rounding=ROUND_HALF_UP)
+                po_unit_price_base = ((line.po_line_item.unit_price or _ZERO) * po_exchange_rate)
+                line_goods = (received_qty * po_unit_price_base).quantize(_THREE, rounding=ROUND_HALF_UP)
+                line_landed = stock_service.compute_line_landed_base(line, grn)
 
             category = line.po_line_item.item.sub_category.category
             if not category.inventory_account_id:
@@ -228,17 +238,12 @@ class GRNJournalPostingService:
 
     def _build_and_post_entry(self, journal, grn, period, currency, narration, reference, lines_data):
         """
-        Create and POST the GRN voucher as a system-generated entry.
+        Create the GRN voucher as a system-generated SUBMITTED entry and route it for approval.
 
-        GRN approval updates stock and the payable record immediately (procurement side),
-        and the GL voucher is auto-posted here so the approved receipt is reflected in the
-        ledger straight away (consistent with the material-issue voucher). It is flagged
-        is_system_generated=True and system_source='GRN' so the UI/reports can show it was
-        auto-created from a GRN. The originating GRN is identified by
-        external_model_content_type / external_id.
-
-        Mirror of accounting/asset_management/utils/event_utils._build_and_post_entry():
-        build as SUBMITTED, run PostingEngine.post_entry(), then finalize to POSTED.
+        GRN approval updates stock and the payable record immediately (procurement side); the
+        GL voucher waits for Finance to verify and post it (system_voucher_workflow). It is
+        flagged is_system_generated=True and system_source='GRN'; the originating GRN is
+        identified by external_model_content_type / external_id.
         """
         from inventory_management.manage_material_recieve.models import GoodsReceiptNote
 
@@ -296,14 +301,8 @@ class GRNJournalPostingService:
                 f'debit {total_debit} != credit {total_credit}.'
             )
 
-        PostingEngine().post_entry(entry, create=True)
-        # Auto-post: an approved GRN's voucher is finalized to POSTED (post_entry only
-        # assigns the doc-no + flips status for reversals), mirroring the material-issue
-        # voucher so the receipt hits the ledger immediately.
-        if entry.status != 'POSTED':
-            entry.status = 'POSTED'
-            entry.save(update_fields=['status'])
-
+        # Validated (period, balance, COA, sub-ledger) and sent to the voucher approval queue.
+        submit_system_voucher(entry, document=grn)
         return entry
 
     def _get_accounting_config(self, grn):

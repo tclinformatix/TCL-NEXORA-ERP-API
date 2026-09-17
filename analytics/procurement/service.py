@@ -315,7 +315,7 @@ class ProcurementService(ProcurementBase):
         open_bills = (bills.filter(status=BillStatus.POSTED)
                       .exclude(payment_status=BillPaymentStatus.FULLY_PAID))
         invoiced = open_bills.aggregate(
-            total=_sum(_open(('total_payable_base', 'settled_amount'))),
+            total=_sum(_open(('total_payable_base', 'settled_amount', 'credited_amount'))),
             count=Count('id'),
         )
 
@@ -323,7 +323,7 @@ class ProcurementService(ProcurementBase):
                    .exclude(status=PayableStatus.REVERSED))
         gr_ir = records.aggregate(
             total=_sum(_open(
-                ('gross_amount', 'billed_amount'),
+                ('clearing_amount', 'billed_amount'),
                 ('landed_cost_amount', 'billed_landed_amount'),
             )),
             count=Count('id'),

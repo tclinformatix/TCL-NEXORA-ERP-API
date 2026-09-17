@@ -1,8 +1,15 @@
+import logging
+from decimal import Decimal
+
 from rest_framework import serializers
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
-from procurement.purchase_order.models import PurchaseOrder, PurchaseOrderStatusChoices
+from procurement.purchase_order.models import (
+    PurchaseOrder, PurchaseOrderAdjustment, PurchaseOrderAdjustmentDirection, PurchaseOrderStatusChoices,
+)
 from .purchase_order_line_item_serializers import POLineItemSerializer
 from requisition_management.serializers.line_item_serializers import LineItemListSerializer
+
+logger = logging.getLogger(__name__)
 
 
 class POListSerializer(serializers.ModelSerializer):
@@ -77,10 +84,45 @@ class POListSerializer(serializers.ModelSerializer):
         return None  # direct — no requisition behind this order
 
 
+class POAdjustmentSerializer(serializers.ModelSerializer):
+    direction_display = serializers.CharField(source='get_direction_display', read_only=True)
+    signed_amount = serializers.DecimalField(max_digits=18, decimal_places=3, read_only=True)
+
+    class Meta:
+        model = PurchaseOrderAdjustment
+        fields = ['id', 'sequence', 'name', 'direction', 'direction_display', 'amount', 'signed_amount',
+                  'in_item_cost']
+
+
 class PODetailSerializer(POListSerializer):
     """Full PO detail serializer — extends list with line items and all header fields."""
 
     line_items = POLineItemSerializer(many=True, read_only=True)
+    # DEPRECATED read-only aliases of the default_* header rates, kept so a client built
+    # before the rename keeps working through a deploy. The header rates only pre-fill new
+    # lines; new code must read default_value_added_tax_percentage /
+    # default_advance_income_tax_percentage. Remove once no client reads these.
+    value_added_tax_percentage = serializers.DecimalField(
+        source='default_value_added_tax_percentage', max_digits=18, decimal_places=3, read_only=True,
+    )
+    advance_income_tax_percentage = serializers.DecimalField(
+        source='default_advance_income_tax_percentage', max_digits=18, decimal_places=3, read_only=True,
+    )
+
+    # PO-level charges / deductions, applied once, after tax, to the grand total.
+    adjustments = POAdjustmentSerializer(many=True, read_only=True)
+    lines_total = serializers.SerializerMethodField()
+    adjustments_added_total = serializers.SerializerMethodField()
+    adjustments_deducted_total = serializers.SerializerMethodField()
+    # How the PO's money reaches stock on receipt (po_costing): per line id the discount,
+    # each adjustment's share, the item cost and the unit item cost (PO currency).
+    cost_allocation = serializers.SerializerMethodField()
+    # DEPRECATED read-only views of the adjustments in the shape of the fields they replaced,
+    # so a client built before adjustments existed still shows a correct grand total through
+    # a deploy. Remove once no client reads them.
+    additional_discount_amount = serializers.SerializerMethodField()
+    others_additional_particulars = serializers.SerializerMethodField()
+    others_additional_particulars_amount = serializers.SerializerMethodField()
     last_updated_by_name = serializers.CharField(
         source='last_updated_by.employee_full_name', read_only=True, allow_null=True
     )
@@ -120,10 +162,14 @@ class PODetailSerializer(POListSerializer):
         fields = POListSerializer.Meta.fields + [
             'line_items',
             # financials (full)
-            'value_added_tax_percentage', 'value_added_tax_amount',
-            'advance_income_tax_percentage', 'advance_income_tax_amount',
-            'additional_discount_amount', 'discount_amount',
-            'others_additional_particulars', 'others_additional_particulars_amount',
+            'default_value_added_tax_percentage', 'value_added_tax_amount',
+            'default_advance_income_tax_percentage', 'advance_income_tax_amount',
+            'discount_amount',
+            'adjustments', 'lines_total', 'adjustments_added_total', 'adjustments_deducted_total',
+            'cost_allocation',
+            # deprecated aliases
+            'value_added_tax_percentage', 'advance_income_tax_percentage',
+            'additional_discount_amount', 'others_additional_particulars', 'others_additional_particulars_amount',
             # currency
             'exchange_currency', 'exchange_currency_code',
             'exchange_rate',
@@ -152,6 +198,69 @@ class PODetailSerializer(POListSerializer):
             'excluded_lines',
             'requisition_detail',
         ]
+
+    def to_representation(self, obj):
+        # Loaded once per PO for the totals and deprecated aliases below. Deliberately not a
+        # prefetch on the shared queryset: update_po replaces the rows and then serializes the
+        # same instance, which a prefetch cache would answer with the old ones.
+        self._adjustment_rows = list(obj.adjustments.all())
+        return super().to_representation(obj)
+
+    def _adjustment_sum(self, obj, direction):
+        total = sum(
+            (a.amount for a in self._adjustment_rows if a.direction == direction), Decimal('0')
+        )
+        return f'{total:.3f}'
+
+    def get_lines_total(self, obj):
+        # subtotal + VAT − AIT − line discounts: the figure adjustments are applied to.
+        return f'{obj.subtotal + obj.value_added_tax_amount - obj.advance_income_tax_amount - obj.discount_amount:.3f}'
+
+    def get_adjustments_added_total(self, obj):
+        return self._adjustment_sum(obj, PurchaseOrderAdjustmentDirection.ADD)
+
+    def get_adjustments_deducted_total(self, obj):
+        return self._adjustment_sum(obj, PurchaseOrderAdjustmentDirection.DEDUCT)
+
+    def get_cost_allocation(self, obj):
+        from procurement.purchase_order.utils.po_costing import po_cost_plan
+
+        try:
+            plan = po_cost_plan(obj, adjustments=self._adjustment_rows)
+        except Exception:
+            # A display aid: a malformed legacy line must not take the whole PO detail down.
+            logger.warning('PO %s: cost allocation could not be computed.', obj.pk, exc_info=True)
+            return None
+
+        def money(value):
+            return f'{value:.3f}'
+
+        return {
+            str(line_id): {
+                'discount': money(entry['discount']),
+                'taxable': money(entry['taxable']),
+                'item_cost_adjustment': money(entry['item_cost_adjustment']),
+                'other_adjustment': money(entry['other_adjustment']),
+                'item_cost': money(entry['item_cost']),
+                'unit_item_cost': f"{entry['unit_item_cost']:.6f}",
+                'adjustments': [
+                    {'id': a['id'], 'name': a['name'], 'direction': a['direction'],
+                     'in_item_cost': a['in_item_cost'], 'amount': money(a['amount'])}
+                    for a in entry['adjustments']
+                ],
+            }
+            for line_id, entry in plan.items()
+        }
+
+    def get_additional_discount_amount(self, obj):
+        return self.get_adjustments_deducted_total(obj)
+
+    def get_others_additional_particulars(self, obj):
+        names = [a.name for a in self._adjustment_rows if a.direction == PurchaseOrderAdjustmentDirection.ADD]
+        return '; '.join(names) or None
+
+    def get_others_additional_particulars_amount(self, obj):
+        return self.get_adjustments_added_total(obj)
 
     def get_can_raise_for_rfq(self,obj):
         if obj.status == PurchaseOrderStatusChoices.PENDING_APPROVAL:

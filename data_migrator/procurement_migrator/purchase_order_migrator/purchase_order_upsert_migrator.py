@@ -434,13 +434,12 @@ class PurchaseOrderUpsertMigrator(UpsertMigrator):
             'exchange_rate': 1,
             # Every tax, charge and discount column in the source is zero on all
             # 367 rows, so subtotal and grand_total are the same number.
-            'value_added_tax_percentage': 0,
+            'default_value_added_tax_percentage': 0,
             'value_added_tax_amount': 0,
-            'advance_income_tax_percentage': 0,
+            'default_advance_income_tax_percentage': 0,
             'advance_income_tax_amount': 0,
             'discount_amount': 0,
-            'others_additional_particulars': None,
-            'others_additional_particulars_amount': 0,
+            # No PO-level adjustments in the source either — nothing to create.
             'status': status,
             'expected_delivery_date': delivery,
             'delivery_address': address,
