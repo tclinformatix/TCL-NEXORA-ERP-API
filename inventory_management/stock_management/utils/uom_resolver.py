@@ -9,7 +9,8 @@ on-hand stay consistent in base units.
 Reuses the existing `UoMConversion` master and its safe `apply()` / `apply_inverse()`
 (whitelisted-AST formula eval — never Python `eval`). A conversion is looked up in
 either direction: a direct `entered_uom → base_uom` row is applied forward; a
-reverse `base_uom → entered_uom` row is applied inverse. Same-UoM is a no-op.
+reverse `base_uom → entered_uom` row is applied inverse. Same-UoM is a no-op,
+and a unit with no conversion defined is accepted 1:1.
 
 All movement services call `to_base_quantity()` before posting a line.
 """
@@ -30,7 +31,7 @@ def to_base_quantity(item, entered_quantity, entered_uom):
 
     - `entered_uom` None or equal to the item's base UoM → returned unchanged.
     - A `UoMConversion` for the company is resolved in either direction.
-    - No usable conversion → `ValidationError` (the caller surfaces it per line).
+    - No conversion defined → the unit is accepted as-is (1:1 with base UoM).
     """
     qty = Decimal(str(entered_quantity if entered_quantity is not None else _ZERO))
 
@@ -53,11 +54,8 @@ def to_base_quantity(item, entered_quantity, entered_uom):
     if reverse is not None:
         return Decimal(str(reverse.apply_inverse(qty, item)))
 
-    raise ValidationError(
-        f'No active UoM conversion between "{getattr(entered_uom, "symbol", entered_uom)}" '
-        f'and the base unit "{getattr(base_uom, "symbol", base_uom)}" for item '
-        f'"{getattr(item, "name", item.pk)}". Define a UoM conversion first.'
-    )
+    # No conversion defined → any unit is allowed; treat it as 1:1 with base.
+    return qty
 
 
 def resolve_line_quantity(item, payload):

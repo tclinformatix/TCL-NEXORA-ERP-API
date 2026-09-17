@@ -14,7 +14,6 @@ existing `UoMConversion` master. Covers:
 from decimal import Decimal
 
 from django.test import TestCase
-from django.core.exceptions import ValidationError
 
 from inventory_management.models import (
     UnitOfMeasure, UoMConversion, ConversionType,
@@ -73,10 +72,9 @@ class UoMConversionResolverTests(TestCase):
         )
         self.assertEqual(to_base_quantity(self.item, Decimal('3'), box), Decimal('12'))
 
-    def test_missing_conversion_rejected(self):
-        """No conversion between kg and the base unit -> ValidationError."""
-        with self.assertRaises(ValidationError):
-            to_base_quantity(self.item, Decimal('1'), self.kg)
+    def test_missing_conversion_passthrough(self):
+        """No conversion between kg and the base unit -> accepted 1:1."""
+        self.assertEqual(to_base_quantity(self.item, Decimal('7'), self.kg), Decimal('7'))
 
     def test_resolve_line_quantity_with_entered_uom(self):
         base, entered, uom = resolve_line_quantity(

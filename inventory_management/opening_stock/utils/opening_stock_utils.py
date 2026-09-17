@@ -88,7 +88,7 @@ class OpeningStockUtils:
         item_id = self.request.query_params.get('item_id')
         if company_id:
             info['uom'] = list(UnitOfMeasure.objects.filter(company__id=company_id).values('id', 'symbol', 'name'))
-            info['item'] = list(Item.objects.filter(company__id=company_id).values('id', 'sku', 'name'))
+            info['item'] = list(Item.objects.filter(company__id=company_id).values('id', 'sku', 'name','base_uom__id'))
             # Cost center is an independent GL-tagging field on the opening entry — it does
             # not gate which warehouses are selectable (that's driven by project below).
             info['cost_centers'] = list(CostCenter.objects.filter(
