@@ -27,9 +27,9 @@ class UnitOfMeasureCreateSerializer(serializers.ModelSerializer):
         fields = ['company', 'name', 'symbol']
     
     def validate(self, attrs):
-        """Normalise (trim name, uppercase symbol) and ensure uniqueness per company"""
+        """Normalise (trim name and symbol; symbol case is kept) and ensure uniqueness per company"""
         company = attrs.get('company')
-        # Normalise: trim the name, trim + uppercase the symbol
+        # Normalise: trim the name and symbol. Symbol case is kept (e.g. 'kg', 'mL').
         name = (attrs.get('name') or '').strip()
         symbol = (attrs.get('symbol') or '').strip()
         attrs['name'] = name
@@ -57,7 +57,7 @@ class UnitOfMeasureUpdateSerializer(serializers.ModelSerializer):
         fields = ['name', 'symbol']
     
     def validate(self, attrs):
-        """Normalise (trim name, uppercase symbol) and ensure uniqueness per company on update"""
+        """Normalise (trim name and symbol; symbol case is kept) and ensure uniqueness per company on update"""
         instance = self.instance
         company = instance.company
         name = (attrs.get('name', instance.name) or '').strip()

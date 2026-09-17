@@ -358,6 +358,11 @@ class PurchaseOrderLineItemUtils:
                 'error': 'Line items can only be updated on DRAFT purchase orders.'
             }, status=STATUS.HTTP_400_BAD_REQUEST)
 
+        old_item_id, old_unit_id = line_item.item_id, line_item.order_unit_id
+        item_error = self._apply_item_change(line_item, payload)
+        if item_error:
+            return Response({'error': item_error}, status=STATUS.HTTP_400_BAD_REQUEST)
+
         employee = self._get_employee_snapshot()
         try:
             updatable = [
@@ -366,6 +371,8 @@ class PurchaseOrderLineItemUtils:
                 'discount_amount',
             ]
             old_data = {f: str(getattr(line_item, f, '')) for f in updatable}
+            old_data['item'] = str(old_item_id)
+            old_data['order_unit'] = str(old_unit_id)
 
             label = f'Line {line_item.line_no}'
             changed_fields = set()
@@ -426,6 +433,49 @@ class PurchaseOrderLineItemUtils:
         except Exception as e:
             logger.error('update_line_item failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    @staticmethod
+    def _apply_item_change(line_item, payload):
+        """
+        Item and unit can only be changed on a Direct Purchase PO line. A line raised from a
+        requisition (or awarded through a CS) is tied to that source line's item and unit, so
+        changing them there is refused rather than silently ignored.
+        Returns an error message, or None after setting any change on ``line_item``.
+        """
+        from inventory_management.models import Item, UnitOfMeasure
+
+        po = line_item.purchase_order
+
+        new_item_id = payload.get('item_id')
+        new_unit_id = payload.get('order_unit_id')
+        item_changed = bool(new_item_id) and str(new_item_id) != str(line_item.item_id)
+        unit_changed = bool(new_unit_id) and str(new_unit_id) != str(line_item.order_unit_id)
+        if not item_changed and not unit_changed:
+            return None
+
+        is_direct_line = (
+            po.po_creation_mode == 'direct'
+            and not line_item.tagged_requisition_line_id
+            and not line_item.source_comparison_award_id
+        )
+        if not is_direct_line:
+            what = 'Item' if item_changed else 'Unit'
+            return (
+                f'{what} cannot be changed on line {line_item.line_no}: it comes from a requisition. '
+                f'Only lines of a Direct Purchase order can change their item or unit.'
+            )
+
+        if item_changed:
+            item = Item.objects.filter(pk=new_item_id, company_id=po.company_id).first()
+            if not item:
+                return 'Selected item was not found for this company.'
+            line_item.item = item
+        if unit_changed:
+            unit = UnitOfMeasure.objects.filter(pk=new_unit_id, company_id=po.company_id).first()
+            if not unit:
+                return 'Selected unit of measure was not found for this company.'
+            line_item.order_unit = unit
+        return None
 
     # ── Delete ────────────────────────────────────────────────────────────────
 

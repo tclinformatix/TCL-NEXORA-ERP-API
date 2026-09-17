@@ -541,9 +541,33 @@ class VendorBillService:
     @staticmethod
     @transaction.atomic
     def post_rejection_logic(task_object_id):
+        from system_manager.signatory_layer.models import ERPSignatoryApproval
+
         bill = VendorBill.objects.get(pk=task_object_id)
+        # A posted bill has AP and GR-IR entries behind it; rejecting it would strand them.
+        # It must be reversed instead. Raising rolls the signatory rejection back too.
+        if bill.status not in (BillStatus.DRAFT, BillStatus.PENDING_APPROVAL):
+            raise ValidationError(
+                f'Vendor Bill {bill.bill_no} cannot be rejected from status '
+                f'{bill.get_status_display()}. Reverse a posted bill instead.'
+            )
+        # The rejecting signatory's comment is the bill's rejection reason.
+        rejection = ERPSignatoryApproval.objects.filter(
+            task_content_type=ContentType.objects.get_for_model(VendorBill),
+            task_object_id=str(bill.pk),
+            status='Rejected',
+        ).order_by('-action_at').first()
+        rejected_by = rejection.action_by if rejection else None
+        reason = (rejection.comments or '').strip() if rejection else ''
+
         VendorBill.objects.filter(pk=bill.pk).update(
             status=BillStatus.REJECTED, rejected_at=timezone.now(),
+            rejection_reason=reason or None,
+            last_updated_by=rejected_by or bill.last_updated_by,
+        )
+        VendorBillService._log(
+            bill, 'BILL_REJECTED', rejected_by,
+            f'Vendor Bill {bill.bill_no} rejected' + (f': {reason}' if reason else '.'),
         )
         logger.info('Vendor Bill %s rejected via signatory workflow.', bill.bill_no)
 

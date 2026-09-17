@@ -40,6 +40,9 @@ from inventory_management.stock_adjustment.serializers.stock_adjustment_serializ
             )
 from snapshot.serializers import CompanyModelSnapshotListSerializer
 from system_manager.utils.pagination_utils import Pagination
+from inventory_management.stock_adjustment.utils.available_stock import (
+    available_items, unavailable_items_error,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -111,6 +114,8 @@ class StockAdjustmentUtils:
                 info['physical_count'] = list(PhysicalCount.objects.filter(company__id=company_id,
                                                                            warehouse__project__project_location__in=self.user_locations,
                                                                            warehouse__id=warehouse_id).values('id','count_no'))
+                # Only items in stock in the warehouse can be adjusted.
+                info['available_items'] = available_items(warehouse_id)
             if item_id:
                 info['batch'] = list(Batch.objects.filter(company__id=company_id,item__id=item_id)
                                      .values('id','batch_number'))
@@ -179,9 +184,15 @@ class StockAdjustmentUtils:
             return Response({'error': f'Unknown reason_code "{reason_code}".'},
                             status=STATUS.HTTP_400_BAD_REQUEST)
         try:
+            warehouse = Warehouse.objects.get(pk=payload['warehouse_id'])
+            items = [Item.objects.get(pk=ld['item_id']) for ld in payload.get('lines', [])]
+            stock_error = unavailable_items_error(warehouse, items)
+            if stock_error:
+                return Response({'error': stock_error}, status=STATUS.HTTP_400_BAD_REQUEST)
+
             adjustment = StockAdjustment(
                 company=company,
-                warehouse=Warehouse.objects.get(pk=payload['warehouse_id']),
+                warehouse=warehouse,
                 cost_center_id=payload.get('cost_center_id'),
                 status=StockAdjustmentStatus.DRAFT,
                 adjustment_date=payload.get('adjustment_date') or timezone.now().date(),
@@ -191,8 +202,7 @@ class StockAdjustmentUtils:
                 created_by=employee, last_updated_by=employee,
             )
             adjustment.save()
-            for idx, ld in enumerate(payload.get('lines', []), start=1):
-                item = Item.objects.get(pk=ld['item_id'])
+            for idx, (ld, item) in enumerate(zip(payload.get('lines', []), items), start=1):
                 base_qty, entered_qty, entered_uom = resolve_line_quantity(item, ld)
                 StockAdjustmentLineItem(
                     stock_adjustment=adjustment, line_no=idx,
@@ -232,6 +242,13 @@ class StockAdjustmentUtils:
             adjustment.cost_center_id = payload['cost_center_id']
         if 'warehouse_id' in payload:
             adjustment.warehouse_id = payload['warehouse_id']
+            if str(adjustment.warehouse_id) != str(old_data.get('warehouse')):
+                from inventory_management.warehouse_management.models import Warehouse
+                warehouse = Warehouse.objects.filter(pk=adjustment.warehouse_id).first()
+                stock_error = unavailable_items_error(
+                    warehouse, [line.item for line in adjustment.line_items.select_related('item')])
+                if stock_error:
+                    return Response({'error': stock_error}, status=STATUS.HTTP_400_BAD_REQUEST)
         adjustment.last_updated_by = employee
         try:
             adjustment.save()
@@ -290,6 +307,9 @@ class StockAdjustmentUtils:
         try:
             next_no = (adjustment.line_items.count() or 0) + 1
             item = Item.objects.get(pk=payload['item_id'])
+            stock_error = unavailable_items_error(adjustment.warehouse, [item])
+            if stock_error:
+                return Response({'error': stock_error}, status=STATUS.HTTP_400_BAD_REQUEST)
             base_qty, entered_qty, entered_uom = resolve_line_quantity(item, payload)
             line_item = StockAdjustmentLineItem(
                 stock_adjustment=adjustment, line_no=next_no,
@@ -364,6 +384,11 @@ class StockAdjustmentUtils:
     @transaction.atomic
     def submit_for_approval(self, adjustment):
         employee = self._get_employee()
+        # Drafts saved before the guard, or whose stock has since run out.
+        stock_error = unavailable_items_error(
+            adjustment.warehouse, [line.item for line in adjustment.line_items.select_related('item')])
+        if stock_error:
+            return Response({'error': stock_error}, status=STATUS.HTTP_400_BAD_REQUEST)
         try:
             self._service.submit_for_approval(adjustment, employee)
             return Response({'message': f'Stock Adjustment {adjustment.adjustment_no} submitted for approval.'})

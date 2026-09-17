@@ -35,6 +35,9 @@ from snapshot.serializers import CompanyModelSnapshotListSerializer
 from inventory_management.warehouse_management.models import Warehouse,CostCenter
 from inventory_management.models import Item
 from ..serializers.physical_count_serializers import PhysicalCountLineSerializer,PhysicalCountDetailSerializer
+from inventory_management.stock_adjustment.utils.available_stock import (
+    available_items, unavailable_items_error,
+)
 from inventory_management.stock_adjustment.serializers.stock_adjustment_serializers import StockAdjustmentDetailSerializer,StockAdjustmentLineSerializer
 
 logger = logging.getLogger(__name__)
@@ -75,6 +78,7 @@ class PhysicalCountUtils:
         try:
             information = {}
             company_id = self.request.query_params.get('company_id')
+            warehouse_id = self.request.query_params.get('warehouse_id')
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             information['physical_count_status'] = dict(PhysicalCount.STATUS)
             if company_id:
@@ -85,6 +89,9 @@ class PhysicalCountUtils:
                                  .values('id','sku','name'))
                 information['cost_center'] = list(CostCenter.objects.filter(company__id=company_id,
                                                                             cost_center_project__project_location__in=self.user_locations).values('id','cost_center_name'))
+                if warehouse_id:
+                    # Only items in stock in the warehouse can be counted.
+                    information['available_items'] = available_items(warehouse_id)
 
             return information
         except Exception:
@@ -125,9 +132,15 @@ class PhysicalCountUtils:
             return Response({'error': 'Could not resolve company for the current user.'},
                             status=STATUS.HTTP_400_BAD_REQUEST)
         try:
+            warehouse = Warehouse.objects.get(pk=payload['warehouse_id'])
+            items = [Item.objects.get(pk=ld['item_id']) for ld in payload.get('lines', [])]
+            stock_error = unavailable_items_error(warehouse, items)
+            if stock_error:
+                return Response({'error': stock_error}, status=STATUS.HTTP_400_BAD_REQUEST)
+
             count = PhysicalCount(
                 company=company,
-                warehouse=Warehouse.objects.get(pk=payload['warehouse_id']),
+                warehouse=warehouse,
                 count_date=payload.get('count_date') or timezone.now().date(),
                 counted_by=employee, remarks=payload.get('remarks'),
                 created_by=employee, last_updated_by=employee,
@@ -138,10 +151,10 @@ class PhysicalCountUtils:
                 action='CREATE',
                 instance=count
             )
-            for idx, ld in enumerate(payload.get('lines', []), start=1):
+            for idx, (ld, item) in enumerate(zip(payload.get('lines', []), items), start=1):
                 l = PhysicalCountLineItem(
                     physical_count=count, line_no=idx,
-                    item=Item.objects.get(pk=ld['item_id']),
+                    item=item,
                     counted_quantity=Decimal(str(ld.get('counted_quantity', 0))),
                     remarks=ld.get('remarks'),
                 )
@@ -211,6 +224,10 @@ class PhysicalCountUtils:
                           if (l.variance or _ZERO) != _ZERO]
         if not variance_lines:
             return Response({'error': 'No variances to adjust.'}, status=STATUS.HTTP_400_BAD_REQUEST)
+        # Counts saved before the create-time guard may still name items with no stock.
+        stock_error = unavailable_items_error(count.warehouse, [l.item for l in variance_lines])
+        if stock_error:
+            return Response({'error': stock_error}, status=STATUS.HTTP_400_BAD_REQUEST)
 
         # Current AVAILABLE avg cost per item (to value write-ons)
         avg_costs = {

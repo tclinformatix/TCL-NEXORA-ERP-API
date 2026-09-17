@@ -373,16 +373,16 @@ class UnitOfMeasureTestCase(TestBaseDatabase):
 
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         self.assertEqual(response.data['name'], 'Meter')
-        self.assertEqual(response.data['symbol'], 'M')  # Should be uppercase
+        self.assertEqual(response.data['symbol'], 'm')  # Kept as entered
         self.assertEqual(response.data['company_name'], 'Tanvir Constructions Ltd')
 
         # Verify in database
         uom = UnitOfMeasure.objects.get(id=response.data['id'])
         self.assertEqual(uom.company, self.company_01)
-        self.assertEqual(uom.symbol, 'M')
+        self.assertEqual(uom.symbol, 'm')
 
-    def test_create_uom_auto_uppercase_symbol(self):
-        """Test that symbols are automatically converted to uppercase"""
+    def test_create_uom_keeps_symbol_case(self):
+        """Test that symbols keep the case they were entered in (e.g. 'cm', 'kg')"""
         url = reverse('inventory_management:uom-create-uom')
         data = {
             'company': str(self.company_01.id),
@@ -393,7 +393,7 @@ class UnitOfMeasureTestCase(TestBaseDatabase):
         response = self.client.post(url, data, format='json')
 
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
-        self.assertEqual(response.data['symbol'], 'CM')
+        self.assertEqual(response.data['symbol'], 'cm')
 
     def test_create_uom_duplicate_name_same_company(self):
         """Test that duplicate UOM names in same company are rejected"""
@@ -625,8 +625,8 @@ class UnitOfMeasureTestCase(TestBaseDatabase):
         response = self.client.post(url, data, format='json')
 
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
-        # Symbol should be trimmed and uppercased
-        self.assertEqual(response.data['symbol'], 'M2')
+        # Symbol should be trimmed, case kept
+        self.assertEqual(response.data['symbol'], 'm2')
 
     def test_create_uom_with_special_characters(self):
         """Test creating UOM with special characters"""
@@ -640,7 +640,7 @@ class UnitOfMeasureTestCase(TestBaseDatabase):
         response = self.client.post(url, data, format='json')
 
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
-        self.assertEqual(response.data['symbol'], 'M³')
+        self.assertEqual(response.data['symbol'], 'm³')
 
     def test_fetch_uoms_empty_company(self):
         """Test fetching UOMs when company has no UOMs"""

@@ -480,6 +480,9 @@ class ItemAnalyticsTestCase(TestBaseDatabase):
         self.addCleanup(self.company_patcher.stop)
         self.mock_company.return_value = self.mock_get_user_company
 
+        # Analytics endpoints are scoped by the company_id query param.
+        self.company_params = {'company_id': str(self.company_01.id)}
+
     def tearDown(self):
         super().tearDown()
 
@@ -492,7 +495,7 @@ class ItemAnalyticsTestCase(TestBaseDatabase):
     def test_low_stock_items_success(self):
         """Test fetching items with min stock level tracking"""
         url = reverse('inventory_management:item-analytics-low-stock-items')
-        response = self.client.get(url)
+        response = self.client.get(url, self.company_params)
         
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         
@@ -503,7 +506,7 @@ class ItemAnalyticsTestCase(TestBaseDatabase):
     def test_low_stock_items_only_with_min_stock_level(self):
         """Test that only items with min_stock_level > 0 are tracked"""
         url = reverse('inventory_management:item-analytics-low-stock-items')
-        response = self.client.get(url)
+        response = self.client.get(url, self.company_params)
         
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         
@@ -515,7 +518,7 @@ class ItemAnalyticsTestCase(TestBaseDatabase):
     def test_low_stock_items_only_stock_items(self):
         """Test that only stock items are included"""
         url = reverse('inventory_management:item-analytics-low-stock-items')
-        response = self.client.get(url)
+        response = self.client.get(url, self.company_params)
         
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         
@@ -526,7 +529,7 @@ class ItemAnalyticsTestCase(TestBaseDatabase):
     def test_low_stock_items_only_active(self):
         """Test that only active items are included"""
         url = reverse('inventory_management:item-analytics-low-stock-items')
-        response = self.client.get(url)
+        response = self.client.get(url, self.company_params)
         
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         
@@ -537,7 +540,7 @@ class ItemAnalyticsTestCase(TestBaseDatabase):
     def test_low_stock_items_company_isolation(self):
         """Test that low stock items are isolated by company"""
         url = reverse('inventory_management:item-analytics-low-stock-items')
-        response = self.client.get(url)
+        response = self.client.get(url, self.company_params)
         
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         
@@ -548,7 +551,7 @@ class ItemAnalyticsTestCase(TestBaseDatabase):
     def test_low_stock_items_response_structure(self):
         """Test that low stock items have proper response structure"""
         url = reverse('inventory_management:item-analytics-low-stock-items')
-        response = self.client.get(url)
+        response = self.client.get(url, self.company_params)
         
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertIsInstance(response.data, list)
@@ -567,7 +570,7 @@ class ItemAnalyticsTestCase(TestBaseDatabase):
     def test_category_summary_success(self):
         """Test fetching category summary"""
         url = reverse('inventory_management:item-analytics-category-summary')
-        response = self.client.get(url)
+        response = self.client.get(url, self.company_params)
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         
         # Should return all categories for company_01
@@ -586,7 +589,7 @@ class ItemAnalyticsTestCase(TestBaseDatabase):
     def test_category_summary_item_counts(self):
         """Test that category summary has correct item counts"""
         url = reverse('inventory_management:item-analytics-category-summary')
-        response = self.client.get(url)
+        response = self.client.get(url, self.company_params)
         
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         
@@ -605,7 +608,7 @@ class ItemAnalyticsTestCase(TestBaseDatabase):
     def test_category_summary_ordering(self):
         """Test that categories are ordered by total_items (desc)"""
         url = reverse('inventory_management:item-analytics-category-summary')
-        response = self.client.get(url)
+        response = self.client.get(url, self.company_params)
         
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         
@@ -616,7 +619,7 @@ class ItemAnalyticsTestCase(TestBaseDatabase):
     def test_category_summary_includes_inactive_in_total(self):
         """Test that inactive items are included in total but not active count"""
         url = reverse('inventory_management:item-analytics-category-summary')
-        response = self.client.get(url)
+        response = self.client.get(url, self.company_params)
         
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         
@@ -634,7 +637,7 @@ class ItemAnalyticsTestCase(TestBaseDatabase):
     def test_category_summary_company_isolation(self):
         """Test that category summary is isolated by company"""
         url = reverse('inventory_management:item-analytics-category-summary')
-        response = self.client.get(url)
+        response = self.client.get(url, self.company_params)
         
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         
@@ -645,7 +648,7 @@ class ItemAnalyticsTestCase(TestBaseDatabase):
     def test_category_summary_empty_category(self):
         """Test that empty categories appear in summary"""
         url = reverse('inventory_management:item-analytics-category-summary')
-        response = self.client.get(url)
+        response = self.client.get(url, self.company_params)
         
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         
@@ -666,7 +669,7 @@ class ItemAnalyticsTestCase(TestBaseDatabase):
     def test_item_type_distribution_success(self):
         """Test fetching item type distribution"""
         url = reverse('inventory_management:item-analytics-item-type-distribution')
-        response = self.client.get(url)
+        response = self.client.get(url, self.company_params)
         
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         
@@ -680,7 +683,7 @@ class ItemAnalyticsTestCase(TestBaseDatabase):
     def test_item_type_distribution_counts(self):
         """Test that item type distribution has correct counts"""
         url = reverse('inventory_management:item-analytics-item-type-distribution')
-        response = self.client.get(url)
+        response = self.client.get(url, self.company_params)
         
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         
@@ -703,7 +706,7 @@ class ItemAnalyticsTestCase(TestBaseDatabase):
     def test_item_type_distribution_only_active(self):
         """Test that only active items are counted"""
         url = reverse('inventory_management:item-analytics-item-type-distribution')
-        response = self.client.get(url)
+        response = self.client.get(url, self.company_params)
         
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         
@@ -717,7 +720,7 @@ class ItemAnalyticsTestCase(TestBaseDatabase):
     def test_item_type_distribution_company_isolation(self):
         """Test that item type distribution is isolated by company"""
         url = reverse('inventory_management:item-analytics-item-type-distribution')
-        response = self.client.get(url)
+        response = self.client.get(url, self.company_params)
         
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         
@@ -731,7 +734,7 @@ class ItemAnalyticsTestCase(TestBaseDatabase):
     def test_item_type_distribution_multi_type_items(self):
         """Test that items with multiple types are counted in each category"""
         url = reverse('inventory_management:item-analytics-item-type-distribution')
-        response = self.client.get(url)
+        response = self.client.get(url, self.company_params)
         
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         
@@ -757,7 +760,7 @@ class ItemAnalyticsTestCase(TestBaseDatabase):
         self.mock_company.return_value = (self.company_03, [self.company_03])
         
         url = reverse('inventory_management:item-analytics-item-type-distribution')
-        response = self.client.get(url)
+        response = self.client.get(url, {'company_id': str(self.company_03.id)})
         
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data['total_items'], 0)
@@ -786,19 +789,19 @@ class ItemAnalyticsTestCase(TestBaseDatabase):
         """Test that all analytics endpoints return proper structure"""
         # Low stock items
         url = reverse('inventory_management:item-analytics-low-stock-items')
-        response = self.client.get(url)
+        response = self.client.get(url, self.company_params)
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertIsInstance(response.data, list)
         
         # Category summary
         url = reverse('inventory_management:item-analytics-category-summary')
-        response = self.client.get(url)
+        response = self.client.get(url, self.company_params)
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertIsInstance(response.data, list)
         
         # Item type distribution
         url = reverse('inventory_management:item-analytics-item-type-distribution')
-        response = self.client.get(url)
+        response = self.client.get(url, self.company_params)
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertIsInstance(response.data, dict)
 
@@ -810,11 +813,11 @@ class ItemAnalyticsTestCase(TestBaseDatabase):
         """Test that analytics data is consistent across endpoints"""
         # Get category summary
         cat_url = reverse('inventory_management:item-analytics-category-summary')
-        cat_response = self.client.get(cat_url)
+        cat_response = self.client.get(cat_url, self.company_params)
         
         # Get item type distribution
         type_url = reverse('inventory_management:item-analytics-item-type-distribution')
-        type_response = self.client.get(type_url)
+        type_response = self.client.get(type_url, self.company_params)
         
         self.assertEqual(cat_response.status_code, status.HTTP_200_OK)
         self.assertEqual(type_response.status_code, status.HTTP_200_OK)
@@ -829,7 +832,7 @@ class ItemAnalyticsTestCase(TestBaseDatabase):
         """Test that analytics update when items are added/removed"""
         # Get initial distribution
         url = reverse('inventory_management:item-analytics-item-type-distribution')
-        response1 = self.client.get(url)
+        response1 = self.client.get(url, self.company_params)
         initial_count = response1.data['total_items']
         
         # Add a new item
@@ -846,7 +849,7 @@ class ItemAnalyticsTestCase(TestBaseDatabase):
         )
         
         # Get updated distribution
-        response2 = self.client.get(url)
+        response2 = self.client.get(url, self.company_params)
         updated_count = response2.data['total_items']
         
         # Count should increase by 1
@@ -858,7 +861,7 @@ class ItemAnalyticsTestCase(TestBaseDatabase):
     def test_category_summary_service_items_count(self):
         """Test that service items are counted correctly in category summary"""
         url = reverse('inventory_management:item-analytics-category-summary')
-        response = self.client.get(url)
+        response = self.client.get(url, self.company_params)
         
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         

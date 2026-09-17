@@ -272,7 +272,7 @@ class StockTransferUtils:
         rows = (
             WarehouseStockBalance.objects
             .filter(warehouse_id=warehouse_id, 
-                    warehouse__project__project_location__in=self.self.user_locations,
+                    warehouse__project__project_location__in=self.user_locations,
                     stock_status='AVAILABLE', quantity__gt=0)
             .values('item_id')
             .annotate(qty=Sum('quantity'), reserved=Sum('reserved_quantity'))

@@ -46,6 +46,9 @@ from django.db.models import Q
 from inventory_management.models import Item,UnitOfMeasure
 from procurement.terms_and_conditions.models import TermsandConditions
 from ..serializers.purchase_order_serializers import PODetailSerializer
+from procurement.purchase_order.utils.raise_line_availability import (
+    open_lines, po_quantity_by_line, raises_with_open_lines,
+)
 
 NOTIFICATION_LINK_DICT = {
     'Purchase Order': 'procurement-management/purchase-order/{id}?company_id={company_id}'
@@ -55,6 +58,10 @@ logger = logging.getLogger(__name__)
 
 _THREE = Decimal('0.001')
 _ZERO = Decimal('0')
+
+# Raise statuses that can still take a PO for their remaining lines. PO_CREATED / PO_APPROVED
+# are included because a raise can be converted piecemeal — see raise_line_availability.
+_PO_CREATABLE_RAISE_STATUSES = ('PENDING', 'RFQ', 'PO_CREATED', 'PO_APPROVED')
 
 # PO statuses that commit quantity against a requisition line ceiling
 _COMMITTED_PO_STATUSES = {
@@ -388,9 +395,12 @@ class PurchaseOrderUtils:
     def _get_requisition_raised_for_po(self,company_id):
         try:
             data = []
-            raised_for_po = RequisitionRaisedForPO.objects.select_related('requisition_no').filter(requisition_no__project__project_type__company__id=company_id,
-                                                                                                   requisition_no__project__project_location__in=self.user_locations,
-                                                                                                   status__in=['PENDING']).order_by('-created_at')
+            # RFQ raises stay out of this list: their POs come through the RFQ / CS flow.
+            raised_for_po = raises_with_open_lines(
+                RequisitionRaisedForPO.objects.select_related('requisition_no').filter(requisition_no__project__project_type__company__id=company_id,
+                                                                                       requisition_no__project__project_location__in=self.user_locations,
+                                                                                       status__in=['PENDING', 'PO_CREATED', 'PO_APPROVED'])
+            ).order_by('-created_at')
             for item in raised_for_po:
                 data.append({
                     'id':item.pk,
@@ -402,9 +412,14 @@ class PurchaseOrderUtils:
 
     def _get_requisition_lines_from_raised_for_po(self,requisition_raised_for_po_pk):
         try:
-            requisitions = RequisitionRaisedForPO.objects.get(id=requisition_raised_for_po_pk,
-                                                              requisition_no__project__project_location__in=self.user_locations).requisition_line_items.all()
-            return LineItemListSerializer(requisitions,many=True).data
+            raised_for_po = RequisitionRaisedForPO.objects.get(id=requisition_raised_for_po_pk,
+                                                               requisition_no__project__project_location__in=self.user_locations)
+            # Only lines not yet fully on a PO, each with the quantity still to order.
+            lines = list(open_lines(raised_for_po.requisition_line_items.all()).order_by('line_no'))
+            data = LineItemListSerializer(lines, many=True).data
+            for row, line in zip(data, lines):
+                row['remaining_po_quantity'] = str(line.remaining_po_quantity)
+            return data
         except Exception:
             raise
 
@@ -541,11 +556,19 @@ class PurchaseOrderUtils:
                     status=STATUS.HTTP_404_NOT_FOUND,
                 )
 
-            if raised_for_po.status not in ('PENDING', 'RFQ'):
+            if raised_for_po.status not in _PO_CREATABLE_RAISE_STATUSES:
                 return Response({
                     'error': (
-                        f'A PO can only be created from a PENDING or RFQ '
-                        f'Raised Requisition. Current status: {raised_for_po.get_status_display()}.'
+                        f'A PO cannot be created from Raised Requisition {raised_for_po.raise_no}. '
+                        f'Current status: {raised_for_po.get_status_display()}.'
+                    )
+                }, status=STATUS.HTTP_400_BAD_REQUEST)
+
+            if not open_lines(raised_for_po.requisition_line_items.all()).exists():
+                return Response({
+                    'error': (
+                        f'All items of Raised Requisition {raised_for_po.raise_no} have already '
+                        f'been converted to Purchase Orders.'
                     )
                 }, status=STATUS.HTTP_400_BAD_REQUEST)
 
@@ -633,6 +656,11 @@ class PurchaseOrderUtils:
             ])
         except POAmountError as exc:
             return Response(error_response_body(exc), status=STATUS.HTTP_400_BAD_REQUEST)
+
+        if creation_type == 'from_raised_po':
+            quantity_error = self._raised_line_quantity_error(line_items_data, parsed_lines)
+            if quantity_error:
+                return Response({'error': quantity_error}, status=STATUS.HTTP_400_BAD_REQUEST)
 
         try:
             # Create PO header
@@ -748,6 +776,38 @@ class PurchaseOrderUtils:
         except Exception as e:
             logger.error('create_direct_po failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    @staticmethod
+    def _raised_line_quantity_error(line_items_data, parsed_lines):
+        """
+        A PO from a raise may only order what is still left on each requisition line, so an
+        item already converted to another PO is not ordered twice.
+        """
+        from requisition_management.models import RequisitionLineItem
+
+        requested = {}
+        for li_data, line in zip(line_items_data, parsed_lines):
+            line_id = li_data.get('tagged_requisition_line_id')
+            if line_id:
+                requested[str(line_id)] = requested.get(str(line_id), _ZERO) + (line.ordered_quantity or _ZERO)
+        if not requested:
+            return None
+
+        req_lines = RequisitionLineItem.objects.select_related('requisition_item').filter(pk__in=list(requested))
+        on_po = po_quantity_by_line(line.pk for line in req_lines)
+        errors = []
+        for req_line in req_lines:
+            remaining = req_line.requisition_quantity - on_po.get(req_line.pk, _ZERO)
+            if requested[str(req_line.pk)] > remaining:
+                item_name = req_line.requisition_item.name if req_line.requisition_item_id else 'item'
+                if remaining <= _ZERO:
+                    errors.append(f'{item_name} (line {req_line.line_no}) has already been converted to a Purchase Order.')
+                else:
+                    errors.append(
+                        f'{item_name} (line {req_line.line_no}): only {remaining:.3f} left to order, '
+                        f'{requested[str(req_line.pk)]:.3f} requested.'
+                    )
+        return ' '.join(errors) or None
 
     @transaction.atomic
     def update_po(self, instance, payload):
@@ -1319,9 +1379,17 @@ class PurchaseOrderUtils:
 
         if po.requisition_id:
             raised_for_po = po.requisition
+            # An earlier PO on the same raise may have moved past APPROVED (received,
+            # billed, closed) — it is still approved for this purpose.
             all_done = not raised_for_po.purchase_orders.exclude(
                 status__in=(
                     PurchaseOrderStatusChoices.APPROVED,
+                    PurchaseOrderStatusChoices.SENT_TO_VENDOR,
+                    PurchaseOrderStatusChoices.PARTIALLY_RECEIVED,
+                    PurchaseOrderStatusChoices.FULLY_RECEIVED,
+                    PurchaseOrderStatusChoices.PARTIALLY_BILLED,
+                    PurchaseOrderStatusChoices.FULLY_BILLED,
+                    PurchaseOrderStatusChoices.CLOSED,
                     PurchaseOrderStatusChoices.CANCELLED,
                 )
             ).exists()

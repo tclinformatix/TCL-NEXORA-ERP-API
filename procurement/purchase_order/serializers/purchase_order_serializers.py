@@ -336,7 +336,9 @@ class PODetailSerializer(POListSerializer):
                 return []
             excluded_qs = first.requisition.line_items.exclude(id__in=included_ids)
 
-        return LineItemListSerializer(excluded_qs, many=True).data
+        # Lines another live PO has already fully taken cannot be added here as well.
+        from procurement.purchase_order.utils.raise_line_availability import open_lines
+        return LineItemListSerializer(open_lines(excluded_qs), many=True).data
 
     def get_signatory_details(self,obj):
         request = self.context.get('request')

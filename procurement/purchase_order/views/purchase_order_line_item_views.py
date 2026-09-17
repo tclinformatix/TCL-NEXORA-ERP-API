@@ -125,6 +125,7 @@ class PurchaseOrderLineItemViewSet(viewsets.ViewSet):
         Update a PO line item (DRAFT PO only).
 
         Body (all optional):
+            item_id, order_unit_id   (Direct Purchase lines only)
             description
             ordered_quantity
             unit_price

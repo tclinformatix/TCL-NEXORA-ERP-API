@@ -543,6 +543,24 @@ class TestVendorBillReversal(VendorBillBase):
         self.po_line.refresh_from_db()
         self.assertEqual(self.po_line.billed_quantity, Decimal("0.000"))
 
+    def test_signatory_rejection_cannot_reject_a_posted_bill(self):
+        _, grn_line, _ = self._build_approved_grn("REJ1", "100.000")
+        bill = VendorBillService().create_bill(self._bill_payload(grn_line), self.employee)
+        VendorBill.objects.filter(pk=bill.pk).update(status=BillStatus.POSTED)
+        with self.assertRaises(ValidationError):
+            VendorBillService.post_rejection_logic(bill.pk)
+        bill.refresh_from_db()
+        self.assertEqual(bill.status, BillStatus.POSTED)
+
+    def test_signatory_rejection_rejects_a_pending_bill(self):
+        _, grn_line, _ = self._build_approved_grn("REJ2", "100.000")
+        bill = VendorBillService().create_bill(self._bill_payload(grn_line), self.employee)
+        VendorBill.objects.filter(pk=bill.pk).update(status=BillStatus.PENDING_APPROVAL)
+        VendorBillService.post_rejection_logic(bill.pk)
+        bill.refresh_from_db()
+        self.assertEqual(bill.status, BillStatus.REJECTED)
+        self.assertIsNotNone(bill.rejected_at)
+
     def test_cannot_reverse_non_posted(self):
         _, grn_line, _ = self._build_approved_grn("REV2", "100.000")
         bill = VendorBillService().create_bill(self._bill_payload(grn_line), self.employee)
