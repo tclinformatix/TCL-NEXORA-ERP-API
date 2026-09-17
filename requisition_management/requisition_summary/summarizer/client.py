@@ -9,7 +9,14 @@ from .prompt import RESPONSE_SCHEMA
 logger = logging.getLogger(__name__)
 
 CHARS_PER_TOKEN = 3.2
-TOKENS_PER_PHRASE = 48
+# One context size for every call. Ollama reloads the model whenever num_ctx changes, and
+# a reload requested while other prompts are in flight stalled those prompts past the
+# timeout (a date whose chunks straddled 2048/4096 lost every 4096 chunk to the template).
+# The instructions and examples alone are ~1,500 tokens, so 4096 fits a full chunk.
+BASE_CONTEXT = 4096
+# A cap, not a target: a merged item's combined purpose runs longer, and a reply cut off
+# by num_predict is invalid JSON that sends the whole chunk to the template.
+TOKENS_PER_PHRASE = 64
 
 
 class SummarizerUnavailable(Exception):
@@ -53,8 +60,8 @@ class OllamaClient:
     def _context_window(messages, n_items):
         prompt_tokens = sum(len(m["content"]) for m in messages) / CHARS_PER_TOKEN
         needed = prompt_tokens + n_items * TOKENS_PER_PHRASE + 64
-        # Smallest window that fits: KV cache memory and prompt time grow with it.
-        for size in (2048, 4096, 8192):
+        # Grows only for an unusually large chunk; otherwise every call shares BASE_CONTEXT.
+        for size in (BASE_CONTEXT, 8192):
             if needed <= size:
                 return size
         return 16384
@@ -76,13 +83,28 @@ class OllamaClient:
         if self.model not in installed and f"{self.model}:latest" not in installed:
             raise SummarizerUnavailable(f"Model '{self.model}' is not installed in Ollama. Run: ollama pull {self.model}")
         try:
-            self._http.post(
-                "/api/generate",
-                json={"model": self.model, "keep_alive": self.config["KEEP_ALIVE"], "options": self._device_options()},
-                timeout=max(self.config["TIMEOUT"], 120),  # a cold load from disk can be slow
-            ).raise_for_status()
+            self._load()
+        except httpx.TimeoutException:
+            # Ollama can wedge on a reload (seen on 0.34 after parallel prompts each asked for a
+            # new num_ctx): every request needing that reload then hangs, even alone. Unloading
+            # the model clears it.
+            logger.warning(f"Loading '{self.model}' timed out; unloading it and trying once more")
+            try:
+                self._http.post("/api/generate", json={"model": self.model, "keep_alive": 0}, timeout=30).raise_for_status()
+                self._load()
+            except httpx.HTTPError as exc:
+                raise SummarizerUnavailable(f"Ollama could not load '{self.model}': {exc}") from exc
         except httpx.HTTPError as exc:
             raise SummarizerUnavailable(f"Ollama could not load '{self.model}': {exc}") from exc
+
+    def _load(self):
+        self._http.post(
+            "/api/generate",
+            # Loaded at the context the prompts will ask for, so the first one doesn't reload it.
+            json={"model": self.model, "keep_alive": self.config["KEEP_ALIVE"],
+                  "options": {"num_ctx": BASE_CONTEXT, **self._device_options()}},
+            timeout=max(self.config["TIMEOUT"], 90),  # a cold load from disk can be slow
+        ).raise_for_status()
 
     def _device_options(self):
         return {"num_gpu": 0} if self.cpu_only else {}

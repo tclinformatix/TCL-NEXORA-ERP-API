@@ -19,6 +19,7 @@ class SummaryStatus(models.TextChoices):
     SUCCESS = "SUCCESS", "Success"
     FALLBACK = "FALLBACK", "Fallback"   # LLM output failed the figure check; a template line was saved
     FAILED = "FAILED", "Failed"         # nothing could be generated; previous particulars are kept
+    MANUAL = "MANUAL", "Edited manually"  # a person rewrote the particulars; only a per-row run replaces them
 
 class DailyRequisitionSummaryHeaderQuerySet(models.QuerySet):
 

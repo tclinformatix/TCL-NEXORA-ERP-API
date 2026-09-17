@@ -25,6 +25,7 @@ REUSABLE_STATUSES = (SummaryStatus.SUCCESS, SummaryStatus.FALLBACK)
 class RunReport:
     total: int = 0
     skipped: int = 0
+    kept: int = 0
     done: int = 0
     fallback: int = 0
     failed: int = 0
@@ -36,19 +37,19 @@ class RunReport:
     concurrency: int = 0
     llm_available: bool = True
     message: str = ""
-    # header_id -> {"name", "state"}; state is queued | thinking | done | reused | fallback | failed
+    # header_id -> {"name", "state"}; state is queued | thinking | done | reused | kept | fallback | failed
     projects: dict = field(default_factory=dict)
     completed_ids: list = field(default_factory=list)
     started_at: float = field(default_factory=time.time)
 
     def mark(self, header_id, state):
         self.projects[header_id]["state"] = state
-        if state in ("done", "reused", "fallback", "failed"):
+        if state in ("done", "reused", "kept", "fallback", "failed"):
             self.completed_ids.append(header_id)
 
     def as_dict(self):
         return {
-            "total": self.total, "skipped": self.skipped, "done": self.done,
+            "total": self.total, "skipped": self.skipped, "kept": self.kept, "done": self.done,
             "fallback": self.fallback, "failed": self.failed,
             "items": self.items, "items_pending": self.items_pending, "items_done": self.items_done,
             "mode": self.mode, "concurrency": self.concurrency, "estimated_seconds": self.estimated_seconds,
@@ -142,6 +143,9 @@ class SummaryEngine:
         headers = build_header_facts(date, header_ids)
         model = self.config["MODEL"]
         report.total = len(headers)
+        # A hand-edited summary survives every date-wide run, forced or not. Naming the
+        # row (regenerating that one summary) is the only way to replace it.
+        keep_manual = not header_ids
 
         pending = []
         for header in headers:
@@ -155,6 +159,10 @@ class SummaryEngine:
                 DailyRequisitionSummaryHeader.objects.filter(pk=header.header_id).without_line_items().delete()
                 report.total -= 1
                 report.projects.pop(header.header_id, None)
+            elif keep_manual and header.stored_status == SummaryStatus.MANUAL:
+                DailyRequisitionSummaryHeader.objects.filter(pk=header.header_id, is_summarized=False).update(is_summarized=True)
+                report.kept += 1
+                report.mark(header.header_id, "kept")
             elif not force and header.stored_status in REUSABLE_STATUSES and header.stored_fingerprint == fingerprint:
                 DailyRequisitionSummaryHeader.objects.filter(pk=header.header_id, is_summarized=False).update(is_summarized=True)
                 report.skipped += 1
@@ -169,6 +177,10 @@ class SummaryEngine:
 
         try:
             placement = detect_placement(self.client, self.config["MAX_CONCURRENCY"])
+            # Every run, not only when placement is looked up: whatever loaded the model last
+            # may have used another context size, and the reload must happen here, alone,
+            # rather than under the parallel prompts below.
+            self.client.ensure_loaded()
             report.mode, report.concurrency = placement.mode, min(placement.concurrency, len(pending))
             chunk_size = chunk_size_for(placement, self.config["CHUNK_SIZE"])
             report.estimated_seconds = round(estimated_seconds(report.items_pending, placement.mode) / max(report.concurrency, 1))

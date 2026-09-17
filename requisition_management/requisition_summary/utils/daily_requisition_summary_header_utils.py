@@ -10,7 +10,7 @@ from audit.utils import _format_field_name, _format_change_display
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from snapshot.serializers import CompanyModelSnapshotListSerializer
 from django.utils import timezone
-from ..models import DailyRequisitionSummaryHeader, DailyRequisitionSummaryLineItem
+from ..models import DailyRequisitionSummaryHeader, DailyRequisitionSummaryLineItem, SummaryStatus
 from ..serializer.daily_requisition_summary_header_serializer import (
     DailyRequisitionSummaryHeaderListSerializer,
     DailyRequisitionSummaryHeaderDetailSerializer,
@@ -117,7 +117,12 @@ class DailyRequisitionSummaryHeaderUtils:
                 "grand_already_paid_amount": totals["grand_already_paid_amount"] or 0,
                 "grand_total_requisition_due_amount": totals["grand_total_requisition_due_amount"] or 0,
                 "unsummarized_count": unsummarized_count,
-                "stale_count": sum(1 for row in serializer.data if row.get("is_stale")),
+                # Hand-edited rows keep their badge but aren't work for the Generate button,
+                # which never overwrites them.
+                "stale_count": sum(
+                    1 for row in serializer.data
+                    if row.get("is_stale") and row.get("summary_status") != SummaryStatus.MANUAL
+                ),
             }
 
         except Exception:
@@ -167,6 +172,13 @@ class DailyRequisitionSummaryHeaderUtils:
             serializer.is_valid(raise_exception=True)
             updated = serializer.save()
 
+            if "particulars" in serializer.validated_data and (updated.particulars or "").strip() != (old_data["particulars"] or "").strip():
+                # Written by hand against the lines as they are now: keep it out of date-wide
+                # runs, and don't flag it stale for lines it has already seen.
+                updated.summary_status = SummaryStatus.MANUAL
+                updated.summarized_at = timezone.now()
+                updated.save(update_fields=["summary_status", "summarized_at", "updated_at"])
+
             changes = self.audit_logger._get_changes(
                 old_data=old_data,
                 new_data=DailyRequisitionSummaryHeaderDetailSerializer(updated).data,
@@ -207,6 +219,14 @@ class DailyRequisitionSummaryHeaderUtils:
                 raise ValidationError("Date is required.")
             force = str(self.request.data.get('force', '')).lower() in ('1', 'true', 'yes')
             header_ids = [int(pk) for pk in (self.request.data.get('header_ids') or []) if str(pk).isdigit()] or None
+            if header_ids:
+                header_ids = list(DailyRequisitionSummaryHeader.objects.filter(
+                    pk__in=header_ids, date=date,
+                    project__project_type__company__in=self.user_companies,
+                    project__project_location__in=self.user_locations,
+                ).values_list("pk", flat=True))
+                if not header_ids:
+                    raise ValidationError("None of the selected summaries belong to this date or to a project you can access.")
             total = DailyRequisitionSummaryHeader.objects.with_line_items().filter(date=date).count()
             if not total:
                 raise ValidationError(f"There are no daily site requisitions on {date} to summarize.")
@@ -218,7 +238,7 @@ class DailyRequisitionSummaryHeaderUtils:
                 raise ValidationError(f"Summarization for {date} is already in progress. Please wait until it completes.")
             cache.set(
                 SUMMARIZE_PROGRESS_KEY.format(date=date),
-                {"date": date, "status": "QUEUED", "total": len(header_ids) if header_ids else total, "items": item_count, "done": 0, "skipped": 0,
+                {"date": date, "status": "QUEUED", "total": len(header_ids) if header_ids else total, "items": item_count, "done": 0, "skipped": 0, "kept": 0,
                  "fallback": 0, "failed": 0, "current": [], "completed_ids": [], "message": ""},
                 SUMMARIZE_PROGRESS_TTL,
             )

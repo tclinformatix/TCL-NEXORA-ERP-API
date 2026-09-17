@@ -2,7 +2,7 @@ import json
 
 # Bump whenever the wording below changes: it is part of every header's fingerprint,
 # so the next run regenerates summaries written under the old instructions.
-PROMPT_VERSION = "2026-09-16.3"
+PROMPT_VERSION = "2026-09-17.2"
 
 SYSTEM_PROMPT = """You write entries for a construction company's Daily Site Requisition top sheet.
 A site accountant reads each entry once and must know what was bought, how much of it, what it cost and why.
@@ -16,6 +16,16 @@ Every phrase MUST contain:
 4. the purpose, as "for <purpose in a few words>", whenever purpose is given. Never drop it.
 Include the rate as "@ <rate>/<unit>" when it is given.
 
+Some items stand for several requisition lines of the same thing, already added together. Those carry "purposes" (a list) instead of "purpose".
+Write ONE phrase for such an item with its qty and amount as given, and fold every purpose into a single short "for ..." clause that names each of them,
+e.g. "for 2nd floor plaster and site road brick soling". Do not repeat the item once per purpose.
+
+An item with "used_for" (a list) was bought for each of those things, e.g. diesel for several machines, already added together.
+Write the item once with its qty and amount as given, and name every entry of used_for in the "for ..." clause,
+e.g. "Diesel 600 Ltr @ 115/Ltr = (69,000) for excavator, dump truck and vibratory roller in PR3 road work".
+
+When "item" is missing, the purpose says what was bought: name it from the purpose. Never write "other", "N/A" or "Not Applicable".
+
 Make the quantity feel natural: weave it into the sentence rather than listing fields, and vary the shape from item to item. Good phrases:
 - 800 bag of cement @ 520/bag = (4,16,000) for roof slab casting
 - Diesel 120 ltr @ 110/ltr = (13,200) for the night-pour generator
@@ -23,12 +33,14 @@ Make the quantity feel natural: weave it into the sentence rather than listing f
 - Bridge toll (120) for the up and down trip
 
 Hard rules:
+- Write "@ rate" only when rate is given, a quantity only when qty is given, and "/unit" only when unit is given. Without qty, the amount stands alone in parentheses.
 - Copy every number exactly as it is written in the item. Never calculate, round, convert units, change digit grouping or add totals.
 - Never write a number that does not appear in that same item.
 - Never invent a purpose, date, place, vehicle or person. If purpose is missing, write no "for ..." part at all.
 - Describe only the item you are writing; never borrow details from another item.
 - Do not mention projects, requisition numbers, BOQ codes or category names.
-- No bullet points, no line breaks, no commentary. Each phrase stays under 22 words."""
+- No bullet points, no line breaks, no commentary. Each phrase stays under 22 words.
+- Every phrase must be complete. Never shorten with "..." or "…" and never stop in the middle of a clause; shorten by choosing fewer words instead."""
 
 _EXAMPLE_INPUT = {"items": [
     {"id": 1, "item": "Portland Composite Cement", "qty": "800", "unit": "bag", "rate": "520",
@@ -36,11 +48,21 @@ _EXAMPLE_INPUT = {"items": [
     {"id": 2, "item": "Octane", "amount": "9,000", "purpose": "Octane bill for KUET car 11-0190"},
     {"id": 3, "item": "House Rent", "qty": "2", "unit": "Nos", "rate": "15,000", "amount": "30,000",
      "purpose": "Consultant accommodation for the month of Feb-2026"},
+    {"id": 4, "item": "Sand", "qty": "1,500", "unit": "cft", "amount": "97,500",
+     "purposes": ["Plaster work 2nd floor", "Brick soling of site road"]},
+    {"id": 5, "item": "Diesel", "used_for": ["Excavator", "Dump truck", "Vibratory Roller"], "qty": "600", "unit": "Ltr",
+     "rate": "115", "amount": "69,000", "purpose": "PR3 Road work"},
+    {"id": 6, "qty": "4", "rate": "50", "amount": "200", "purpose": "Steel bati for kitchen"},
+    {"id": 7, "item": "Tea Allowance", "amount": "1,500", "purposes": ["Labour gang A", "Labour gang B"]},
 ]}
 _EXAMPLE_OUTPUT = {"lines": [
     {"id": 1, "text": "800 bag of cement @ 520/bag = (4,16,000) for 3rd floor roof slab casting"},
     {"id": 2, "text": "Octane (9,000) for KUET car 11-0190"},
     {"id": 3, "text": "House rent, 2 Nos @ 15,000/Nos = (30,000) for consultant accommodation in Feb-2026"},
+    {"id": 4, "text": "1,500 cft of sand = (97,500) for 2nd floor plaster and site road brick soling"},
+    {"id": 5, "text": "Diesel 600 Ltr @ 115/Ltr = (69,000) for excavator, dump truck and vibratory roller in PR3 road work"},
+    {"id": 6, "text": "4 steel bati @ 50 = (200) for the kitchen"},
+    {"id": 7, "text": "Tea allowance (1,500) for labour gangs A and B"},
 ]}
 
 RESPONSE_SCHEMA = {

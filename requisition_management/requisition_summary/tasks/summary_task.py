@@ -53,7 +53,7 @@ def summarize_requisition(self, date, force=False, header_ids=None, time_budget=
             deadline=time.time() + time_budget - 30,
         )
         payload = report.as_dict()
-        if report.failed and not (report.done or report.fallback or report.skipped):
+        if report.failed and not (report.done or report.fallback or report.skipped or report.kept):
             status = "FAILED"
         elif report.failed or report.fallback:
             status = "PARTIAL"

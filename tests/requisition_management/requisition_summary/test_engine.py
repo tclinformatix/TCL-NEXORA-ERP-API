@@ -3,7 +3,9 @@ from unittest import mock
 
 import httpx
 
-from requisition_management.requisition_summary.models import DailyRequisitionSummaryHeader, SummaryStatus
+from requisition_management.requisition_summary.models import (
+    DailyRequisitionSummaryHeader, RequisitionSummaryHeader, SummaryStatus,
+)
 from requisition_management.requisition_summary.summarizer.client import OllamaClient, SummarizerUnavailable
 from requisition_management.requisition_summary.summarizer.engine import SummaryEngine
 from requisition_management.requisition_summary.summarizer.hardware import _classify, detect_placement
@@ -58,9 +60,15 @@ class EngineTests(SummaryFixture):
 
     def setUp(self):
         super().setUp()
+        # The second cement line sits in another category, so the three stay three phrases
+        # (merging only happens within a category; MergedItemEngineTests covers it).
         for project in (self.project_a, self.project_b):
-            for item, qty, rate in ((self.cement, "10", "500"), (self.diesel, "40", "110"), (self.cement, "3", "520")):
-                self.stage(project, self.make_line(project, item, qty, rate, remarks="for slab work"))
+            for item, qty, rate, category in (
+                (self.cement, "10", "500", RequisitionSummaryHeader.BOQ_ITEM),
+                (self.diesel, "40", "110", RequisitionSummaryHeader.BOQ_ITEM),
+                (self.cement, "3", "520", RequisitionSummaryHeader.OVERHEAD),
+            ):
+                self.stage(project, self.make_line(project, item, qty, rate, remarks="for slab work"), header_type=category)
 
     def run_engine(self, client, **kwargs):
         return SummaryEngine(client=client, config=CONFIG).run(SHEET_DATE, **kwargs)
@@ -84,7 +92,8 @@ class EngineTests(SummaryFixture):
         self.assertEqual(report.fallback, 2)
         header = DailyRequisitionSummaryHeader.objects.get(project=self.project_a)
         self.assertEqual(header.summary_status, SummaryStatus.FALLBACK)
-        self.assertIn("Portland Cement 10 bag @ 500/bag = (5,000)", header.particulars)
+        self.assertIn("Portland Cement 10 bag @ 500/bag = (5,000) for slab work", header.particulars)
+        self.assertNotIn("for for", header.particulars)
         # first attempt + one retry per chunk
         self.assertEqual(len(client.calls), 8)
         self.assertTrue(all("fix" in item for item in client.calls[-1]))
@@ -162,6 +171,55 @@ class EngineTests(SummaryFixture):
         self.assertNotIn(header.pk, {p["id"] for p in report.as_dict()["projects"]})
 
 
+class ManualEditTests(SummaryFixture):
+
+    def setUp(self):
+        super().setUp()
+        for project in (self.project_a, self.project_b):
+            self.stage(project, self.make_line(project, self.cement, "10", "500", remarks="slab work"))
+        self.run_engine(FakeClient(faithful))
+        self.edited = DailyRequisitionSummaryHeader.objects.get(project=self.project_a)
+        self.edited.particulars = "Cement for the slab, written by hand"
+        self.edited.summary_status = SummaryStatus.MANUAL
+        self.edited.save()
+
+    def run_engine(self, client, **kwargs):
+        return SummaryEngine(client=client, config=CONFIG).run(SHEET_DATE, **kwargs)
+
+    def test_date_wide_runs_keep_the_hand_written_summary(self):
+        for force in (False, True):
+            report = self.run_engine(FakeClient(faithful), force=force)
+            self.edited.refresh_from_db()
+            self.assertEqual(self.edited.particulars, "Cement for the slab, written by hand")
+            self.assertEqual(self.edited.summary_status, SummaryStatus.MANUAL)
+            self.assertEqual(report.kept, 1)
+            states = {p["id"]: p["state"] for p in report.as_dict()["projects"]}
+            self.assertEqual(states[self.edited.pk], "kept")
+
+    def test_regenerating_the_row_itself_replaces_it(self):
+        report = self.run_engine(FakeClient(faithful), force=True, header_ids=[self.edited.pk])
+        self.edited.refresh_from_db()
+        self.assertEqual((report.done, report.kept), (1, 0))
+        self.assertEqual(self.edited.summary_status, SummaryStatus.SUCCESS)
+        self.assertIn("(5,000)", self.edited.particulars)
+
+
+class MergedItemEngineTests(SummaryFixture):
+
+    def test_repeated_item_is_sent_and_saved_as_one_phrase(self):
+        for qty, remarks in (("10", "Roof slab casting"), ("6", "Lintel of 2nd floor"), ("4", "roof slab casting")):
+            self.stage(self.project_a, self.make_line(self.project_a, self.cement, qty, "500", remarks=remarks))
+        client = FakeClient(lambda item: f"Cement {item['qty']} bag @ 500/bag = ({item['amount']}) for roof slab and 2nd floor lintel")
+        SummaryEngine(client=client, config=CONFIG).run(SHEET_DATE)
+        [sent] = client.calls
+        self.assertEqual(len(sent), 1)
+        self.assertEqual((sent[0]["qty"], sent[0]["rate"], sent[0]["amount"]), ("20", "500", "10,000"))
+        self.assertEqual(sent[0]["purposes"], ["Roof slab casting", "Lintel of 2nd floor"])
+        header = DailyRequisitionSummaryHeader.objects.get(project=self.project_a)
+        self.assertEqual(header.summary_status, SummaryStatus.SUCCESS)
+        self.assertEqual(header.particulars, "BOQ Item: Cement 20 bag @ 500/bag = (10,000) for roof slab and 2nd floor lintel")
+
+
 class PlacementTests(SummaryFixture):
 
     def test_classify_reads_vram_share(self):
@@ -198,9 +256,34 @@ class OllamaClientTests(SummaryFixture):
         result = client.phrase_items([{"role": "user", "content": "x" * 100}], 1)
         self.assertEqual(result, {7: "hello"})
         body = captured["body"]
-        self.assertEqual(body["options"]["num_ctx"], 2048)
+        # Fixed, so Ollama never reloads the model between chunks of one run.
+        self.assertEqual(body["options"]["num_ctx"], 4096)
         self.assertFalse(body["stream"])
         self.assertIn("lines", body["format"]["properties"])
+
+    def test_a_wedged_load_is_cleared_by_unloading_then_retried(self):
+        calls = []
+
+        def handler(request):
+            import json
+            if request.url.path == "/api/tags":
+                return httpx.Response(200, json={"models": [{"name": CONFIG["MODEL"]}]})
+            body = json.loads(request.content)
+            calls.append(body.get("keep_alive"))
+            if len(calls) == 1:
+                raise httpx.ReadTimeout("stuck", request=request)
+            return httpx.Response(200, json={})
+
+        client = OllamaClient(CONFIG, transport=httpx.MockTransport(handler))
+        client.ensure_loaded()
+        self.assertEqual(calls, ["1m", 0, "1m"])
+
+    def test_every_run_loads_the_model_before_parallel_prompts(self):
+        self.stage(self.project_a, self.make_line(self.project_a, self.cement, "10", "500", remarks="slab work"))
+        client = FakeClient(faithful)
+        client.ensure_loaded = mock.Mock()
+        SummaryEngine(client=client, config=CONFIG).run(SHEET_DATE)
+        self.assertEqual(client.ensure_loaded.call_count, 2)  # placement lookup + the run itself
 
     def test_missing_model_is_reported_clearly(self):
         transport = httpx.MockTransport(lambda request: httpx.Response(200, json={"models": [{"name": "other"}]}))

@@ -8,7 +8,7 @@ from django.utils import timezone
 from rest_framework.exceptions import ValidationError as DRFValidationError
 
 from requisition_management.requisition_summary.models import (
-    DailyRequisitionSummaryHeader, DailyRequisitionSummaryLineItem, RequisitionSummaryHeader,
+    DailyRequisitionSummaryHeader, DailyRequisitionSummaryLineItem, RequisitionSummaryHeader, SummaryStatus,
 )
 from requisition_management.requisition_summary.serializer.daily_requisition_summary_header_serializer import (
     DailyRequisitionSummaryHeaderListSerializer,
@@ -200,6 +200,70 @@ class SummarizeTriggerTests(SummaryFixture):
     def test_nothing_to_summarize_is_a_validation_error(self):
         with self.assertRaisesMessage(Exception, "no daily site requisitions"):
             header_utils(data={"date": "2020-01-01"}).summarize_daily_requisition()
+
+
+class ManualEditUtilsTests(SummaryFixture):
+
+    def setUp(self):
+        super().setUp()
+        self.stage(self.project_a, self.make_line(self.project_a, self.cement, "10", "500"))
+        self.header = DailyRequisitionSummaryHeader.objects.get(project=self.project_a)
+        DailyRequisitionSummaryHeader.objects.filter(pk=self.header.pk).update(
+            particulars="BOQ Item: Cement 10 bag (5,000)", summary_status=SummaryStatus.SUCCESS, is_summarized=True,
+            summarized_at=timezone.now() - timezone.timedelta(hours=1), lines_updated_at=timezone.now() - timezone.timedelta(minutes=30),
+        )
+
+    def edit(self, **data):
+        utils = header_utils(data=data, companies=[self.company])
+        utils.audit_logger = mock.Mock()
+        utils.audit_logger._get_changes.return_value = {}
+        return utils.update_header(self.header.pk)
+
+    def test_rewriting_particulars_marks_the_row_manual_and_current(self):
+        data = self.edit(particulars="Cement for slab, checked by QS")
+        self.header.refresh_from_db()
+        self.assertEqual(self.header.summary_status, SummaryStatus.MANUAL)
+        self.assertEqual(data["summary_status"], SummaryStatus.MANUAL)
+        self.assertFalse(DailyRequisitionSummaryHeaderListSerializer(self.header).data["is_stale"])
+
+    def test_remarks_only_edit_leaves_the_status_alone(self):
+        self.edit(remarks="Paid by cash", particulars="BOQ Item: Cement 10 bag (5,000)")
+        self.header.refresh_from_db()
+        self.assertEqual(self.header.summary_status, SummaryStatus.SUCCESS)
+
+    def test_stale_manual_rows_are_not_counted_as_generate_work(self):
+        DailyRequisitionSummaryHeader.objects.filter(pk=self.header.pk).update(summary_status=SummaryStatus.MANUAL)
+        utils = header_utils(params={"company_id": self.company.pk, "date": SHEET_DATE.isoformat()}, companies=[self.company])
+        utils.user_locations = [self.location]
+        data = utils.list_headers()
+        self.assertTrue(data["results"][0]["is_stale"])
+        self.assertEqual(data["stale_count"], 0)
+
+
+@override_settings(CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}})
+class RegenerateRowScopeTests(SummaryFixture):
+
+    def setUp(self):
+        super().setUp()
+        self.stage(self.project_a, self.make_line(self.project_a, self.cement, "10", "500"))
+        self.stage(self.project_other, self.make_line(self.project_other, self.cement, "10", "500"))
+        self.mine = DailyRequisitionSummaryHeader.objects.get(project=self.project_a)
+        self.theirs = DailyRequisitionSummaryHeader.objects.get(project=self.project_other)
+
+    def trigger(self, ids):
+        utils = header_utils(data={"date": SHEET_DATE.isoformat(), "force": True, "header_ids": ids}, companies=[self.company])
+        utils.user_locations = [self.location]
+        return utils.summarize_daily_requisition()
+
+    @mock.patch("requisition_management.requisition_summary.utils.daily_requisition_summary_header_utils.summarize_requisition")
+    def test_rows_outside_the_users_companies_are_dropped(self, task):
+        task.apply_async.return_value = SimpleNamespace(id="t-1")
+        self.trigger([self.mine.pk, self.theirs.pk])
+        self.assertEqual(task.apply_async.call_args.kwargs["kwargs"]["header_ids"], [self.mine.pk])
+        cache.clear()
+        from django.core.exceptions import ValidationError
+        with self.assertRaises(ValidationError):
+            self.trigger([self.theirs.pk])
 
 
 class RepairCommandTests(SummaryFixture):

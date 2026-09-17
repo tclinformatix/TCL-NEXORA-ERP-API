@@ -50,7 +50,7 @@ class SummarizerAnalytics:
             paid=Coalesce(Sum("alread_paid_amount"), ZERO, output_field=_MONEY),
             due=Coalesce(Sum("total_requisition_due_amount"), ZERO, output_field=_MONEY),
             projects=Count("id"),
-            summarized=Count("id", filter=Q(is_summarized=True, summary_status=SummaryStatus.SUCCESS)),
+            summarized=Count("id", filter=Q(is_summarized=True, summary_status__in=[SummaryStatus.SUCCESS, SummaryStatus.MANUAL])),
             fallback=Count("id", filter=Q(is_summarized=True, summary_status=SummaryStatus.FALLBACK)),
             failed=Count("id", filter=Q(summary_status=SummaryStatus.FAILED)),
             stale=Count("id", filter=Q(lines_updated_at__isnull=False) & (Q(summarized_at__isnull=True) | Q(lines_updated_at__gt=F("summarized_at")))),
