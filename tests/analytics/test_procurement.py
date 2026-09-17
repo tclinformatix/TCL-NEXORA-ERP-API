@@ -45,7 +45,10 @@ from snapshot.models import CompanyModelSnapShot
 from supplier_management.models import Supplier
 from tests.procurement_management.test_vendor_bill import VendorBillBase
 
+from analytics.procurement.payables import SupplierPayables
+from analytics.procurement.prices import PriceMovers
 from analytics.procurement.service import STALE_DAYS, ProcurementService
+from analytics.procurement.work import GRANTS, WorkQueue
 
 TODAY = dt.date.today()
 
@@ -488,3 +491,193 @@ class ScopeTest(ProcurementServiceTestBase):
         self._receipt(self.po, 'SCOPED-1')
 
         self.assertEqual(self.summary()['payables']['approved_receipts'], 1)
+
+
+class PriceMoversTest(ProcurementServiceTestBase):
+    """
+    The fixture's own order is 100 units at 500, raised today -- the current
+    window. Each test adds history before the window and reads the move.
+    """
+
+    WINDOW = {'date_from': TODAY - dt.timedelta(days=29), 'date_to': TODAY}
+
+    def movers(self, **params):
+        context = mock.Mock()
+        context.scoped_company_ids = params.get('companies', (self.company.id,))
+        context.as_of = TODAY
+        context.date_from = params.get('date_from', self.WINDOW['date_from'])
+        context.date_to = params.get('date_to', self.WINDOW['date_to'])
+        return PriceMovers(context).build()['data']
+
+    def _history(self, po_no, price, days_ago, ordered='100.000', **order):
+        created = dt.datetime.combine(
+            TODAY - dt.timedelta(days=days_ago), dt.time(12), tzinfo=dt.timezone.utc)
+        order = self._order(po_no, created=created, **order)
+        self._line(order, ordered=ordered, price=price)
+        return order
+
+    def test_a_rise_against_the_baseline_is_measured_and_costed(self):
+        self._history('BASE-PO-001', '400.000', days_ago=60)
+
+        rising = self.movers()['rising']
+
+        self.assertEqual(len(rising), 1)
+        self.assertEqual(Decimal(rising[0]['baseline_price']), Decimal('400.00'))
+        self.assertEqual(Decimal(rising[0]['current_price']), Decimal('500.00'))
+        self.assertEqual(Decimal(rising[0]['change_pct']), Decimal('25.0'))
+        # 100 extra per unit over the 100 bought this period.
+        self.assertEqual(Decimal(rising[0]['impact']), Decimal('10000.00'))
+
+    def test_the_baseline_is_valued_at_its_exchange_rate(self):
+        """Trap 1 again: 4 USD at 110 is 440 taka, not 4."""
+        usd = Currency.objects.create(
+            company=self.company, code='USD', name='Dollar', symbol='$')
+        self._history('FX-BASE-001', '4.000', days_ago=60,
+                      currency=usd, exchange_rate='110.000')
+
+        rising = self.movers()['rising']
+
+        self.assertEqual(Decimal(rising[0]['baseline_price']), Decimal('440.00'))
+
+    def test_the_average_is_weighted_by_quantity(self):
+        """A small top-up at a premium must not move the price like a bulk order."""
+        self._history('BULK-PO-001', '400.000', days_ago=60, ordered='900.000')
+        self._history('TOPUP-PO-001', '1400.000', days_ago=50, ordered='100.000')
+
+        rising = self.movers()['rising']
+
+        # (900 x 400 + 100 x 1400) / 1000 = 500 -- the same as today.
+        self.assertEqual(rising, [])
+
+    def test_a_zero_priced_line_is_not_a_price(self):
+        self._history('BASE-PO-002', '400.000', days_ago=60)
+        placeholder = self._order('ZERO-PO-001')
+        self._line(placeholder, ordered='1000.000', price='0.000')
+
+        rising = self.movers()['rising']
+
+        self.assertEqual(Decimal(rising[0]['current_price']), Decimal('500.00'))
+
+    def test_an_item_bought_only_in_one_window_is_not_compared(self):
+        self.assertEqual(self.movers()['items_compared'], 0)
+
+    def test_a_draft_order_is_not_a_price_anyone_agreed(self):
+        self._history('DRAFT-BASE-001', '100.000', days_ago=60,
+                      status=PurchaseOrderStatusChoices.DRAFT)
+
+        self.assertEqual(self.movers()['items_compared'], 0)
+
+    def test_it_is_one_query(self):
+        self._history('BASE-PO-003', '400.000', days_ago=60)
+
+        with self.assertNumQueries(1):
+            self.movers()
+
+    def test_no_scope_yields_nothing(self):
+        self.assertFalse(self.movers(companies=())['has_scope'])
+
+
+class SupplierPayablesTest(ProcurementServiceTestBase):
+
+    def payables(self, company_id=None, companies=None):
+        context = mock.Mock()
+        context.scoped_company_ids = companies or (self.company.id,)
+        context.company_id = company_id
+        context.as_of = TODAY
+        context.request = mock.Mock()
+        with mock.patch('procurement.reports.payables.utils.UserAccessServiceUtils'):
+            return SupplierPayables(context).build()['data']
+
+    def test_the_totals_are_the_ap_aging_reports(self):
+        from procurement.reports.payables.utils import PayablesReportUtils
+
+        self._build_approved_grn('SP1', received_qty='40.000')
+
+        with mock.patch(
+            'procurement.reports.payables.utils.UserAccessServiceUtils'
+        ) as access:
+            access.return_value.get_scoped_company.return_value = self.company
+            aged = PayablesReportUtils(mock.Mock()).ap_aging(as_of=TODAY)
+
+        data = self.payables(company_id=str(self.company.id))
+
+        self.assertEqual(
+            Decimal(data['gr_ir_total']),
+            Decimal(aged['totals']['gr_ir_total']).quantize(Decimal('0.01')))
+        self.assertEqual(
+            Decimal(data['ap']['total']),
+            Decimal(aged['totals']['invoiced_ap_total']).quantize(Decimal('0.01')))
+        self.assertEqual(data['suppliers'][0]['label'], self.supplier.supplier_name)
+
+    def test_a_single_company_grant_needs_no_selection(self):
+        data = self.payables()
+
+        self.assertNotIn('needs_company', data)
+        self.assertEqual(data['bills']['pending_approval']['count'], 0)
+
+    def test_a_wider_grant_must_choose(self):
+        data = self.payables(companies=(self.company.id, 'another'))
+
+        self.assertTrue(data['needs_company'])
+
+
+class WorkQueueTest(ProcurementServiceTestBase):
+
+    def work(self, denied=()):
+        context = mock.Mock()
+        context.scoped_company_ids = (self.company.id,)
+        context.as_of = TODAY
+        context.has = lambda feature, action='view': (feature, action) not in denied
+        return WorkQueue(context).build()['data']
+
+    def keys(self, **kwargs):
+        return {group['key']: group for group in self.work(**kwargs)['groups']}
+
+    def test_a_draft_order_is_work_for_someone_who_can_submit_it(self):
+        self._order('WQ-DRAFT-001', status=PurchaseOrderStatusChoices.DRAFT)
+
+        group = self.keys()['po_drafts']
+
+        self.assertEqual(group['count'], 1)
+        self.assertEqual(group['params'], {'status': 'DRAFT'})
+
+    def test_and_is_not_offered_to_someone_who_cannot(self):
+        self._order('WQ-DRAFT-002', status=PurchaseOrderStatusChoices.DRAFT)
+
+        self.assertNotIn('po_drafts', self.keys(denied={('purchase-order', 'submit')}))
+
+    def test_an_open_payable_is_a_receipt_to_bill(self):
+        self._build_approved_grn('WQ1', received_qty='10.000')
+
+        self.assertEqual(self.keys()['receipts_to_bill']['count'], 1)
+
+    def test_a_fully_billed_payable_is_not(self):
+        _, _, payable = self._build_approved_grn('WQ2', received_qty='10.000')
+        payable.billed_amount = payable.gross_amount
+        payable.save(update_fields=['billed_amount'])
+
+        self.assertNotIn('receipts_to_bill', self.keys())
+
+    def test_an_approved_order_awaits_delivery(self):
+        self._order('WQ-OPEN-001', status=PurchaseOrderStatusChoices.APPROVED)
+
+        # The fixture's own order is FULLY_RECEIVED, so it is not counted.
+        self.assertEqual(self.keys()['orders_to_receive']['count'], 1)
+
+    def test_no_grant_means_no_queries_and_no_groups(self):
+        with self.assertNumQueries(0):
+            data = self.work(denied=set(GRANTS))
+
+        self.assertEqual(data['groups'], [])
+
+    def test_every_grant_costs_at_most_seven_queries(self):
+        with self.assertNumQueries(7):
+            self.work()
+
+    def test_held_is_the_cache_fingerprint(self):
+        context = mock.Mock()
+        context.has = lambda feature, action='view': feature == 'vendor-bill'
+
+        self.assertEqual(
+            WorkQueue(context).held(),
+            (('vendor-bill', 'create'), ('vendor-bill', 'submit')))

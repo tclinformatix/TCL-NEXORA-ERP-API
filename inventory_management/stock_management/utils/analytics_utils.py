@@ -23,7 +23,7 @@ from inventory_management.stock_management.models import (
     InventoryStockLedger, WarehouseStockBalance, StockStatus, StockMovementType,
 )
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
-from inventory_management.warehouse_management.models import Warehouse
+from inventory_management.warehouse_management.utils.warehouse_scope import WarehouseScope
 
 _ZERO = Decimal('0')
 
@@ -43,11 +43,21 @@ class InventoryAnalyticsUtils:
     def __init__(self, request):
         self.request = request
         self.user_company,self.user_companies = self.user_access_service_utils.get_user_company()
-        self.user_locations = self.user_access_service_utils.get_user_location()[1]
 
     @property
     def user_access_service_utils(self):
         return UserAccessServiceUtils(self.request)
+
+    def _scope(self, company_id):
+        """
+        The warehouses this caller may see in `company_id`.
+
+        The company check alone let a location-restricted user read the stock of
+        every warehouse in the company. Valuation, ageing and ABC now narrow to
+        the caller's locations (and to project-less company stores); GL
+        reconciliation does not -- see there.
+        """
+        return WarehouseScope.for_request(self.request, [company_id])
 
     def _company_id(self, params):
         """
@@ -73,13 +83,12 @@ class InventoryAnalyticsUtils:
             information['stock_statuses'] = dict(StockStatus.choices)
             information['comapanies'] = CompanyModelSnapshotListSerializer(self.user_companies, many=True).data
             if company_id:
-                # Same check as every analytic below. The location filter that
-                # follows narrows the leak but does not close it: a warehouse of
-                # another company standing in a location this caller does hold
-                # would still be named.
+                # Same check as every analytic below. The list is the shared
+                # warehouse scope: owned by this company, and in a granted
+                # location unless it has no project (a central store) at all.
                 SystemManager._check_user_company_permission(self.user_companies, company_id)
-                information['warehouses'] = list(Warehouse.objects.filter(project__project_type__company__id=company_id,
-                                                                          project__project_location__in=self.user_locations).values('id','code','name'))
+                information['warehouses'] = list(
+                    self._scope(company_id).warehouses().order_by('name').values('id', 'code', 'name'))
             return information
         except Exception:
             raise
@@ -89,7 +98,8 @@ class InventoryAnalyticsUtils:
     def valuation(self, params):
         """On-hand value by item, with category/warehouse/status rollups."""
         company_id = self._company_id(params)
-        qs = WarehouseStockBalance.objects.filter(company__id=company_id)
+        qs = self._scope(company_id).narrow(
+            WarehouseStockBalance.objects.filter(company__id=company_id))
         if params.get('warehouse'):
             qs = qs.filter(warehouse_id=params['warehouse'])
         if params.get('stock_status'):
@@ -171,9 +181,9 @@ class InventoryAnalyticsUtils:
         layers under weighted-average). Buckets: 0-30, 31-60, 61-90, 90+.
         """
         company_id = self._company_id(params)
-        balances = WarehouseStockBalance.objects.filter(
+        balances = self._scope(company_id).narrow(WarehouseStockBalance.objects.filter(
             company__id=company_id, stock_status=StockStatus.AVAILABLE, quantity__gt=0,
-        ).select_related('item', 'warehouse')
+        )).select_related('item', 'warehouse')
         if params.get('warehouse'):
             balances = balances.filter(warehouse_id=params['warehouse'])
 
@@ -218,10 +228,10 @@ class InventoryAnalyticsUtils:
         date_from = params.get('date_from') or (date.today() - timedelta(days=365))
         date_to = params.get('date_to') or date.today()
 
-        qs = InventoryStockLedger.objects.filter(
+        qs = self._scope(company_id).narrow(InventoryStockLedger.objects.filter(
             company__id=company_id, movement_type__in=_CONSUMPTION_TYPES,
             is_reversal=False, date__gte=date_from, date__lte=date_to,
-        )
+        ))
         if params.get('warehouse'):
             qs = qs.filter(warehouse_id=params['warehouse'])
 
@@ -249,6 +259,11 @@ class InventoryAnalyticsUtils:
         Compare the inventory subledger value against the GL inventory account balance.
         Subledger = Σ WarehouseStockBalance.total_value (company).
         GL        = Σ (debit − credit) on the categories' inventory_accounts.
+
+        Deliberately NOT narrowed to the caller's warehouse scope. The GL has no
+        location dimension, so comparing a location-narrowed subledger against
+        the whole-company control account would report a variance that does not
+        exist. It is a company-level control, gated as one.
         """
         company_id = self._company_id(params)
 

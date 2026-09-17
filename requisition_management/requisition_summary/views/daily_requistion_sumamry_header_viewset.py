@@ -108,6 +108,18 @@ class DailyRequisitionSummaryHeaderViewset(viewsets.ViewSet):
             logger.error(f"Error fetching summarize status: {flatten_error(e)}", exc_info=True)
             return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @require_hrm_permission('top-sheet', 'view')
+    @action(detail=False, methods=["GET"], url_path="analytics", permission_classes=[IsAuthenticated])
+    def summarizer_analytics(self, request):
+        try:
+            data = self._utils(request).summarizer_analytics()
+            return Response(data, status=status.HTTP_200_OK)
+        except (ValidationError, ValueError) as e:
+            return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error building summarizer analytics: {flatten_error(e)}", exc_info=True)
+            return Response({"error": flatten_error(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
     @require_hrm_permission('top-sheet', 'audit-view')
     @action(detail=True, methods=["GET"], url_path="history", permission_classes=[IsAuthenticated])
     def get_header_history(self, request, pk=None):

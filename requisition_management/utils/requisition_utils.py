@@ -707,10 +707,11 @@ class RequisitionUtils:
         Compute statistics for a filtered requisition queryset.
         Called before pagination so stats cover all matched records.
         """
-        from django.db.models import Sum, Count, Q
+        from django.db.models import BooleanField, Case, Count, Sum, Value, When
         from django.utils import timezone
 
         today = timezone.now().date()
+        overdue_statuses = ['SUBMITTED', 'APPROVED']
 
         # Build a clean, annotation-free queryset scoped to the same records.
         # The incoming queryset may carry select_related, prefetch_related, and
@@ -719,136 +720,121 @@ class RequisitionUtils:
         # aggregate when running values().annotate() or aggregate() on it.
         # Filtering by PK via a subquery preserves the same record set without
         # any of that extra queryset state.
-        clean_qs = Requisition.objects.filter(pk__in=queryset.values('pk'))
+        requisition_ids = queryset.values('pk')
+        clean_qs = Requisition.objects.filter(pk__in=requisition_ids)
 
-        # Amounts are computed by summing line_items__line_total (same source
-        # as Requisition.calculate_total_amount). Referencing total_amount
-        # directly triggers "is an aggregate" in this queryset context.
-        # Traversing to line_items creates a LEFT JOIN, so Count needs
-        # distinct=True to avoid row duplication from multi-line requisitions.
-        totals = clean_qs.aggregate(
-            total_count=Count('id', distinct=True),
-            total_amount=Sum('line_items__line_total'),
-            raised_for_po_count=Count(
-                'id',
-                filter=Q(raised_for_purchase_order=True),
-                distinct=True,
-            ),
-            raised_for_po_amount=Sum(
-                'line_items__line_total',
-                filter=Q(raised_for_purchase_order=True),
-            ),
-            not_raised_for_po_count=Count(
-                'id',
-                filter=Q(raised_for_purchase_order=False),
-                distinct=True,
-            ),
-            not_raised_for_po_amount=Sum(
-                'line_items__line_total',
-                filter=Q(raised_for_purchase_order=False),
-            ),
-            overdue_count=Count(
-                'id',
-                filter=Q(
-                    requisition_status__in=['SUBMITTED', 'APPROVED'],
-                    required_by_date__lt=today,
-                ),
-                distinct=True,
-            ),
-            overdue_amount=Sum(           # ← add this
-                'line_items__line_total',
-                filter=Q(
-                    requisition_status__in=['SUBMITTED', 'APPROVED'],
-                    required_by_date__lt=today,
-                ),
-            ),
+        # Every figure below is a requisition count or a line-total sum within a
+        # few dimensions, so two GROUP BY queries answer all of them: counts over
+        # requisitions alone, and line totals over line items, grouped the same way.
+        # This used to be five queries, each LEFT JOINing every line item and
+        # undoing the fan-out with COUNT(DISTINCT). Amounts are summed from
+        # line_total, the same source as Requisition.calculate_total_amount.
+        count_rows = (
+            clean_qs
+            .annotate(overdue=Case(
+                When(requisition_status__in=overdue_statuses, required_by_date__lt=today, then=Value(True)),
+                default=Value(False), output_field=BooleanField(),
+            ))
+            .order_by()
+            .values('project__project_code', 'project__project_name', 'requisition_status',
+                    'priority', 'raised_for_purchase_order', 'overdue')
+            .annotate(count=Count('id'))
+        )
+        amount_rows = (
+            RequisitionLineItem._base_manager
+            .filter(requisition__in=requisition_ids)
+            .annotate(overdue=Case(
+                When(requisition__requisition_status__in=overdue_statuses,
+                     requisition__required_by_date__lt=today, then=Value(True)),
+                default=Value(False), output_field=BooleanField(),
+            ))
+            .order_by()
+            .values('requisition__project__project_code', 'requisition__project__project_name',
+                    'requisition__requisition_status', 'requisition__priority',
+                    'requisition__raised_for_purchase_order', 'overdue')
+            .annotate(amount=Sum('line_total'))
         )
 
-        # Status breakdown — single GROUP BY query
-        overdue_project_breakdown = [
-            {
-                'project_code': row['project__project_code'],
-                'project_name': row['project__project_name'],
-                'count': row['count'],
-                'total_amount': float(row['amount'] or 0),
-            }
-            for row in clean_qs.filter(
-                requisition_status__in=['SUBMITTED', 'APPROVED'],
-                required_by_date__lt=today,
-            ).values('project__project_code', 'project__project_name').annotate(
-                count=Count('id', distinct=True),
-                amount=Sum('line_items__line_total'),
-            ).order_by('-count')
-        ]
+        # Each bucket holds {'count', 'amount'}; amount stays None while no line
+        # total has been added, as SQL SUM over no rows does.
+        buckets = {}
 
-        status_rows = {
-            row['requisition_status']: row
-            for row in clean_qs.values('requisition_status').annotate(
-                count=Count('id', distinct=True),
-                amount=Sum('line_items__line_total'),
-            )
-        }
+        def add(bucket, key, count=0, amount=None):
+            entry = buckets.setdefault(bucket, {}).setdefault(key, {'count': 0, 'amount': None})
+            entry['count'] += count
+            if amount is not None:
+                entry['amount'] = amount if entry['amount'] is None else entry['amount'] + amount
+
+        def fold(project_code, project_name, status_key, priority, raised, overdue, count=0, amount=None):
+            add('totals', 'all', count, amount)
+            add('totals', 'raised_for_po' if raised else 'not_raised_for_po', count, amount)
+            add('status', status_key, count, amount)
+            add('priority', priority, count, amount)
+            add('project', (project_code, project_name), count, amount)
+            if overdue:
+                add('totals', 'overdue', count, amount)
+                add('overdue_project', (project_code, project_name), count, amount)
+
+        for row in count_rows:
+            fold(row['project__project_code'], row['project__project_name'], row['requisition_status'],
+                 row['priority'], row['raised_for_purchase_order'], row['overdue'], count=row['count'])
+        for row in amount_rows:
+            fold(row['requisition__project__project_code'], row['requisition__project__project_name'],
+                 row['requisition__requisition_status'], row['requisition__priority'],
+                 row['requisition__raised_for_purchase_order'], row['overdue'], amount=row['amount'])
+
+        empty = {'count': 0, 'amount': None}
+
+        def figure(bucket, key):
+            entry = buckets.get(bucket, {}).get(key, empty)
+            return {'count': entry['count'], 'total_amount': float(entry['amount'] or 0)}
+
+        def projects(bucket, sort_key):
+            return [
+                {
+                    'project_code': project_code,
+                    'project_name': project_name,
+                    'count': entry['count'],
+                    'total_amount': float(entry['amount'] or 0),
+                }
+                for (project_code, project_name), entry in sorted(
+                    buckets.get(bucket, {}).items(), key=sort_key,
+                )
+            ]
+
         status_breakdown = {
-            key: {
-                'label': label,
-                'count': status_rows.get(key, {}).get('count', 0) or 0,
-                'total_amount': float(status_rows.get(key, {}).get('amount') or 0),
-            }
+            key: {'label': label, **figure('status', key)}
             for key, label in Requisition.REQUISITION_STATUS
         }
-
-        # Priority breakdown — single GROUP BY query
-        priority_rows = {
-            row['priority']: row
-            for row in clean_qs.values('priority').annotate(
-                count=Count('id', distinct=True),
-                amount=Sum('line_items__line_total'),
-            )
-        }
         priority_breakdown = {
-            key: {
-                'label': label,
-                'count': priority_rows.get(key, {}).get('count', 0) or 0,
-                'total_amount': float(priority_rows.get(key, {}).get('amount') or 0),
-            }
+            key: {'label': label, **figure('priority', key)}
             for key, label in Requisition.PRIORITY_CHOICES
         }
 
-        # Project breakdown — ordered by amount descending
-        project_breakdown = [
-            {
-                'project_code': row['project__project_code'],
-                'project_name': row['project__project_name'],
-                'count': row['count'],
-                'total_amount': float(row['amount'] or 0),
-            }
-            for row in clean_qs.values(
-                'project__project_code', 'project__project_name'
-            ).annotate(
-                count=Count('id', distinct=True),
-                amount=Sum('line_items__line_total'),
-            ).order_by('-amount')
-        ]
+        # Project breakdown — amount descending, with no-line projects first as
+        # Postgres sorts NULL amounts in a descending ORDER BY.
+        project_breakdown = projects('project', lambda item: (
+            item[1]['amount'] is not None, -(item[1]['amount'] or 0), str(item[0]),
+        ))
+        overdue_project_breakdown = projects('overdue_project', lambda item: (
+            -item[1]['count'], str(item[0]),
+        ))
 
+        totals = figure('totals', 'all')
+        overdue = figure('totals', 'overdue')
         return {
-            'total_count': totals['total_count'] or 0,
-            'total_amount': float(totals['total_amount'] or 0),
+            'total_count': totals['count'],
+            'total_amount': totals['total_amount'],
             'status_breakdown': status_breakdown,
             'priority_breakdown': priority_breakdown,
             'po_stats': {
-                'raised_for_po': {
-                    'count': totals['raised_for_po_count'] or 0,
-                    'total_amount': float(totals['raised_for_po_amount'] or 0),
-                },
-                'not_raised_for_po': {
-                    'count': totals['not_raised_for_po_count'] or 0,
-                    'total_amount': float(totals['not_raised_for_po_amount'] or 0),
-                },
+                'raised_for_po': figure('totals', 'raised_for_po'),
+                'not_raised_for_po': figure('totals', 'not_raised_for_po'),
             },
             'project_breakdown': project_breakdown,
             'overdue_stats': {
-                'count': totals['overdue_count'] or 0,
-                'total_amount': float(totals['overdue_amount'] or 0),
+                'count': overdue['count'],
+                'total_amount': overdue['total_amount'],
                 'project_breakdown': overdue_project_breakdown,
             }
         }

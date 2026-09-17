@@ -322,13 +322,12 @@ class JournalEntryViewset(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='voucher-workflow-role', permission_classes=[IsAuthenticated])
     def voucher_workflow_role(self, request):
         """
-        What this user may do to a voucher here, and which statuses the list should open on.
+        What this user may do to a voucher here.
 
         The voucher feature has one `submit` action covering both raising and posting, so the
         posting power is not a permission — it is being a signatory on the company's voucher
-        chain. The page asks here rather than guessing, and uses the answer to default its
-        status filter: drafts for someone who submits, submitted-and-reversed for someone who
-        posts.
+        chain. The voucher details page asks here rather than guessing, to decide whether to
+        offer a direct Post.
         """
         try:
             company_id = request.query_params.get('company_id')

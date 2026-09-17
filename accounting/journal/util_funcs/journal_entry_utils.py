@@ -83,17 +83,37 @@ class JournalEntryUtils:
             logger.error(f"Error getting Utility Informations from JournalUtils: {str(e)}",exc_info=True)
             raise
 
-    def get_accounting_configuration_information(self):
-        """Returns the journals based on a company"""
+    def _requested_company(self):
+        """
+        The company named by the ``company_id`` query param, checked against the
+        user's companies; None when the param is absent.
+
+        Each utility read below used to repeat this check and a company lookup.
+        It is resolved once per instance, from the permission-checked company list.
+        """
         company_uuid = self.request.query_params.get('company_id')
-        if company_uuid:
+        if not company_uuid:
+            return None
+        if getattr(self, '_requested_company_cache', None) is None:
             user_allowed_companies = self.user_access_service_utils.get_user_company()[1]
             SystemManager._check_user_company_permission(user_allowed_companies,company_uuid)
-            try:
-                company = CompanyModelSnapShot.objects.get(id=company_uuid)
-            except CompanyModelSnapShot.DoesNotExist:
-                logger.error(f"Error getting company with this uuid: {company_uuid}",exc_info=True)
-                raise
+            company = next(
+                (allowed for allowed in user_allowed_companies if str(allowed.id) == str(company_uuid)),
+                None,
+            )
+            if company is None:
+                try:
+                    company = CompanyModelSnapShot.objects.get(id=company_uuid)
+                except CompanyModelSnapShot.DoesNotExist:
+                    logger.error(f"Error getting company with this uuid: {company_uuid}",exc_info=True)
+                    raise
+            self._requested_company_cache = company
+        return self._requested_company_cache
+
+    def get_accounting_configuration_information(self):
+        """Returns the journals based on a company"""
+        company = self._requested_company()
+        if company is not None:
             try:
                 configuration = CompanyAccountingConfig.objects.get(company=company)
             except CompanyAccountingConfig.DoesNotExist:
@@ -104,34 +124,23 @@ class JournalEntryUtils:
     def get_journal(self):
         """Returns the journals based on a company"""
         from ..serializers import JournalSerializer
-        company_uuid = self.request.query_params.get('company_id')
-        if company_uuid:
-            user_allowed_companies = self.user_access_service_utils.get_user_company()[1]
-            SystemManager._check_user_company_permission(user_allowed_companies,company_uuid)
-            try:
-                company = CompanyModelSnapShot.objects.get(id=company_uuid)
-            except CompanyModelSnapShot.DoesNotExist:
-                logger.error(f"Error getting company with this uuid: {company_uuid}",exc_info=True)
-                raise
-            journal = Journal.objects.filter(company=company).order_by('name','-created_at')
+        company = self._requested_company()
+        if company is not None:
+            # The serializer reads each journal's company and default currency.
+            journal = (Journal.objects.filter(company=company)
+                       .select_related('company', 'default_currency')
+                       .order_by('name','-created_at'))
             return JournalSerializer(journal,many=True).data
         return {}
-    
+
     def get_fiscal_year_and_periods(self):
         """Returns the fiscal years and periods based on a company"""
-        company_uuid = self.request.query_params.get('company_id')
-        if company_uuid:
-            user_allowed_companies = self.user_access_service_utils.get_user_company()[1]
-            SystemManager._check_user_company_permission(user_allowed_companies,company_uuid)
-            try:
-                company = CompanyModelSnapShot.objects.get(id=company_uuid)
-            except CompanyModelSnapShot.DoesNotExist:
-                logger.error(f"Error getting company with this uuid: {company_uuid}",exc_info=True)
-                raise
-            fiscal_yrs = FiscalYear.objects.filter(company=company)
+        company = self._requested_company()
+        if company is not None:
+            fiscal_yrs = FiscalYear.objects.filter(company=company).prefetch_related('fiscal_periods')
             fiscal_years = [
                 {
-                    f'{yrs.start_date} - {yrs.end_date}': FiscalPeriodSerializer(FiscalPeriod.objects.filter(fiscal_year=yrs),many=True).data
+                    f'{yrs.start_date} - {yrs.end_date}': FiscalPeriodSerializer(yrs.fiscal_periods.all(),many=True).data
                 }
                 for yrs in fiscal_yrs
             ]
@@ -140,15 +149,8 @@ class JournalEntryUtils:
     
     def get_currency(self):
         """Returns the current based on company"""
-        company_uuid = self.request.query_params.get('company_id')
-        if company_uuid:
-            user_allowed_companies = self.user_access_service_utils.get_user_company()[1]
-            SystemManager._check_user_company_permission(user_allowed_companies,company_uuid)
-            try:
-                company = CompanyModelSnapShot.objects.get(id=company_uuid)
-            except CompanyModelSnapShot.DoesNotExist:
-                logger.error(f"Error getting company with this uuid: {company_uuid}",exc_info=True)
-                raise
+        company = self._requested_company()
+        if company is not None:
             currency = Currency.objects.filter(company=company)
             return CurrencyListSerializer(currency,many=True).data
         return {}
@@ -302,17 +304,12 @@ class JournalEntryUtils:
 
     def voucher_workflow_role(self, company_id):
         """
-        What this user may do to a voucher in this company, and what the list should open on.
+        What this user may do to a voucher in this company.
 
         There is no separate "post" permission — `voucher-management.submit` covers raising a
         voucher, and a voucher reaches POSTED when the last signatory approves it. So the
         posting power is not a permission at all: it is *being a signatory on the voucher
         chain*, which is what this reads.
-
-        The point is the default filter. A submitter opening the voucher list wants the
-        drafts they still have to send; an approver wants what is waiting on them, plus what
-        has been reversed and may need re-raising. Opening both on the same unfiltered list
-        makes each of them scroll past the other's work.
 
         Read-only against the signatory layer — nothing here changes an engine, a layer or an
         approval.
@@ -365,11 +362,6 @@ class JournalEntryUtils:
         return {
             'can_post': can_post,
             'has_signatory_engine': engine is not None,
-            # A poster looks at what is waiting on them and at what came back off the
-            # ledger; everyone else looks at what they still have to send.
-            'default_statuses': (
-                ['SUBMITTED', 'RESUBMITTED', 'REVERSED'] if can_post else ['DRAFT']
-            ),
         }
 
     def get_journal_entries(self):

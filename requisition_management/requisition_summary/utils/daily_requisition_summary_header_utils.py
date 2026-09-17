@@ -10,7 +10,7 @@ from audit.utils import _format_field_name, _format_change_display
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from snapshot.serializers import CompanyModelSnapshotListSerializer
 from django.utils import timezone
-from ..models import DailyRequisitionSummaryHeader
+from ..models import DailyRequisitionSummaryHeader, DailyRequisitionSummaryLineItem, SummaryStatus
 from ..serializer.daily_requisition_summary_header_serializer import (
     DailyRequisitionSummaryHeaderListSerializer,
     DailyRequisitionSummaryHeaderDetailSerializer,
@@ -19,7 +19,12 @@ from ..serializer.daily_requisition_summary_header_serializer import (
 )
 from django.core.cache import cache
 from project_management.models import Project
-from ..tasks.summary_task import summarize_requisition, SUMMARIZING_CACHE_KEY, SUMMARIZING_CACHE_TTL
+import hashlib
+from ..tasks.summary_task import (
+    summarize_requisition, SUMMARIZING_CACHE_KEY, SUMMARIZING_CACHE_TTL,
+    SUMMARIZE_PROGRESS_KEY, SUMMARIZE_PROGRESS_TTL, SUMMARY_ANALYTICS_VERSION_KEY, time_budget_for,
+)
+from .summarizer_analytics import SummarizerAnalytics, SUMMARY_ANALYTICS_TTL
 logger = logging.getLogger(__name__)
 
 
@@ -51,7 +56,7 @@ class DailyRequisitionSummaryHeaderUtils:
 
     def _get_dates(self,company_id):
         try:
-            summary_header_dates = list(DailyRequisitionSummaryHeader.objects.filter(project__project_type__company__id=company_id).values('date'))
+            summary_header_dates = list(DailyRequisitionSummaryHeader.objects.with_line_items().filter(project__project_type__company__id=company_id).values('date'))
             return summary_header_dates
         except Exception:
             raise
@@ -69,11 +74,10 @@ class DailyRequisitionSummaryHeaderUtils:
             if not company_id:
                 raise ValidationError("Company ID is required")
 
-            qs = DailyRequisitionSummaryHeader.objects.filter(
+            qs = DailyRequisitionSummaryHeader.objects.with_line_items().filter(
                 project__project_type__company__id=company_id,
                 project__project_location__in=self.user_locations,
-                is_summarized = True
-            )
+            ).select_related("project")
 
             project_id = self.request.query_params.get("project_id")
             date = self.request.query_params.get("date")
@@ -94,6 +98,11 @@ class DailyRequisitionSummaryHeaderUtils:
                     | Q(project__project_code__icontains=search)
                 )
 
+            # Headers nobody has summarized yet stay off the sheet; they only count
+            # towards what the Generate button has to do.
+            unsummarized_count = qs.filter(is_summarized=False).count()
+            qs = qs.filter(is_summarized=True)
+
             totals = qs.aggregate(
                 grand_total_requisition_amount=Sum("total_requisition_amount"),
                 grand_already_paid_amount=Sum("alread_paid_amount"),
@@ -107,6 +116,13 @@ class DailyRequisitionSummaryHeaderUtils:
                 "grand_total_requisition_amount": totals["grand_total_requisition_amount"] or 0,
                 "grand_already_paid_amount": totals["grand_already_paid_amount"] or 0,
                 "grand_total_requisition_due_amount": totals["grand_total_requisition_due_amount"] or 0,
+                "unsummarized_count": unsummarized_count,
+                # Hand-edited rows keep their badge but aren't work for the Generate button,
+                # which never overwrites them.
+                "stale_count": sum(
+                    1 for row in serializer.data
+                    if row.get("is_stale") and row.get("summary_status") != SummaryStatus.MANUAL
+                ),
             }
 
         except Exception:
@@ -156,6 +172,13 @@ class DailyRequisitionSummaryHeaderUtils:
             serializer.is_valid(raise_exception=True)
             updated = serializer.save()
 
+            if "particulars" in serializer.validated_data and (updated.particulars or "").strip() != (old_data["particulars"] or "").strip():
+                # Written by hand against the lines as they are now: keep it out of date-wide
+                # runs, and don't flag it stale for lines it has already seen.
+                updated.summary_status = SummaryStatus.MANUAL
+                updated.summarized_at = timezone.now()
+                updated.save(update_fields=["summary_status", "summarized_at", "updated_at"])
+
             changes = self.audit_logger._get_changes(
                 old_data=old_data,
                 new_data=DailyRequisitionSummaryHeaderDetailSerializer(updated).data,
@@ -194,14 +217,44 @@ class DailyRequisitionSummaryHeaderUtils:
             date = self.request.data.get('date')
             if not date:
                 raise ValidationError("Date is required.")
-            if cache.get(SUMMARIZING_CACHE_KEY.format(date=date)):
+            force = str(self.request.data.get('force', '')).lower() in ('1', 'true', 'yes')
+            header_ids = [int(pk) for pk in (self.request.data.get('header_ids') or []) if str(pk).isdigit()] or None
+            if header_ids:
+                header_ids = list(DailyRequisitionSummaryHeader.objects.filter(
+                    pk__in=header_ids, date=date,
+                    project__project_type__company__in=self.user_companies,
+                    project__project_location__in=self.user_locations,
+                ).values_list("pk", flat=True))
+                if not header_ids:
+                    raise ValidationError("None of the selected summaries belong to this date or to a project you can access.")
+            total = DailyRequisitionSummaryHeader.objects.with_line_items().filter(date=date).count()
+            if not total:
+                raise ValidationError(f"There are no daily site requisitions on {date} to summarize.")
+            item_count = DailyRequisitionSummaryLineItem.objects.filter(summary_header__date=date).count()
+            budget = time_budget_for(item_count)
+            # add() is atomic, so two clicks can't both start a run. The lock outlives the
+            # task's hard limit, so a killed worker still releases it.
+            if not cache.add(SUMMARIZING_CACHE_KEY.format(date=date), True, timeout=max(SUMMARIZING_CACHE_TTL, budget + 120)):
                 raise ValidationError(f"Summarization for {date} is already in progress. Please wait until it completes.")
-            DailyRequisitionSummaryHeader.objects.filter(date=date).update(is_summarized=False)
-            logger.info(f"Summarized status set to false")
-            cache.set(SUMMARIZING_CACHE_KEY.format(date=date), True, timeout=SUMMARIZING_CACHE_TTL)
-            task = summarize_requisition.delay(date)
-            logger.info(f"Summary for daily requisition summary header for date: {date} is being generated.")
-            return {"task_id": task.id, "status": "PENDING", "message": f"Summary generation queued for date: {date}"}
+            cache.set(
+                SUMMARIZE_PROGRESS_KEY.format(date=date),
+                {"date": date, "status": "QUEUED", "total": len(header_ids) if header_ids else total, "items": item_count, "done": 0, "skipped": 0, "kept": 0,
+                 "fallback": 0, "failed": 0, "current": [], "completed_ids": [], "message": ""},
+                SUMMARIZE_PROGRESS_TTL,
+            )
+            try:
+                task = summarize_requisition.apply_async(
+                    args=[date],
+                    kwargs={"force": force, "header_ids": header_ids, "time_budget": budget},
+                    soft_time_limit=budget,
+                    time_limit=budget + 60,
+                )
+            except Exception:
+                cache.delete(SUMMARIZING_CACHE_KEY.format(date=date))
+                cache.delete(SUMMARIZE_PROGRESS_KEY.format(date=date))
+                raise
+            logger.info(f"Summary for daily requisition summary header for date: {date} is being generated (force={force}).")
+            return {"task_id": task.id, "status": "QUEUED", "message": f"Summary generation queued for date: {date}"}
         except Exception:
             raise
 
@@ -210,10 +263,37 @@ class DailyRequisitionSummaryHeaderUtils:
             date = self.request.query_params.get('date')
             if not date:
                 raise ValidationError("date is required.")
-            is_generating = cache.get(SUMMARIZING_CACHE_KEY.format(date=date), default=False)
-            if is_generating:
-                return {"date": date, "status": "PENDING"}
-            return {"date": date, "status": "SUCCESS"}
+            progress = cache.get(SUMMARIZE_PROGRESS_KEY.format(date=date)) or {}
+            running = bool(cache.get(SUMMARIZING_CACHE_KEY.format(date=date)))
+            status = progress.get("status") or ("RUNNING" if running else "IDLE")
+            if not running and status in ("QUEUED", "RUNNING"):
+                # The lock expired without the task reporting back: the worker died.
+                status = "FAILED"
+                progress["message"] = progress.get("message") or "The summarizer stopped without reporting. Check the Celery worker."
+            # Old clients read PENDING / SUCCESS.
+            legacy = "PENDING" if running else "SUCCESS"
+            return {**progress, "date": date, "status": legacy, "state": status, "is_running": running}
+        except Exception:
+            raise
+
+    def summarizer_analytics(self):
+        try:
+            company_id = self.request.query_params.get("company_id")
+            if not company_id:
+                raise ValidationError("Company ID is required")
+            date = self.request.query_params.get("date") or timezone.localdate().isoformat()
+            if str(company_id) not in {str(c.pk) for c in self.user_companies}:
+                raise ValidationError("You do not have access to this company.")
+            location_ids = sorted(str(getattr(loc, 'pk', loc)) for loc in self.user_locations)
+            version = cache.get(SUMMARY_ANALYTICS_VERSION_KEY, 0)
+            key = "summary_analytics:" + hashlib.sha1(
+                f"{version}|{company_id}|{date}|{','.join(location_ids)}".encode()
+            ).hexdigest()
+            data = cache.get(key)
+            if data is None:
+                data = SummarizerAnalytics(company_id, self.user_locations).build(date)
+                cache.set(key, data, SUMMARY_ANALYTICS_TTL)
+            return data
         except Exception:
             raise
 

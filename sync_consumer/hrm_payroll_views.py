@@ -792,6 +792,11 @@ class HRMPayrollChequeBooksView(HRMPayrollBaseView):
     left out entirely rather than listed and refused: a picker that offers something which
     cannot be chosen is a worse answer than a short list.
 
+    Which books qualify is ``drawable_cheque_books`` — the same account conditions as
+    ``HRMPayrollBankAccountsView`` (active, ACTIVE status, tagged ledger), shared with the
+    posting guard so the list and the posting cannot disagree. With ``bank_account_id`` the
+    list is that account's drawable books only, so picking "Drawn On" first narrows it.
+
     ``next_cheque_number`` is what the cheque will actually be numbered if the user leaves
     the number blank, so the modal can show it before anything is committed.
     """
@@ -800,17 +805,17 @@ class HRMPayrollChequeBooksView(HRMPayrollBaseView):
 
     def get(self, request):
         try:
-            from accounting.cheque_management.models import (
-                ChequeBook, ChequeBookStatus, ChequeLeafStatus,
+            from accounting.cheque_management.models import ChequeLeafStatus
+            from accounting.payroll_accounting.utils.payment_mechanism import (
+                drawable_cheque_books,
             )
 
             company = _get_company(request.query_params)
             bank_account_id = request.query_params.get('bank_account_id')
 
             books = (
-                ChequeBook.objects
+                drawable_cheque_books(company)
                 .select_related('bank_account', 'bank_account__bank')
-                .filter(bank_account__company=company, status=ChequeBookStatus.ACTIVE)
                 .order_by('bank_account__account_number', 'cheque_book_no')
             )
             if bank_account_id:

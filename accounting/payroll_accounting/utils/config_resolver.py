@@ -138,11 +138,19 @@ def get_disbursement_blockers(company, config):
 
 
 def get_active_employees(company):
-    """Employees payroll would post for — the population config-status is judged against."""
+    """Employees payroll would post for — the population config-status is judged against.
+
+    Keyed on ``employee_status``, the field HRM actually decides payment on, and not on
+    ``health``. The two normally move together — ``upsert_employee`` derives one from the
+    other — but a snapshot HRM no longer sends is never revisited by the sync and keeps
+    whatever ``health`` it was first written with. Judging readiness on ``health`` let such
+    a row (a migration artefact that exists in no HRM feed) block the ledger for someone
+    HRM would never pay, and made ERP's active count disagree with HRM's by exactly it.
+    """
     from snapshot.models import EmployeeModelSnapshot
 
     return EmployeeModelSnapshot.objects.filter(
-        company_reference_id=company.reference_id, health='active',
+        company_reference_id=company.reference_id, employee_status='Active',
     ).order_by('employee_id')
 
 
@@ -309,11 +317,12 @@ def payroll_location_ref(employee):
 
 class CostCenterMap:
     """
-    Cost centers resolved per employee and per working location, plus why any of them failed.
+    Cost centers resolved per employee and per payroll location, plus why any of them failed.
 
-    Two layers, because there are two kinds of answer. ``employee_assignments`` is what a
-    human decided about one person and always wins. The location layer is the automatic
-    derivation for everyone else.
+    Two layers, because there are two kinds of answer. The location layer — the payroll
+    location, salary then working — is the automatic derivation, and it decides first.
+    ``employee_assignments`` is what a human pinned for one person, and is consulted only
+    where that location resolves to nothing; see ``for_employee``.
 
     Behaves like the ``{location_reference_id: CostCenter}`` dict it replaces (``.get()``),
     so location-only callers are unchanged; use ``for_employee()`` to get the full chain.
@@ -336,11 +345,19 @@ class CostCenterMap:
         return self._resolved.get(location_reference_id, default)
 
     def for_employee(self, employee):
-        """The cost center for one employee, or None if they need to be assigned one."""
-        assigned = self.employee_assignments.get(str(getattr(employee, 'pk', employee)))
-        if assigned:
-            return assigned
-        return self._resolved.get(payroll_location_ref(employee))
+        """
+        The cost center for one employee, or None if they need to be assigned one.
+
+        The payroll location (salary, else working) decides, always. A per-employee
+        assignment is consulted only when that location resolves to nothing. It used to
+        be the other way round, and assignments made back when cost centres followed the
+        working location kept charging a transferred employee's salary to their old site
+        long after their salary location said otherwise.
+        """
+        resolved = self._resolved.get(payroll_location_ref(employee))
+        if resolved:
+            return resolved
+        return self.employee_assignments.get(str(getattr(employee, 'pk', employee)))
 
     def reason_for(self, employee):
         """
@@ -374,10 +391,11 @@ def build_cost_center_map(company, config, location_reference_ids, employees=Non
     per-employee assignments. Posting services call this once and then index the result.
 
     The chain, highest priority first:
-      1. ``PayrollEmployeeCostCenter`` — what a human assigned to this specific employee;
-      2. the location's ``CostCenter.is_payroll_default`` active row;
-      3. the location's only active ``CostCenter``, if it has exactly one;
-      4. several active centers and no default → the first by id.
+      1. the payroll location's ``CostCenter.is_payroll_default`` active row;
+      2. the payroll location's only active ``CostCenter``, if it has exactly one;
+      3. several active centers and no default → the first by id;
+      4. ``PayrollEmployeeCostCenter`` — what a human pinned for this specific employee,
+         reached only where the location above yields nothing.
 
     There is no step 5. An employee who falls through all four is left unresolved and
     reported by ``find_unassigned_employees`` so the user can assign one; see
@@ -481,6 +499,7 @@ def find_unassigned_employees(company, config, employees):
         if cost_center_map.for_employee(employee):
             continue
         location_ref = payroll_location_ref(employee)
+        reason = cost_center_map.reason_for(employee)
         unassigned.append({
             'employee_id': str(employee.pk),
             'employee_name': getattr(employee, 'employee_full_name', '') or '',
@@ -490,16 +509,33 @@ def find_unassigned_employees(company, config, employees):
             # the value is now the payroll location (salary-then-working), matching HRM.
             'working_location_id': location_ref or None,
             'working_location_name': cost_center_map.location_names.get(location_ref) or None,
-            'reason': cost_center_map.reason_for(employee),
-            'reason_display': _UNASSIGNED_REASON_TEXT[cost_center_map.reason_for(employee)],
+            'reason': reason,
+            'reason_label': _UNASSIGNED_REASON_LABEL[reason],
+            'reason_display': _UNASSIGNED_REASON_TEXT[reason],
         })
     return unassigned
 
 
+#: The same three reasons as a short chip, for a table cell that cannot hold a sentence.
+#: The wording lives here beside the long form because the assignment screen used to keep
+#: its own copy of these strings, and it drifted: it still read "No working location set"
+#: long after the rule became salary-then-working. The frontend renders what it is given.
+_UNASSIGNED_REASON_LABEL = {
+    'NO_LOCATION': 'No payroll location set',
+    'LOCATION_NOT_SYNCED': 'Location not synced to ERP',
+    'NO_COST_CENTER': 'Location has no cost centre',
+}
+
 _UNASSIGNED_REASON_TEXT = {
-    'NO_LOCATION': 'This employee has no working location set in HRM.',
-    'LOCATION_NOT_SYNCED': 'Their working location has not synced from HRM to ERP yet.',
-    'NO_COST_CENTER': 'Their working location has no active cost center.',
+    'NO_LOCATION': 'This employee has neither a salary location nor a working location set in HRM.',
+    'LOCATION_NOT_SYNCED': (
+        'Their payroll location (salary location, else working location) has not synced '
+        'from HRM to ERP yet.'
+    ),
+    'NO_COST_CENTER': (
+        'Their payroll location (salary location, else working location) has no active '
+        'cost center.'
+    ),
 }
 
 

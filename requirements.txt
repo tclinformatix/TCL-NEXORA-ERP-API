@@ -49,6 +49,7 @@ pydantic==2.13.4
 pydantic_core==2.46.4
 Pygments==2.19.2
 pytest==8.4.2
+pypdfium2==5.13.0
 python-crontab==3.3.0
 python-dateutil==2.9.0.post0
 python-dotenv==1.1.1

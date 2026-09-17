@@ -55,6 +55,13 @@ class InventoryServiceTestBase(BatchBase):
         context.scoped_company_ids = params.get('companies', (self.company.id,))
         context.as_of = params.get('as_of', TODAY)
         context.warehouse_id = params.get('warehouse_id')
+        # Location scope is `tests.analytics.test_warehouse_scope`'s subject;
+        # these tests are about what the checks do with a company, so the
+        # caller sees every location unless a test says otherwise.
+        locations = params.get('locations')
+        context.locations_unrestricted = locations is None
+        context.location_id = None
+        context.scoped_location_ids = tuple(locations or ())
         return InventoryService(context)
 
     def attention(self, **params):
@@ -115,6 +122,14 @@ class CompanyScopeTest(InventoryServiceTestBase):
         access.return_value.get_user_company.return_value = (
             granted[0] if granted else None, granted)
         access.return_value.get_user_location.return_value = (None, [])
+        # The warehouse scope resolves the location grant itself. These tests
+        # are about the COMPANY check, so the caller is location-unrestricted;
+        # `LocationScopeTest` covers the other half.
+        unrestricted = mock.patch(
+            'inventory_management.warehouse_management.utils.warehouse_scope'
+            '.locations_unrestricted', return_value=True)
+        unrestricted.start()
+        self.addCleanup(unrestricted.stop)
         return access
 
     def _dashboard_utils(self, granted, query=None):

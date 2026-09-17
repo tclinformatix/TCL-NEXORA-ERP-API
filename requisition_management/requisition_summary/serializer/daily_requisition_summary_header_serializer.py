@@ -8,6 +8,8 @@ class DailyRequisitionSummaryHeaderListSerializer(serializers.ModelSerializer):
     project_code = serializers.CharField(source="project.project_code", read_only=True)
     project_name = serializers.CharField(source="project.project_name", read_only=True)
     project_short_name = serializers.CharField(source="project.short_name", read_only=True)
+    summary_status_display = serializers.CharField(source="get_summary_status_display", read_only=True)
+    is_stale = serializers.SerializerMethodField()
 
     class Meta:
         model = DailyRequisitionSummaryHeader
@@ -23,7 +25,15 @@ class DailyRequisitionSummaryHeaderListSerializer(serializers.ModelSerializer):
             "alread_paid_amount",
             "total_requisition_due_amount",
             "remarks",
+            "summary_status",
+            "summary_status_display",
+            "summarized_at",
+            "is_stale",
         ]
+
+    def get_is_stale(self, obj):
+        # Lines changed after the particulars were written.
+        return bool(obj.lines_updated_at and (not obj.summarized_at or obj.lines_updated_at > obj.summarized_at))
 
 
 class DailyRequisitionSummaryHeaderDetailSerializer(serializers.ModelSerializer):
@@ -47,6 +57,8 @@ class DailyRequisitionSummaryHeaderDetailSerializer(serializers.ModelSerializer)
             "alread_paid_amount",
             "total_requisition_due_amount",
             "remarks",
+            "summary_status",
+            "summarized_at",
             "line_items",
             "created_at",
             "updated_at"

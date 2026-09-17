@@ -4,7 +4,8 @@ Requisition Line Item — Item-Type / Budget-Linkage Invariant Tests
 requisition_item_type now encodes ONLY budget linkage:
 
   BUDGETED_BOQ_ITEMS → project_work + boq_budgeting_line mandatory (budget tracked)
-  GENERAL_ITEMS      → project_work + boq_budgeting_line must be empty (no budget)
+  GENERAL_ITEMS      → boq_budgeting_line must be empty (no budget); project_work is an
+                       optional informational tag
 
 The invariant is enforced in RequisitionLineItem.clean() for NEW lines or lines on
 a still-editable (DRAFT) requisition; committed/historical lines are exempt so that
@@ -22,6 +23,9 @@ from django.test import TestCase
 from inventory_management.models import UnitOfMeasure, ItemCategory, ItemSubCategory, Item
 from inventory_management.warehouse_management.models import Warehouse
 from project_management.models import ProjectType, Project, ProjectWorks
+from project_management.budgeting_and_estimation.models import (
+    BOQBudgetingHeader, BOQBudgetVersion, BOQBudgetingLine,
+)
 from project_management.budgeting_and_estimation.utils.utils import BudgetUtils
 from requisition_management.models import Requisition, RequisitionLineItem
 from snapshot.models import CompanyModelSnapShot, EmployeeModelSnapshot
@@ -67,6 +71,15 @@ class ItemTypeInvariantBase(TestCase):
             requisition_status=status,
         )
 
+    def _make_boq_line(self):
+        header = BOQBudgetingHeader.objects.create(title="Inv BOQ", created_by=self.employee)
+        version = BOQBudgetVersion.objects.create(budget_header=header, created_by=self.employee)
+        return BOQBudgetingLine.objects.create(
+            boq_budgeting_header=header, version_id=version, boq_item=self.item,
+            boq_item_type='raw_material', planned_quantity=Decimal("100.000"), unit=self.uom,
+            planned_rate=Decimal("5.000"), planned_cost=Decimal("500.000"), consumption=Decimal("0.000"),
+        )
+
     def _new_line(self, requisition, **overrides):
         data = dict(
             requisition=requisition, line_no=1, requisition_item=self.item,
@@ -88,13 +101,26 @@ class TestGeneralItemInvariant(ItemTypeInvariantBase):
         self.assertIsNone(line.project_work_id)
         self.assertIsNone(line.boq_budgeting_line_id)
 
-    def test_general_item_rejects_project_work_on_draft(self):
+    def test_general_item_may_carry_project_work_tag(self):
+        # Allowed since general items gained optional project-work tagging (2019cb4c):
+        # the tag is informational and creates no budget tie.
         req = self._make_requisition()
         line = self._new_line(
             req, requisition_item_type="GENERAL_ITEMS", project_work=self.project_work,
         )
-        with self.assertRaises(ValidationError):
+        line.save()  # should not raise
+        line.refresh_from_db()
+        self.assertEqual(line.project_work_id, self.project_work.pk)
+        self.assertIsNone(line.boq_budgeting_line_id)
+
+    def test_general_item_rejects_budget_line_on_draft(self):
+        req = self._make_requisition()
+        line = self._new_line(
+            req, requisition_item_type="GENERAL_ITEMS", boq_budgeting_line=self._make_boq_line(),
+        )
+        with self.assertRaises(ValidationError) as ctx:
             line.save()
+        self.assertIn('boq_budgeting_line', ctx.exception.message_dict)
 
     def test_general_snapshot_has_no_remaining(self):
         req = self._make_requisition()
@@ -122,13 +148,13 @@ class TestInvariantExemption(ItemTypeInvariantBase):
         line = self._new_line(req, requisition_item_type="GENERAL_ITEMS")
         line.save()
 
-        # Promote the requisition out of DRAFT, then attach a project_work to the
-        # general line. Because the requisition is no longer editable, clean() skips
-        # the invariant and the save succeeds.
+        # Promote the requisition out of DRAFT, then attach a budget line to the general
+        # line — a combination the invariant refuses on a draft. Because the requisition is
+        # no longer editable, clean() skips the invariant and the save succeeds.
         Requisition.objects.filter(pk=req.pk).update(requisition_status="APPROVED")
         line.refresh_from_db()
         line.requisition.refresh_from_db()
-        line.project_work = self.project_work
+        line.boq_budgeting_line = self._make_boq_line()
         line.save()  # should not raise
 
 

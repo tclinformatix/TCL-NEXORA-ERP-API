@@ -136,6 +136,35 @@ class ERPSignatoryApprovalUtils:
         except Exception:
             raise
 
+    @staticmethod
+    def _override_reach_ids(employee_id, task_content_type=None):
+        """
+        Primary keys an override-enabled approver can reach: on every task the
+        employee approves, the first row of each layer below their highest layer there.
+
+        A correlated EXISTS ("the employee holds a higher layer on this task"). It was an
+        OR clause per approval the employee holds -- thousands for an approver on every
+        requisition, the shape of statement that ran production Postgres out of memory.
+        """
+        from django.db.models import Exists, OuterRef
+
+        own_rows = ERPSignatoryApproval.objects.filter(role_approvers__employee_id=employee_id)
+        reach = ERPSignatoryApproval.objects.all()
+        if task_content_type:
+            own_rows = own_rows.filter(task_content_type_id=task_content_type)
+            reach = reach.filter(task_content_type_id=task_content_type)
+        higher_own_row = own_rows.filter(
+            task_content_type_id=OuterRef('task_content_type_id'),
+            task_object_id=OuterRef('task_object_id'),
+            sequence__gt=OuterRef('sequence'),
+        )
+        return (
+            reach.filter(Exists(higher_own_row))
+            .values('task_content_type_id', 'task_object_id', 'sequence')
+            .annotate(min_pk=Min('pk'))
+            .values_list('min_pk', flat=True)
+        )
+
     def fetch_approvals_for_employee_based_on_status(self,status,task_content_type):
         """
         Fetch approvals where employee is an approver.
@@ -182,30 +211,9 @@ class ERPSignatoryApprovalUtils:
                 # the override reach on the id alone was survivable while this
                 # method demanded a single content type; now that it does not,
                 # it would reach across modules.
-                task_keys = list(employee_approvals.values_list(
-                    'task_content_type_id', 'task_object_id', 'sequence'
-                ))
-
-                if task_keys:
-                    override_filter = Q()
-                    for content_type_id, task_object_id, sequence in task_keys:
-                        override_filter |= Q(
-                            task_content_type_id=content_type_id,
-                            task_object_id=task_object_id,
-                            sequence__lt=sequence,
-                        )
-
-                    lower_approval_ids = ERPSignatoryApproval.objects.filter(
-                        override_filter
-                    ).values(
-                        'task_content_type_id', 'task_object_id', 'sequence'
-                    ).annotate(
-                        min_pk=Min('pk')
-                    ).values_list('min_pk', flat=True)
-
-                    lower_approvals = ERPSignatoryApproval.objects.filter(pk__in=lower_approval_ids)
-                else:
-                    lower_approvals = ERPSignatoryApproval.objects.none()
+                lower_approvals = ERPSignatoryApproval.objects.filter(
+                    pk__in=self._override_reach_ids(employee_id, task_content_type)
+                )
 
                 queryset = (employee_approvals | lower_approvals).distinct()
             else:
@@ -473,12 +481,21 @@ class ERPSignatoryApprovalUtils:
 
 
     @staticmethod
-    def can_employee_action(employee_id,approval_pk,task_content_type_id,task_object_id):
-        """Check if current employee can action an approval"""
+    def can_employee_action(employee_id,approval_pk,task_content_type_id,task_object_id,
+                            employee=None, approval=None, siblings=None):
+        """
+        Check if current employee can action an approval.
+
+        ``employee``, ``approval`` and ``siblings`` (``(pk, sequence, status)`` of every
+        current-round row of the task) are optional, for a caller that already holds
+        them and is deciding every layer of a task — see ``get_signatory_details``.
+        """
         try:
-            employee = EmployeeModelSnapshot.objects.get(employee_id=employee_id)
-            approval = ERPSignatoryApproval.objects.get(pk=approval_pk)
-            approval_allowed = approval.can_be_actioned_by(employee)
+            if employee is None:
+                employee = EmployeeModelSnapshot.objects.get(employee_id=employee_id)
+            if approval is None:
+                approval = ERPSignatoryApproval.objects.get(pk=approval_pk)
+            approval_allowed = approval.can_be_actioned_by(employee, siblings=siblings)
             
             can_approve = False
             can_reject = False
@@ -493,12 +510,18 @@ class ERPSignatoryApprovalUtils:
                     can_approve = True
                     can_reject = False
 
-            any_lower_rejected = ERPSignatoryApproval.objects.filter(
-                task_content_type_id=task_content_type_id,
-                task_object_id=task_object_id,
-                sequence__lt=approval.sequence,
-                status='Rejected'
-            ).exists()
+            if siblings is None:
+                any_lower_rejected = ERPSignatoryApproval.objects.filter(
+                    task_content_type_id=task_content_type_id,
+                    task_object_id=task_object_id,
+                    sequence__lt=approval.sequence,
+                    status='Rejected'
+                ).exists()
+            else:
+                any_lower_rejected = any(
+                    sequence < approval.sequence and status == 'Rejected'
+                    for _, sequence, status in siblings
+                )
 
             # If employee is acting via time-limit window (changing own decision),
             # skip the lower-layer check — they are already authorised by can_be_actioned_by.
@@ -512,31 +535,39 @@ class ERPSignatoryApprovalUtils:
                     can_reject = False
 
             # Override logics
-            can_override = False
+            if siblings is None:
+                erp_signtory_approval = ERPSignatoryApproval.objects.filter(
+                    task_content_type_id=task_content_type_id,
+                    task_object_id=task_object_id
+                ).order_by('-sequence').first()
 
-            erp_signtory_approval = ERPSignatoryApproval.objects.filter(
-                task_content_type_id=task_content_type_id,
-                task_object_id=task_object_id
-            ).order_by('-sequence').first()
-
-            last_sequence_number = erp_signtory_approval.sequence if erp_signtory_approval else None
+                last_sequence_number = erp_signtory_approval.sequence if erp_signtory_approval else None
+            else:
+                last_sequence_number = max((sequence for _, sequence, _ in siblings), default=None)
 
             last_approvals = ERPSignatoryApproval.objects.filter(
                 task_content_type_id=task_content_type_id,
                 task_object_id=task_object_id,
                 sequence = last_sequence_number
             )
+            # Loaded once: the checks below read its first row, which was
+            # re-fetched (with its layer and engine) for each of them.
+            last_layer = list(last_approvals)
+            last_approval = last_layer[0] if last_layer else None
 
-            if not last_approvals:
-                can_override = False
-
-            can_override = last_approvals.filter(
-                pk=approval_pk,
-                role_approvers__employee_id=employee.employee_id
-            ).exists()
+            if siblings is None:
+                can_override = last_approvals.filter(
+                    pk=approval_pk,
+                    role_approvers__employee_id=employee.employee_id
+                ).exists()
+            else:
+                can_override = (
+                    any(row.pk == approval.pk for row in last_layer)
+                    and approval._has_role_approver(employee)
+                )
 
             try:
-                ERPSignatoryApproval.check_override_approve_time(last_approvals.first(),last_approvals.first()._get_engine())
+                ERPSignatoryApproval.check_override_approve_time(last_approval,last_approval._get_engine())
                 has_time_limit = True
             except ValidationError:
                 has_time_limit = False
@@ -545,7 +576,7 @@ class ERPSignatoryApprovalUtils:
             # per record, and a record can carry real approvals with no engine
             # and no layer. Absence means no time-limit policy, matching the
             # model default, so the non-time-limited branch applies.
-            allows_time_limit = last_approvals.first()._allows_time_limit()
+            allows_time_limit = last_approval._allows_time_limit()
 
             can_override_approve = False
             can_override_reject = False
@@ -809,19 +840,30 @@ class ERPSignatoryApprovalUtils:
             is_superuser = request.user.is_superuser
             if not employee_id and not is_superuser:
                 raise ValidationError("Cannot access signatories: requires employee profile or superuser access")
-            approvals = ERPSignatoryApproval.objects.select_related('layer','action_by').prefetch_related('role_approvers').filter(task_content_type=content_type,task_object_id=obj.pk).order_by('sequence')
+            approvals = list(
+                ERPSignatoryApproval.objects
+                .select_related('layer__engine','action_by','task_content_type')
+                .prefetch_related('role_approvers')
+                .filter(task_content_type=content_type,task_object_id=obj.pk)
+                .order_by('sequence')
+            )
             sequence_approvals_map = {}
             for approval in approvals:
                 sequence_approvals_map.setdefault(approval.sequence, []).append(approval)
-            
+            # Every row of the task, which each layer's capability check below reads in
+            # memory. Checked one query at a time, a single record cost ~80 queries.
+            siblings = [(approval.pk, approval.sequence, approval.status) for approval in approvals]
+
             # A superuser is allowed through above without an employee profile, but
             # can_employee_action() then looks that employee up and raises DoesNotExist —
             # which 500s every record carrying signatories. Such a user simply has no
             # per-employee capability; the superuser overrides below already force these
             # flags to True, so no permission is granted here that wasn't already.
-            has_employee_profile = bool(employee_id) and EmployeeModelSnapshot.objects.filter(
-                employee_id=employee_id
-            ).exists()
+            employee = (
+                EmployeeModelSnapshot.objects.filter(employee_id=employee_id).first()
+                if employee_id else None
+            )
+            has_employee_profile = employee is not None
             no_employee_capability = {
                 'can_approve': False,
                 'can_reject': False,
@@ -832,12 +874,19 @@ class ERPSignatoryApprovalUtils:
             for approval in approvals:
                 approval_data = (
                     ERPSignatoryApprovalUtils.can_employee_action(
-                        employee_id, approval.pk, approval.task_content_type.id, approval.task_object_id
+                        employee_id, approval.pk, approval.task_content_type_id, approval.task_object_id,
+                        employee=employee, approval=approval, siblings=siblings,
                     )
                     if has_employee_profile
                     else no_employee_capability
                 )
-                approver = approval.role_approvers.first()
+                # A lone approver comes from the prefetch; with several, first() picks by
+                # primary key in the database's collation, so that case still asks it.
+                prefetched_approvers = approval.role_approvers.all()
+                if len(prefetched_approvers) <= 1:
+                    approver = prefetched_approvers[0] if prefetched_approvers else None
+                else:
+                    approver = approval.role_approvers.first()
                 layer_final_status = ERPSignatoryApprovalUtils.get_layer_final_status(
                     sequence_approvals_map[approval.sequence]
                 )

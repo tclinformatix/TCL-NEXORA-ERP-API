@@ -160,3 +160,34 @@ class SignalTableTest(TestCase):
         for label, domains in DOMAIN_MODELS.items():
             for domain in domains:
                 self.assertIn(domain, DOMAINS, f'{label} declares unknown domain {domain!r}')
+
+    def test_stock_documents_retire_the_inventory_widgets(self):
+        for label in ('material_issue.materialissue', 'stock_transfer.stocktransfer',
+                      'stock_adjustment.stockadjustment', 'manage_material_recieve.goodsreceiptnote',
+                      'warehouse_management.warehouse', 'inventory_management.item'):
+            with self.subTest(label=label):
+                self.assertIn(analytics_cache.DOMAIN_INVENTORY, DOMAIN_MODELS[label])
+
+    def test_ledger_and_balance_rows_are_deliberately_not_mapped(self):
+        """
+        One approval writes a ledger row, a balance row and a cost layer per
+        line; mapping them would queue a counter bump per row. The document
+        header is saved in the same transaction and is one bump for the same
+        invalidation.
+        """
+        for label in ('stock_management.inventorystockledger',
+                      'stock_management.warehousestockbalance',
+                      'stock_management.stockcostlayer'):
+            with self.subTest(label=label):
+                self.assertNotIn(label, DOMAIN_MODELS)
+
+    def test_saving_a_stock_document_bumps_inventory_after_commit(self):
+        from django.db.models.signals import post_save
+        from inventory_management.material_issue.models import MaterialIssue
+
+        before = analytics_cache.get_domain_version(analytics_cache.DOMAIN_INVENTORY)
+        with self.captureOnCommitCallbacks(execute=True):
+            post_save.send(sender=MaterialIssue, instance=None, created=False)
+
+        self.assertGreater(
+            analytics_cache.get_domain_version(analytics_cache.DOMAIN_INVENTORY), before)

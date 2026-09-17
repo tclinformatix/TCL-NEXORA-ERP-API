@@ -23,6 +23,7 @@ from ..serializer.daily_requisition_summary_line_item_serializer import (
 from ...models import Requisition,RequisitionLineItem
 from project_management.models import Project
 from snapshot.models import EmployeeModelSnapshot
+from ..tasks.summary_task import bump_analytics_version
 logger = logging.getLogger(__name__)
 
 
@@ -47,7 +48,32 @@ class DailyRequisitionSummaryLineItemUtils:
         header.total_requisition_amount = agg["total_amount"] or Decimal("0.00")
         header.alread_paid_amount = agg["total_paid"] or Decimal("0.00")
         header.total_requisition_due_amount = agg["total_due"] or Decimal("0.00")
-        header.save(update_fields=["total_requisition_amount", "alread_paid_amount", "total_requisition_due_amount"])
+        # Marks the top-sheet particulars as out of date until the next summarize run.
+        header.lines_updated_at = timezone.now()
+        header.save(update_fields=["total_requisition_amount", "alread_paid_amount", "total_requisition_due_amount", "lines_updated_at", "updated_at"])
+        bump_analytics_version()
+
+    def _remove_header_if_empty(self, header: DailyRequisitionSummaryHeader):
+        """
+        A project whose last line was deleted has nothing left on that day's sheet, so its
+        top-sheet row (and the summary written for lines that no longer exist) goes too.
+        Adding a line again recreates the header. Returns True when it was removed.
+        """
+        empty = DailyRequisitionSummaryHeader.objects.filter(pk=header.pk).without_line_items()
+        if not empty.exists():
+            return False
+        self.audit_logger.log_action(
+            request=self.request,
+            action="DELETE",
+            instance=header,
+            changes={"date": str(header.date), "project_id": header.project_id, "particulars": header.particulars or "",
+                     "remarks": header.remarks or ""},
+            operation="Removed with its last line item",
+        )
+        empty.delete()
+        bump_analytics_version()
+        logger.info(f"Summary header removed after its last line item was deleted: pk={header.pk}")
+        return True
 
     HEADER_TYPE_ORDER = [
         RequisitionSummaryHeader.DISEL,
@@ -112,12 +138,18 @@ class DailyRequisitionSummaryLineItemUtils:
         try:
             company_id = self.request.query_params.get('company_id')
             if not company_id:
-                return ValidationError('Company ID is required')
+                raise ValidationError('Company ID is required')
 
+            # Scoped by the sheet's project: GENERAL_ITEMS lines may have no project_work.
             qs = DailyRequisitionSummaryLineItem.objects.filter(
-                requisition_line__project_work__project__project_type__company__id=company_id,
-                requisition_line__project_work__project__project_location__in=self.user_locations
-            ).select_related('summary_header__project', 'requisition_line')
+                summary_header__project__project_type__company__id=company_id,
+                summary_header__project__project_location__in=self.user_locations
+            ).select_related(
+                'summary_header__project',
+                'requisition_line__requisition',
+                'requisition_line__requisition_item',
+                'requisition_line__unit',
+            )
 
             header_id = self.request.query_params.get("summary_header_id")
             header_type = self.request.query_params.get("header_type")
@@ -211,10 +243,18 @@ class DailyRequisitionSummaryLineItemUtils:
 
     def get_line_item(self, pk):
         try:
-            instance = SystemManager.validate_user_access(DailyRequisitionSummaryLineItem,pk,self.user_companies,{"requisition_line__project_work__project__project_type__company__in":self.user_companies})
+            instance = SystemManager.validate_user_access(DailyRequisitionSummaryLineItem,pk,self.user_companies,{"summary_header__project__project_type__company__in":self.user_companies})
         except DailyRequisitionSummaryLineItem.DoesNotExist:
             raise ValidationError(f"Summary line item with id {pk} not found.")
         return DailyRequisitionSummaryLineItemDetailSerializer(instance).data
+
+    def _line_item_for_write(self, pk):
+        return DailyRequisitionSummaryLineItem.objects.select_related(
+            'summary_header__project__project_type',
+            'requisition_line__requisition',
+            'requisition_line__requisition_item',
+            'requisition_line__unit',
+        ).get(pk=pk)
 
     def _get_employee_snapshot(self):
         return EmployeeModelSnapshot.objects.filter(employee_id=self.request.user.username).first()
@@ -245,11 +285,11 @@ class DailyRequisitionSummaryLineItemUtils:
     def update_line_item(self, pk):
         try:
             try:
-                instance = DailyRequisitionSummaryLineItem.objects.get(pk=pk)
+                instance = self._line_item_for_write(pk)
             except DailyRequisitionSummaryLineItem.DoesNotExist:
                 raise ValidationError(f"Summary line item with id {pk} not found.")
-            
-            SystemManager._check_user_company_permission(self.user_companies,instance.requisition_line.project_work.project.project_type.company.pk)
+
+            SystemManager._check_user_company_permission(self.user_companies,instance.summary_header.project.project_type.company_id)
             old_data = DailyRequisitionSummaryLineItemDetailSerializer(instance).data
 
             serializer = DailyRequisitionSummaryLineItemUpdateSerializer(
@@ -275,11 +315,11 @@ class DailyRequisitionSummaryLineItemUtils:
     def delete_line_item(self, pk):
         try:
             try:
-                instance = DailyRequisitionSummaryLineItem.objects.get(pk=pk)
+                instance = self._line_item_for_write(pk)
             except DailyRequisitionSummaryLineItem.DoesNotExist:
                 raise ValidationError(f"Summary line item with id {pk} not found.")
 
-            SystemManager._check_user_company_permission(self.user_companies,instance.requisition_line.project_work.project.project_type.company.pk)
+            SystemManager._check_user_company_permission(self.user_companies,instance.summary_header.project.project_type.company_id)
             header = instance.summary_header
             instance_data = DailyRequisitionSummaryLineItemDetailSerializer(instance).data
             self.audit_logger.log_action(
@@ -290,9 +330,72 @@ class DailyRequisitionSummaryLineItemUtils:
             )
             logger.info(f"Summary line item deleted: pk={pk}")
             instance.delete()
-            self._recalculate_header_totals(header)
+            if not self._remove_header_if_empty(header):
+                self._recalculate_header_totals(header)
         except Exception:
             raise
+
+    BULK_DELETE_LIMIT = 500
+
+    @transaction.atomic
+    def bulk_delete_line_items(self):
+        """
+        All or nothing: if any id is missing or outside the user's companies/locations,
+        nothing is deleted and the error names those ids. Each affected sheet's totals
+        are re-rolled once, not once per line.
+        """
+        raw_ids = self.request.data.get('ids')
+        if not isinstance(raw_ids, list) or not raw_ids:
+            raise ValidationError("Select at least one line item to delete.")
+        try:
+            ids = sorted({int(pk) for pk in raw_ids})
+        except (TypeError, ValueError):
+            raise ValidationError("Line item ids must be whole numbers.")
+        if len(ids) > self.BULK_DELETE_LIMIT:
+            raise ValidationError(f"You can delete at most {self.BULK_DELETE_LIMIT} line items at once.")
+
+        # Lock the rows so a concurrent edit can't re-roll a header between our read and delete.
+        items = list(
+            DailyRequisitionSummaryLineItem.objects.select_for_update(of=('self',)).select_related(
+                'summary_header__project__project_type',
+                'requisition_line__requisition',
+                'requisition_line__requisition_item',
+                'requisition_line__unit',
+            ).filter(pk__in=ids)
+        )
+        allowed_companies = {str(company.id) for company in self.user_companies}
+        allowed_locations = {str(getattr(location, 'pk', location)) for location in self.user_locations}
+        found = {item.pk for item in items}
+        missing = [pk for pk in ids if pk not in found]
+        forbidden = [
+            item.pk for item in items
+            if str(item.summary_header.project.project_type.company_id) not in allowed_companies
+            or str(item.summary_header.project.project_location_id) not in allowed_locations
+        ]
+        if missing:
+            raise ValidationError(f"Summary line items not found: {', '.join(map(str, missing))}.")
+        if forbidden:
+            raise ValidationError(f"You do not have access to line items: {', '.join(map(str, forbidden))}.")
+
+        headers = {}
+        for item in items:
+            headers[item.summary_header_id] = item.summary_header
+            self.audit_logger.log_action(
+                request=self.request,
+                action="DELETE",
+                instance=item,
+                changes=DailyRequisitionSummaryLineItemDetailSerializer(item).data,
+                operation="Bulk delete",
+            )
+        DailyRequisitionSummaryLineItem.objects.filter(pk__in=ids).delete()
+        removed = 0
+        for header in headers.values():
+            if self._remove_header_if_empty(header):
+                removed += 1
+            else:
+                self._recalculate_header_totals(header)
+        logger.info(f"Summary line items bulk deleted: count={len(ids)} headers={sorted(headers)} removed={removed}")
+        return {"deleted_ids": ids, "deleted": len(ids), "headers_updated": len(headers) - removed, "headers_removed": removed}
 
     @transaction.atomic
     def add_to_today_summary(self):

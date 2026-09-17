@@ -29,6 +29,7 @@ from accounting.payroll_accounting.models import PayrollAccountingConfig, Payrol
 from accounting.payroll_accounting.utils.config_resolver import (
     build_cost_center_map,
     find_unassigned_employees,
+    get_active_employees,
     payroll_location_ref,
     resolve_cost_center_for_employee,
     validate_cost_center_coverage,
@@ -165,6 +166,11 @@ class SingleAndMultiCenterResolutionTests(CostCenterResolutionBase):
         self.assertEqual(len(unassigned), 1)
         self.assertEqual(unassigned[0]['employee_id'], 'E4')
         self.assertEqual(unassigned[0]['reason'], 'NO_COST_CENTER')
+        # The assignment screen renders these two. They are produced here, beside each
+        # other, because the screen used to keep its own copy of the wording and it drifted
+        # — still reading "No working location set" after the rule became salary-then-working.
+        self.assertEqual(unassigned[0]['reason_label'], 'Location has no cost centre')
+        self.assertIn('payroll location', unassigned[0]['reason_display'])
 
         cc_map = build_cost_center_map(
             self.company, self.payroll_config, {'3'}, employees=[employee],
@@ -182,10 +188,53 @@ class SingleAndMultiCenterResolutionTests(CostCenterResolutionBase):
         self.assertIn('E5', str(ctx.exception))
 
 
+class ActivePopulationTests(TestCase):
+    """Who readiness is judged against — which must be exactly who HRM would pay.
+
+    ``health`` and ``employee_status`` normally move together, because ``upsert_employee``
+    derives one from the other. They come apart for a snapshot HRM no longer sends: the sync
+    never revisits that row, so it keeps the ``health`` it was first written with for ever.
+    One such row — a data-migration artefact present in no HRM feed — sat in the readiness
+    population as "1 employee has no cost centre", blocking the ledger for someone who could
+    never be paid, and made ERP's active head count disagree with HRM's by exactly it.
+    """
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.company = CompanyModelSnapShot.objects.create(
+            reference_id='POP01', company_name='Population Test Co', company_short_name='PTC',
+        )
+        cls.payable = EmployeeModelSnapshot.objects.create(
+            employee_id='P1', employee_full_name='Payable Person',
+            employee_status='Active', health='active',
+            company_reference_id=cls.company.reference_id,
+        )
+        cls.orphan = EmployeeModelSnapshot.objects.create(
+            employee_id='P2MIGRATION', employee_full_name='Data Migration System',
+            employee_status='Inactive', health='active',
+            company_reference_id=cls.company.reference_id,
+        )
+
+    def _population(self):
+        return set(get_active_employees(self.company).values_list('employee_id', flat=True))
+
+    def test_only_employees_hrm_would_pay_are_judged(self):
+        self.assertEqual(self._population(), {'P1'})
+
+    def test_a_stale_health_flag_cannot_block_the_ledger(self):
+        self.assertNotIn(
+            'P2MIGRATION', self._population(),
+            'an employee HRM no longer pays must not sit in the readiness population',
+        )
+
+
 class EmployeeAssignmentPriorityTests(CostCenterResolutionBase):
 
-    def test_employee_assignment_outranks_the_location(self):
-        """A human's decision always wins, even over a location's own default."""
+    def test_the_payroll_location_outranks_an_employee_assignment(self):
+        """
+        A resolvable payroll location always wins; a stale assignment cannot move the
+        salary to another site's cost centre.
+        """
         self.cc_multi_a.is_payroll_default = True
         self.cc_multi_a.save(update_fields=['is_payroll_default'])
         employee = self._employee('E6', working_location=self.location_multi)
@@ -196,6 +245,35 @@ class EmployeeAssignmentPriorityTests(CostCenterResolutionBase):
 
         cc_map = build_cost_center_map(
             self.company, self.payroll_config, {'2'}, employees=[employee],
+        )
+
+        self.assertEqual(cc_map.for_employee(employee), self.cc_multi_a)
+
+    def test_an_assignment_made_under_the_working_location_is_ignored(self):
+        """Salary location resolves, so the pin to the working location's centre is not used."""
+        employee = self._employee(
+            'E6B', working_location=self.location_multi, salary_location=self.location_single,
+        )
+        PayrollEmployeeCostCenter.objects.create(
+            company=self.company, employee=employee, cost_center=self.cc_multi_b,
+            assignment_reason='MANUAL_OVERRIDE',
+        )
+
+        cc_map = build_cost_center_map(
+            self.company, self.payroll_config, {'1'}, employees=[employee],
+        )
+
+        self.assertEqual(cc_map.for_employee(employee), self.cc_single)
+
+    def test_an_assignment_fills_in_when_the_location_has_no_cost_center(self):
+        employee = self._employee('E6C', working_location=self.location_none)
+        PayrollEmployeeCostCenter.objects.create(
+            company=self.company, employee=employee, cost_center=self.cc_single,
+            assignment_reason='NO_COST_CENTER',
+        )
+
+        cc_map = build_cost_center_map(
+            self.company, self.payroll_config, {'3'}, employees=[employee],
         )
 
         self.assertEqual(cc_map.for_employee(employee), self.cc_single)

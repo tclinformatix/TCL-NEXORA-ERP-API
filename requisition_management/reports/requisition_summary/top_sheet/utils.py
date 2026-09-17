@@ -1,9 +1,9 @@
 from ....requisition_summary.models import DailyRequisitionSummaryHeader
+from ..common.one_page_pdf import export_file_name
 from .pdf_export_utils import TopSheetPDFExportUtil
 from .excel_export_utils import TopSheetExcelExportUtil
 from decimal import Decimal
 from datetime import datetime
-from django.db.models import Sum
 
 
 class ExportDailySiteRequisitionSummaryTopSheetUtils:
@@ -15,16 +15,14 @@ class ExportDailySiteRequisitionSummaryTopSheetUtils:
         try:
             headers = DailyRequisitionSummaryHeader.objects.select_related(
                 'project', 'project__project_type__company'
-            ).filter(date=date)
+            ).with_line_items().filter(date=date, is_summarized=True).order_by('project__project_name')
             if project_id:
                 headers = headers.filter(project__project_code=project_id)
-            if not headers.exists():
+            headers = list(headers)
+            if not headers:
                 return {}
 
-            company = headers.first().project.project_type.company
-            company_reference_id = company.reference_id
-            company_name = company.company_name
-
+            company = headers[0].project.project_type.company
             table_data = [
                 {
                     'sl': idx,
@@ -38,40 +36,47 @@ class ExportDailySiteRequisitionSummaryTopSheetUtils:
                 for idx, item in enumerate(headers, start=1)
             ]
 
-            grand_totals = headers.aggregate(
-                grand_total_requisition_amount=Sum('total_requisition_amount'),
-                grand_total_paid_amount=Sum('alread_paid_amount'),
-                grand_total_due_amount=Sum('total_requisition_due_amount'),
-            )
-
             return {
-                'company_reference_id': company_reference_id,
-                'title': company_name,
+                'company': company,
+                'scope': headers[0].project.project_name if project_id else 'All Projects',
+                'company_reference_id': company.reference_id,
+                'title': company.company_name,
                 'sub_title': 'Daily Site Requisition Summary',
                 'date': datetime.strptime(date, "%Y-%m-%d").strftime("%d/%m/%Y"),
                 'table_data': table_data,
-                'grand_total_requisition_amount': grand_totals.get('grand_total_requisition_amount') or Decimal('0.00'),
-                'grand_total_paid_amount': grand_totals.get('grand_total_paid_amount') or Decimal('0.00'),
-                'grand_total_due_amount': grand_totals.get('grand_total_due_amount') or Decimal('0.00'),
+                'grand_total_requisition_amount': sum((h.total_requisition_amount for h in headers), Decimal('0.00')),
+                'grand_total_paid_amount': sum((h.alread_paid_amount for h in headers), Decimal('0.00')),
+                'grand_total_due_amount': sum((h.total_requisition_due_amount for h in headers), Decimal('0.00')),
             }
 
         except Exception:
             raise
 
-    def generate_pdf(self, date, project_id=None):
-        try:
-            context = self._build_context(date, project_id)
-            if not context:
-                raise ValueError("No data found for the given parameters.")
+    def _file_name(self, date, context):
+        return export_file_name(context['company'], 'Top Sheet', date, context['scope'])
 
-            exporter = TopSheetPDFExportUtil(
-                request=self.request,
-                title=context.get('title', ''),
-                company_reference_id=context.get('company_reference_id', ''),
-                is_landscape=True,
-            )
-            file_name = f"Daily_Site_Requisition_Top_Sheet_{date}"
-            return exporter.generate_pdf(file_name, context)
+    def _pdf_exporter(self, date, project_id):
+        context = self._build_context(date, project_id)
+        if not context:
+            raise ValueError("No summarized top sheet found for the given parameters.")
+        return TopSheetPDFExportUtil(
+            request=self.request,
+            context=context,
+            title=context.get('title', ''),
+            company_reference_id=context.get('company_reference_id', ''),
+        )
+
+    def generate_pdf(self, date, project_id=None, download=False):
+        try:
+            exporter = self._pdf_exporter(date, project_id)
+            return exporter.pdf_response(self._file_name(date, exporter.context), download=download)
+        except Exception:
+            raise
+
+    def generate_image(self, date, project_id=None):
+        try:
+            exporter = self._pdf_exporter(date, project_id)
+            return exporter.png_response(self._file_name(date, exporter.context))
         except Exception:
             raise
 
@@ -79,7 +84,7 @@ class ExportDailySiteRequisitionSummaryTopSheetUtils:
         try:
             context = self._build_context(date, project_id)
             if not context:
-                raise ValueError("No data found for the given parameters.")
+                raise ValueError("No summarized top sheet found for the given parameters.")
 
             exporter = TopSheetExcelExportUtil(
                 title=context.get('title', ''),
@@ -87,7 +92,6 @@ class ExportDailySiteRequisitionSummaryTopSheetUtils:
                 date=context.get('date', ''),
             )
             exporter.build(context)
-            file_name = f"Daily_Site_Requisition_Top_Sheet_{date}"
-            return exporter.generate_excel(file_name)
+            return exporter.generate_excel(self._file_name(date, context))
         except Exception:
             raise

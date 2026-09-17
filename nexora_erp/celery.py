@@ -3,13 +3,13 @@ import os
 from dotenv import load_dotenv
 load_dotenv()
 
-production_environment = ''
-if os.environ.get('PROJECT_ENVIRONMENT') == 'development':
-    production_environment = 'dev'
-elif os.environ.get('PROJECT_ENVIRONMENT') == 'production':
-    production_environment = 'prod'
-else:
-    production_environment = 'test'
+# Must mirror manage.py, or the worker reads a different database than the web app.
+production_environment = {
+    'development': 'dev',
+    'production': 'prod',
+    'test': 'test',
+    'true_test': 'true_test',
+}.get(os.environ.get('PROJECT_ENVIRONMENT'), 'dev')
 
 os.environ.setdefault('DJANGO_SETTINGS_MODULE', f'nexora_erp.settings.{production_environment}')
 

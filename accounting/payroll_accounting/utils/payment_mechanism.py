@@ -219,6 +219,13 @@ def issue_cheque(*, company, funding, entry, amount, cheque_date, journal, cost_
             "A cheque book is required to issue a cheque — the cheque number comes off its "
             "next free leaf. Pick one of the books returned by the cheque-books endpoint."
         )
+    book_bank_id = cheque_book_bank_account_id(company, cheque_book_id)
+    if str(book_bank_id) != str(funding.bank_account.pk):
+        raise ValidationError(
+            f"Cheque book {cheque_book_id} belongs to a different bank account than "
+            f"'{funding.bank_account.account_number}', which this cheque is drawn on. A "
+            "cheque can only be written from a book of the account it draws on."
+        )
 
     project = project or _project_for(cost_center)
     if project is None:
@@ -254,6 +261,81 @@ def issue_cheque(*, company, funding, entry, amount, cheque_date, journal, cost_
         note='Issued for payroll' if not is_post_dated else 'Issued for payroll (post-dated)',
     )
     return cheque
+
+
+def drawable_cheque_books(company):
+    """
+    The cheque books a payroll cheque may be written from: one rule for the picker and the
+    posting guard alike.
+
+    A book is drawable when it is ACTIVE *and* its account is one the "Drawn On" picker
+    offers — active, in ACTIVE status, and tagged to a ledger account. The account half
+    matters because closing an account does not close its books: they stay ACTIVE with
+    leaves unused. Without it the book list offered accounts the account list never showed,
+    and a cheque written there credited a closed account's ledger.
+
+    Free leaves are not part of this: that is a property of the moment, checked where a leaf
+    is actually taken.
+    """
+    from accounting.bank_management.models import BankAccountStatus
+    from accounting.cheque_management.models import ChequeBook, ChequeBookStatus
+
+    return ChequeBook.objects.filter(
+        bank_account__company=company,
+        bank_account__is_active=True,
+        bank_account__status=BankAccountStatus.ACTIVE,
+        bank_account__tagged_ledger_account__isnull=False,
+        status=ChequeBookStatus.ACTIVE,
+    )
+
+
+def cheque_book_bank_account_id(company, cheque_book_id):
+    """
+    The bank account a cheque book belongs to, company-scoped, or a refusal.
+
+    A cheque is drawn on its book's account, so the book is the authority on which account
+    that is. This is what lets a disburser pick a book without first naming the account.
+
+    The book must also be drawable (see :func:`drawable_cheque_books`). The picker already
+    hides the rest, but a page opened before an account was closed, or a direct API call,
+    can still send one — and posting is where it would reach the ledger. The refusal says
+    which condition failed, because "not found" for a book the user can see in Cheque
+    Management would send them looking for the wrong problem.
+    """
+    from accounting.bank_management.models import BankAccountStatus
+    from accounting.cheque_management.models import ChequeBook, ChequeBookStatus
+
+    if drawable_cheque_books(company).filter(pk=cheque_book_id).exists():
+        return (
+            ChequeBook.objects.filter(pk=cheque_book_id)
+            .values_list('bank_account_id', flat=True).first()
+        )
+
+    book = (
+        ChequeBook.objects.select_related('bank_account')
+        .filter(pk=cheque_book_id, bank_account__company=company)
+        .first()
+    )
+    if book is None:
+        raise ValidationError(
+            f"Cheque book {cheque_book_id} was not found for this company. Pick one of the "
+            "books returned by the cheque-books endpoint."
+        )
+
+    account = book.bank_account
+    label = f"cheque book {book.cheque_book_no} (account {account.account_number})"
+    if book.status != ChequeBookStatus.ACTIVE:
+        why = f"the book itself is {book.get_status_display().lower()}"
+    elif not account.is_active:
+        why = "its bank account has been deactivated"
+    elif account.status != BankAccountStatus.ACTIVE:
+        why = f"its bank account is {account.get_status_display().lower()}"
+    else:
+        why = "its bank account has no tagged ledger account, so there is nothing to credit"
+    raise ValidationError(
+        f"A cheque cannot be written from {label}: {why}. Nothing was posted. Pick a book "
+        "from an active bank account, or reactivate the account in Bank Management first."
+    )
 
 
 def _project_for(cost_center):
