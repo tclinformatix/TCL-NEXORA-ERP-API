@@ -53,7 +53,7 @@ class WarehouseStockBalanceViewSet(viewsets.ViewSet):
             if company_id:
                 user_locations = self.user_access_service_utils.get_user_location()[1]
                 information['warehouses'] = list(Warehouse.objects.filter(project__project_type__company__id=company_id,
-                                                                          project__project_location__in=self.user_locations).values('id','code','name'))
+                                                                          project__project_location__in=user_locations).values('id','code','name'))
                 information['items'] = list(Item.objects.filter(company__id=company_id).values('id','sku','name'))
 
             return Response(information, status=STATUS.HTTP_200_OK)
