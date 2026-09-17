@@ -422,7 +422,14 @@ class LedgerEndToEndTests(CostingFlowBase):
             company=cls.company, code='5700', name='Rejected goods loss', account_type='EXPENSE',
             normal_balance='DEBIT', created_by_user_type='SYSTEM', updated_by_user_type='SYSTEM',
         )
-        ProcurementAccountingConfig.objects.filter(pk=cls.proc_config.pk).update(rejected_goods_loss_account=cls.loss)
+        # A returns account left over in config must not divert the inventory credit.
+        cls.purchase_returns = Account.objects.create(
+            company=cls.company, code='7211', name='Purchase returns', account_type='EXPENSE',
+            normal_balance='CREDIT', created_by_user_type='SYSTEM', updated_by_user_type='SYSTEM',
+        )
+        ProcurementAccountingConfig.objects.filter(pk=cls.proc_config.pk).update(
+            rejected_goods_loss_account=cls.loss, purchase_returns_account=cls.purchase_returns,
+        )
 
     @staticmethod
     def post(entry):
@@ -508,7 +515,11 @@ class LedgerEndToEndTests(CostingFlowBase):
         bill.refresh_from_db()
         self.assertEqual((bill.credited_amount, bill.open_amount), (D('104.500'), D('868.300')))
 
-        stock = sum(InventoryStockLedger.objects.filter(item=self.item1).values_list('total_cost', flat=True), ZERO)
+        stock = sum(
+            (cost if qty_in > 0 else -cost for qty_in, cost in
+             InventoryStockLedger.objects.filter(item=self.item1).values_list('quantity_in', 'total_cost')),
+            ZERO,
+        )
         balances = {
             'inventory': self.posted_balance(self.inventory), 'gr_ir': self.posted_balance(self.grir),
             'input_vat': self.posted_balance(self.vat), 'ait_payable': self.posted_balance(self.ait),
@@ -520,6 +531,8 @@ class LedgerEndToEndTests(CostingFlowBase):
             'ap': D('-868.300'), 'po_charges': D('38.000'), 'loss': D('12.350'), 'ppv': ZERO,
         })
         self.assertEqual(sum(balances.values()), ZERO)
+        self.assertEqual(self.posted_balance(self.purchase_returns), ZERO)     # returns credit inventory
+        self.assertEqual(balances['inventory'], stock)                         # GL = stock ledger
         self.assertEqual(balances['ap'], -bill.open_amount)                    # AP ledger = bill says
         self.assertEqual(balances['inventory'], D('7') * D('107.350'))         # 7 units still in stock
 

@@ -60,8 +60,8 @@ class ProcurementAccountingConfig(models.Model):
         on_delete=models.PROTECT,
         related_name='procurement_returns_config',
         help_text=(
-            'Optional override account credited on a Debit Note. If unset, the '
-            "item category's inventory account is credited (symmetric with GRN receipt)."
+            'Not used for posting. Debit Notes always credit the item category\'s inventory '
+            'account, so the inventory GL stays equal to the stock ledger. Kept for history.'
         ),
     )
     rejected_goods_loss_account = models.ForeignKey(

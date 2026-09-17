@@ -9,7 +9,8 @@ Return / price adjustment (split per line by debit_note_split):
     Dr  AIT payable                    AIT released on the billed goods
     Dr/Cr Rejected-goods loss / PPV    stock value the supplier does not refund
         Cr  Input VAT                  VAT reclaimed on the billed goods
-        Cr  Inventory (per category)   stock value withdrawn / written down
+        Cr  Inventory (per category)   stock value withdrawn / written down (always the
+                                       category's inventory account, matching the stock ledger)
 
 Scrap (no supplier claim):
     Dr  Rejected-goods loss account    (expense)
@@ -193,8 +194,9 @@ class DebitNoteJournalPostingService:
     # ── Helpers ────────────────────────────────────────────────────────────────
 
     def _credit_account(self, line, config):
-        if config.purchase_returns_account_id:
-            return config.purchase_returns_account
+        # Always the inventory account the goods sit in: the stock ledger removes them at this
+        # value, so crediting any other account (the old purchase_returns_account override)
+        # left the inventory GL higher than the stock it represents.
         category = line.item.sub_category.category
         if not category.inventory_account_id:
             raise ValidationError(
@@ -273,7 +275,7 @@ class DebitNoteJournalPostingService:
         try:
             return ProcurementAccountingConfig.objects.select_related(
                 'default_ap_account', 'debit_note_journal', 'default_grn_journal',
-                'purchase_returns_account', 'rejected_goods_loss_account', 'grni_ap_account',
+                'rejected_goods_loss_account', 'grni_ap_account',
                 'purchase_price_variance_account',
             ).get(company=debit_note.company)
         except ProcurementAccountingConfig.DoesNotExist:
