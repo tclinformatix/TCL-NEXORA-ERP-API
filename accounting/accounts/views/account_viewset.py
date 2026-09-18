@@ -45,7 +45,7 @@ class AccountViewSet(viewsets.ViewSet):
             logger.error(f"Validation error fetching entity: {message}", exc_info=True)
             return Response(
                 {"error": f"Validation error occurred while fetching entity. {message}"},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+                status=status.HTTP_400_BAD_REQUEST
             )
         except DatabaseError as e:
             message = flatten_error(e)

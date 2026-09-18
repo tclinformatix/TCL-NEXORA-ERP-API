@@ -947,7 +947,12 @@ class JournalEntryUtils:
 
             #request to signtories
             model = SystemManager._get_content_type("JournalEntry")
-            signatory_engine_pk = ERPSignatoryEngine.objects.get(company=entry.company,task_content_type=model).pk
+            signatory_engine = ERPSignatoryEngine.objects.filter(company=entry.company,task_content_type=model).first()
+            if signatory_engine is None:
+                transaction.set_rollback(True)
+                return False, ("No voucher approval chain is configured for this company, so the voucher "
+                               "cannot be submitted. Set up a Signatory Engine for Journal Entry first.")
+            signatory_engine_pk = signatory_engine.pk
             payload = {
                 "signatory_engine_id":signatory_engine_pk,
                 "task_object_id":entry.pk,

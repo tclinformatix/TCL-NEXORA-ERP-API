@@ -131,22 +131,23 @@ class COASyncUtilsTestCase(TestCase):
         )
 
         self.assertTrue(result['success'])
-        self.assertEqual(result['reference_id'], 'L1')
+        # The model numbers entities itself: the company's first location is L0.
+        self.assertEqual(result['reference_id'], 'L0')
         self.assertGreater(result['accounts_created'], 0)
         self.assertEqual(result['sync_depth'], 2)
 
-        # Verify accounts were created
+        # Verify accounts were created under the reported reference
         synced_accounts = Account.objects.filter(
             company=self.company,
             coa_entity_type='LOCATION',
             coa_entity_id=str(self.location.id),
-            reference_id='L1'
+            reference_id=result['reference_id']
         )
-        self.assertGreater(synced_accounts.count(), 0)
+        self.assertEqual(synced_accounts.count(), result['accounts_created'])
 
-        # Verify account codes have L1 prefix
+        # Verify account codes carry the reference prefix
         for account in synced_accounts:
-            self.assertTrue(account.code.startswith('L1'))
+            self.assertTrue(account.code.startswith(result['reference_id']))
             self.assertTrue(account.is_synced_from_mother)
             self.assertIsNotNone(account.mother_account)
 
@@ -458,28 +459,31 @@ class COASyncUtilsTestCase(TestCase):
 
         self.assertTrue(result1['success'])
         self.assertTrue(result2['success'])
-        self.assertEqual(result1['reference_id'], 'L1')
-        self.assertEqual(result2['reference_id'], 'L2')
+        # Each location gets its own sequential reference (numbered by the model).
+        self.assertEqual(result1['reference_id'], 'L0')
+        self.assertEqual(result2['reference_id'], 'L1')
 
-        # Verify accounts for both locations exist
+        # Verify accounts for both locations exist, each under its own reference
         l1_accounts = Account.objects.filter(
             company=self.company,
-            reference_id='L1'
+            reference_id=result1['reference_id']
         )
         l2_accounts = Account.objects.filter(
             company=self.company,
-            reference_id='L2'
+            reference_id=result2['reference_id']
         )
 
         self.assertGreater(l1_accounts.count(), 0)
         self.assertGreater(l2_accounts.count(), 0)
+        self.assertEqual({a.coa_entity_id for a in l1_accounts}, {str(self.location.id)})
+        self.assertEqual({a.coa_entity_id for a in l2_accounts}, {str(location2.id)})
 
         # Verify codes have correct prefixes
         for account in l1_accounts:
-            self.assertTrue(account.code.startswith('L1'))
+            self.assertTrue(account.code.startswith(result1['reference_id']))
 
         for account in l2_accounts:
-            self.assertTrue(account.code.startswith('L2'))
+            self.assertTrue(account.code.startswith(result2['reference_id']))
 
 
 
@@ -722,7 +726,7 @@ class COASyncEdgeCasesTestCase(TestCase):
             self.assertEqual(account.coa_entity_type, 'LOCATION')
             self.assertEqual(account.coa_entity_id, str(self.location.id))
             self.assertEqual(account.coa_entity_name, str(self.location))
-            self.assertEqual(account.reference_id, 'L1')
+            self.assertEqual(account.reference_id, result['reference_id'])
 
     def test_update_mother_propagates_to_all_children(self):
         """Test that updating mother account propagates to all synced children"""

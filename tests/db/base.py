@@ -12,7 +12,15 @@ class TestBaseDatabase(APITestCase):
         # Mock HRM authentication for each test
         self.patcher = patch('authentication.client.HRMAuthClient.validate_token')
         self.mock_validate_token = self.patcher.start()
-        
+
+        # Views are guarded by @require_hrm_permission, which asks the HRM service. These
+        # tests exercise the views, not the permission system: grant by default (a test can
+        # set mock_check_permission.return_value = False to see the 403).
+        self.permission_patcher = patch('permission_manager.client.HRMPermissionClient.check_user_permission')
+        self.mock_check_permission = self.permission_patcher.start()
+        self.addCleanup(self.permission_patcher.stop)
+        self.mock_check_permission.return_value = True
+
         # Create test companies
         self.company_01 = CompanyModelSnapShot.objects.create(
             reference_id="1",

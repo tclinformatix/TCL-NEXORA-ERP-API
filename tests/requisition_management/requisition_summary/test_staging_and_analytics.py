@@ -1,4 +1,5 @@
 from decimal import Decimal
+from datetime import timedelta
 from types import SimpleNamespace
 from unittest import mock
 
@@ -82,7 +83,9 @@ class StagedQuantityTests(SummaryFixture):
 
     def test_recalculating_totals_marks_the_summary_stale(self):
         header = self.item.summary_header
-        header.summarized_at = timezone.now()
+        # Summarized a moment ago: two back-to-back now() calls can be equal on a coarse
+        # (Windows) clock, and staleness is a strict lines_updated_at > summarized_at.
+        header.summarized_at = timezone.now() - timedelta(seconds=1)
         header.is_summarized = True
         header.save()
         self.assertFalse(DailyRequisitionSummaryHeaderListSerializer(header).data["is_stale"])

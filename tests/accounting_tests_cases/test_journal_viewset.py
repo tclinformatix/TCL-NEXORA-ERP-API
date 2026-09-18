@@ -87,17 +87,30 @@ class JournalViewsetTests(TestBaseDatabase):
     
     def test_fetch_journals_success(self):
         """Test fetching journals for authenticated user's company"""
-        response = self.client.get(self.url_fetch)
+        # The list is scoped by an explicit company_id and comes back paginated.
+        response = self.client.get(self.url_fetch, {'company_id': str(self.company_01.id)})
         
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertGreaterEqual(len(response.data), 2)
+        results = response.data['results']
+        self.assertEqual(len(results), 2)
         
-        journal_ids = [j['id'] for j in response.data]
+        journal_ids = [str(j['id']) for j in results]
         self.assertIn(str(self.journal_01.id), journal_ids)
         self.assertIn(str(self.journal_02.id), journal_ids)
-        
-        company_01_journals = [j for j in response.data if j['company'] == self.company_01.id]
-        self.assertGreaterEqual(len(company_01_journals), 2)
+        # company_02's journal never leaks into company_01's list
+        self.assertNotIn(str(self.journal_03.id), journal_ids)
+
+    def test_fetch_journals_requires_company(self):
+        """company_id is required"""
+        response = self.client.get(self.url_fetch)
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_fetch_journals_other_company_refused(self):
+        """A company the user has no access to is refused"""
+        response = self.client.get(self.url_fetch, {'company_id': str(self.company_02.id)})
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
     
     def test_fetch_journals_unauthenticated(self):
         """Test fetching journals without authentication"""
@@ -151,7 +164,7 @@ class JournalViewsetTests(TestBaseDatabase):
         
         # Verify sequence_prefix is auto-generated correctly
         # For "Test Sales Journal" -> remove non-alphanumeric -> "TESTSALESJOURNAL" -> first 3 -> "TES"
-        self.assertEqual(response.data['sequence_prefix'], 'GEN')
+        self.assertEqual(response.data['sequence_prefix'], 'TES')
         
         # Verify code is auto-generated and not empty
         self.assertIsNotNone(response.data['code'])
@@ -160,7 +173,7 @@ class JournalViewsetTests(TestBaseDatabase):
         # Verify the journal is actually in database with correct values
         created_journal = Journal.objects.get(id=response.data['id'])
         self.assertEqual(created_journal.name, 'Test Sales Journal')
-        self.assertEqual(created_journal.sequence_prefix, 'GEN')
+        self.assertEqual(created_journal.sequence_prefix, 'TES')
         self.assertEqual(created_journal.category, 'SALES')
         self.assertEqual(created_journal.allow_manual, True)
         
@@ -177,7 +190,7 @@ class JournalViewsetTests(TestBaseDatabase):
         
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertIn('error', response.data)
-        self.assertIn('Cannot fetch company', response.data['error'])
+        self.assertIn('You do not have access to this company', response.data['error'])
         
     
     def test_create_journal_unauthenticated(self):
@@ -262,13 +275,9 @@ class JournalViewsetTests(TestBaseDatabase):
         
         response = self.client.delete(self.url_delete(journal_id))
         
-        # Expecting the response based on actual implementation behavior
-        # If it returns 500, the implementation may have an issue or missing data
-        self.assertIn(response.status_code, [status.HTTP_204_NO_CONTENT, status.HTTP_500_INTERNAL_SERVER_ERROR])
-        
-        # Only verify deletion if response was successful
-        if response.status_code == status.HTTP_204_NO_CONTENT:
-            self.assertFalse(Journal.objects.filter(id=journal_id).exists())
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn('success', response.data)
+        self.assertFalse(Journal.objects.filter(id=journal_id).exists())
     
     def test_delete_journal_with_entries(self):
         """Test deleting journal that has journal entries (ProtectedError)"""
@@ -296,12 +305,9 @@ class JournalViewsetTests(TestBaseDatabase):
         
         response = self.client.delete(self.url_delete(self.journal_01.id))
         
-        # Should return 400 for protected error, but may return 500 if implementation has issues
-        self.assertIn(response.status_code, [status.HTTP_400_BAD_REQUEST, status.HTTP_500_INTERNAL_SERVER_ERROR])
-        
-        if response.status_code == status.HTTP_400_BAD_REQUEST:
-            self.assertIn('error', response.data)
-            self.assertIn('protected', response.data['error'].lower())
+        # A voucher type that still has entries is refused before the delete is attempted.
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('entries', response.data['error'].lower())
         
         # Verify journal still exists
         self.assertTrue(Journal.objects.filter(id=self.journal_01.id).exists())
@@ -313,7 +319,7 @@ class JournalViewsetTests(TestBaseDatabase):
         
         response = self.client.delete(self.url_delete(fake_id))
         
-        self.assertEqual(response.status_code, status.HTTP_500_INTERNAL_SERVER_ERROR)
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
     
     def test_delete_journal_unauthenticated(self):
         """Test deleting journal without authentication"""

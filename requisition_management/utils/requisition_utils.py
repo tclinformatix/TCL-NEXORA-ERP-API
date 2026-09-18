@@ -443,7 +443,11 @@ class RequisitionUtils:
             # Check if has line items
             if not requisition.line_items.exists():
                 return False, "Cannot submit requisition without line items.", None, []
-            
+
+            # Drafts created before cost center became mandatory must pick one first.
+            if not requisition.cost_center_id:
+                return False, "Cannot submit requisition without a cost center. Edit the requisition and select one.", None, []
+
             # Get budget warnings
             budget_summary = BudgetUtils.get_budget_summary_for_requisition(requisition)
             
@@ -479,6 +483,10 @@ class RequisitionUtils:
             requisition.rejected_at = None
             requisition.rejection_reason = None
             requisition.save()
+
+            # A new approval round starts from the quantities being submitted now; earlier
+            # signatory adjustments stay in RequisitionLineQuantityAdjustment.
+            requisition.line_items.filter(requested_quantity__isnull=False).update(requested_quantity=None)
 
             # Refresh snapshots at the authoritative commitment moment so approvers
             # see figures that account for all concurrent commitments, not draft-time values.

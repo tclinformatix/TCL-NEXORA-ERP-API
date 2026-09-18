@@ -124,7 +124,13 @@ class ProcurementManagementUtilityViewset(viewsets.ViewSet):
         try:
             company_id = self.request.query_params.get('company_id')
             requisition_no = self.request.query_params.get('search')
-            informations=self.po._get_requisitions(company_id,requisition_no)
+            # "From Raised PO" searches raises; ids from the requisition list would be wrong there.
+            if self.request.query_params.get('po_creation_type') == 'from_raised_po':
+                if not company_id:
+                    return Response({'error': 'Company ID is required'}, status=status.HTTP_400_BAD_REQUEST)
+                informations=self.po._get_requisition_raised_for_po(company_id,requisition_no)
+            else:
+                informations=self.po._get_requisitions(company_id,requisition_no)
             return Response(data=informations,status=status.HTTP_200_OK)
         except Exception as e:
             message=flatten_error(e)

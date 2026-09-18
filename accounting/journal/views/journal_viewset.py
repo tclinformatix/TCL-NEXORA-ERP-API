@@ -32,6 +32,9 @@ class JournalViewset(viewsets.ViewSet):
             return Response(
                 journal,status=status.HTTP_200_OK
             )
+        except ValidationError as e:
+            # Missing company_id / a company the user can't see.
+            return Response({'error':flatten_error(e)},status=status.HTTP_400_BAD_REQUEST)
         except Exception as e:
             message=flatten_error(e)
             logger.error(f"Unexpected error occurred while fetching journals: {message}, {str(e)}", exc_info=True)
@@ -96,6 +99,11 @@ class JournalViewset(viewsets.ViewSet):
                 return Response({'success':f'Journal with {pk} was deleted.'},status=status.HTTP_200_OK)
             else:
                 return Response({'error':f'Journal with {pk} was not deleted.'},status=status.HTTP_200_OK)
+        except Journal.DoesNotExist:
+            return Response({'error':f'Journal with ID {pk} does not exist.'},status=status.HTTP_404_NOT_FOUND)
+        except ValidationError as e:
+            # e.g. the voucher type still has entries
+            return Response({'error':flatten_error(e)},status=status.HTTP_400_BAD_REQUEST)
         except ProtectedError as e:
             message=flatten_error(e)
             logger.error(f"Cannot delete journal {pk} - protected. {message}", exc_info=True)

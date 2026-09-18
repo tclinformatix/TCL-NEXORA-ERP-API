@@ -2,6 +2,7 @@ from ..configuration.utility_funcs.accounting_config_funcs import CompanyAccount
 from rest_framework import viewsets,status
 from rest_framework.decorators import action
 from rest_framework.response import Response
+from rest_framework.exceptions import PermissionDenied
 from authentication.permissions import (IsAuthenticated)
 import logging
 from ..accounts.utility_funcs.account_funcs import AccountUtils
@@ -45,6 +46,8 @@ class AccountingUtilityViewset(viewsets.ViewSet):
         try:
             informations=self.accounting_config_utils.utility_informations()
             return Response(data=informations,status=status.HTTP_200_OK)
+        except PermissionDenied as e:
+            return Response({'error':flatten_error(e)},status=status.HTTP_403_FORBIDDEN)
         except Exception as e:
             message = flatten_error(e)
             logger.error(f"Error fetching accounting config utility informations: {message}",exc_info=True)

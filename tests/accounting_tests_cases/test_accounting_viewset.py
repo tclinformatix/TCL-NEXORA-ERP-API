@@ -51,7 +51,7 @@ class TestAccountViewset(TestBaseDatabase):
             updated_by_user_type='CLI'
         )
         
-    @patch('system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_companyUserAccessServiceUtils.get_user_company')
+    @patch('system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company')
     def test_get_accounts_success(self,mock_get_user_company):
         """Test successful retrieval of all accounts"""
         mock_get_user_company.return_value = self.mock_get_user_company
@@ -177,7 +177,7 @@ class TestAccountViewset(TestBaseDatabase):
         """Test successful account update"""
         mock_get_user_company.return_value = self.mock_get_user_company
         data = {'name': 'Updated Assets'}
-        response = self.client.put(f'{self.base_url}update-account/{self.asset_account.id}/', data, format='json')
+        response = self.client.put(f'{self.base_url}{self.asset_account.id}/update-account/', data, format='json')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data['name'], 'Updated Assets')
 
@@ -348,9 +348,14 @@ class TestAccountViewset(TestBaseDatabase):
     @patch('system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_location')
     def test_get_location_entities(self,mock_get_user_location):
         mock_get_user_location.return_value = self.mock_get_user_location
-        response = self.client.get(f"{self.base_url}get-entity/?entity_type=LOCATION")
+        response = self.client.get(f"{self.base_url}get-entity/", {'entity_type': 'LOCATION/BRANCH'})
         
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(len(response.data['data']),2)
+
+    def test_get_entities_requires_entity_type(self):
+        response = self.client.get(f"{self.base_url}get-entity/")
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
         

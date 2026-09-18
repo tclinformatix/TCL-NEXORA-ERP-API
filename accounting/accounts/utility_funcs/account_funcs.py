@@ -282,12 +282,14 @@ class AccountUtils:
             instance = self.get_queryset().get(pk=pk, company=user_company)
             old_data = AccountDetailSerializer(instance).data
 
+            # Partial update: account_type is optional (renaming an account sends only the name).
             data = request.data.copy()
-            data['account_type'] = data['account_type'].upper()
-            
+            if data.get('account_type'):
+                data['account_type'] = str(data['account_type']).upper()
+
             serializer = AccountCreateUpdateSerializer(
                 instance,
-                data=request.data,
+                data=data,
                 partial=True,
                 context={'company': user_company, 'request': self.request}
             )

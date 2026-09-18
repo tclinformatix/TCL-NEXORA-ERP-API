@@ -428,6 +428,55 @@ class RequisitionViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    # Signatories open requisitions with view access; being the signatory whose approval is
+    # pending is the real gate, checked by the service.
+    @require_hrm_permission('requisition-list', 'view')
+    @action(detail=True, methods=['POST'], url_path='adjust-line-quantities', permission_classes=[IsAuthenticated])
+    def adjust_line_quantities(self, request, pk=None):
+        """Signatory lowers line quantities during approval: {reason, lines: [{line_id, quantity}]}."""
+        from requisition_management.utils.quantity_adjustment import RequisitionQuantityAdjustmentService
+        from requisition_management.serializers.requisition_serializers import (
+            RequisitionDetailSerializer, RequisitionLineQuantityAdjustmentSerializer,
+        )
+        try:
+            requisition = Requisition.objects.get(id=pk)
+            adjustments, warnings = RequisitionQuantityAdjustmentService(request).adjust(
+                requisition, request.data.get('lines'), request.data.get('reason'))
+            requisition.refresh_from_db()
+            return Response({
+                'message': f"{len(adjustments)} line quantit{'y' if len(adjustments) == 1 else 'ies'} adjusted.",
+                'adjustments': RequisitionLineQuantityAdjustmentSerializer(adjustments, many=True).data,
+                'warnings': warnings,
+                'data': RequisitionDetailSerializer(requisition, context={'request': request}).data,
+            }, status=STATUS.HTTP_200_OK)
+        except Requisition.DoesNotExist:
+            return Response({'error': f"Requisition not found with ID: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        except DjangoValidationError as e:
+            return Response({'error': _flatten_validation_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Error adjusting quantities on requisition {pk}. {message}", exc_info=True)
+            return Response({'error': f"Error adjusting quantities. {message}"},
+                            status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission('requisition-list', 'view')
+    @action(detail=True, methods=['GET'], url_path='quantity-adjustments', permission_classes=[IsAuthenticated])
+    def quantity_adjustments(self, request, pk=None):
+        """Every signatory quantity change on this requisition, oldest first."""
+        from requisition_management.models import RequisitionLineQuantityAdjustment
+        from requisition_management.serializers.requisition_serializers import RequisitionLineQuantityAdjustmentSerializer
+        # Same visibility as the requisition's detail page (company + locations).
+        try:
+            visible = self.requisition_utils._get_base_queryset().filter(id=pk).exists()
+        except DjangoValidationError as e:   # no company / locations for this user
+            return Response({'error': _flatten_validation_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        if not visible:
+            return Response({'error': f"Requisition not found with ID: {pk}"}, status=STATUS.HTTP_404_NOT_FOUND)
+        rows = (RequisitionLineQuantityAdjustment.objects
+                .filter(requisition_id=pk)
+                .select_related('line_item__requisition_item', 'line_item__unit'))
+        return Response(RequisitionLineQuantityAdjustmentSerializer(rows, many=True).data, status=STATUS.HTTP_200_OK)
+
     @require_hrm_permission('requisition-list', 'view')
     @action(detail=True, methods=['POST'], url_path='refresh-budget-snapshot', permission_classes=[IsAuthenticated])
     def refresh_budget_snapshot(self, request, pk=None):

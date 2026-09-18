@@ -120,6 +120,12 @@ class COASyncUtils:
                 else:
                     skipped_accounts.append(mother_account)
             
+            # Account.save() numbers the entity itself (the first entity of a type is 0,
+            # then 1, 2, ... and an entity keeps its number), so report the reference the
+            # accounts were actually saved under, not the one derived from entity_number.
+            if created_accounts and created_accounts[0].reference_id:
+                reference_id = created_accounts[0].reference_id
+
             logger.info(
                 f"Created {len(created_accounts)} accounts for {entity_type} "
                 f"{entity_name} in company {company.company_name}"

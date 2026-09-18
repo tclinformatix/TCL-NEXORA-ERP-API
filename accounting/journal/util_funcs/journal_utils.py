@@ -217,6 +217,8 @@ class JournalUtils:
         with transaction.atomic():
             try:
                 get_obj=SystemManager.validate_user_access(Journal,pk,self.user_companies)
+                if get_obj is None:
+                    raise Journal.DoesNotExist(f"Journal with ID {pk} does not exist.")
                 if get_obj.entries.all().count() > 0:
                     raise ValidationError(f"Voucher has {get_obj.entries.all().count()} entries. Delete Voucher Entries first inorder to delete Voucher.")
                 instance_data=JournalSerializer(get_obj).data

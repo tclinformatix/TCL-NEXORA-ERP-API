@@ -139,12 +139,42 @@ class ChequePostingService:
         is matched by the reconciliation module against the bank statement.
 
         Grandfathered cheques issued before the direct-method cutover have no bank leg yet;
-        they still clear via the old two-stage entry (Dr Clearing / Cr Bank)."""
+        they still clear via the old two-stage entry (Dr Clearing / Cr Bank). A cheque issued
+        against another voucher that already credited Bank (payroll) clears status-only too."""
         if cheque.clearing_journal_entry_id:
             raise ValidationError("Cheque already cleared.")
+        payment = cheque.payments.first() if hasattr(cheque, 'payments') else None
+        if payment is not None and not payment.journal_entry_id:
+            # Released but not posted: the payment's voucher (which credits Bank) does not exist
+            # yet. Falling through to the legacy clear would demand the retired clearing account
+            # — or, if it is still set, credit Bank a second time once the payment posts.
+            raise ValidationError(
+                f"Cheque {cheque.cheque_number} pays {payment.payment_no}, which is not posted yet "
+                f"({payment.get_status_display()}). Post the payment first — its voucher credits "
+                "the bank — then clear the cheque.")
         if self._has_bank_leg(cheque):
             return None  # direct method — nothing to post
+        if payment is None and self._stage1_credits_bank(cheque):
+            # Issued against someone else's voucher (payroll disbursement): that voucher already
+            # credited Bank, so clearing is status-only, exactly like the direct method.
+            entry = JournalEntry.objects.get(pk=cheque.posted_journal_id_id)
+            if entry.status != 'POSTED':
+                raise ValidationError(
+                    f"Cheque {cheque.cheque_number} is carried by voucher "
+                    f"{entry.doc_no or entry.pk}, which is {entry.get_status_display()}, not posted. "
+                    "Approve and post that voucher first, then clear the cheque.")
+            return None
         return self._legacy_clear_outgoing(cheque)
+
+    def _stage1_credits_bank(self, cheque):
+        """True when the cheque's stage-1 voucher credits the bank's own GL account — i.e. the
+        cash already left Bank at issue. Old two-stage issues credited the clearing account."""
+        bank_gl_id = cheque.bank_account.tagged_ledger_account_id
+        if not cheque.posted_journal_id_id or not bank_gl_id:
+            return False
+        return JournalLine.objects.filter(
+            entry_id=cheque.posted_journal_id_id, account_id=bank_gl_id, credit__gt=0,
+        ).exists()
 
     @transaction.atomic
     def _legacy_clear_outgoing(self, cheque):
@@ -156,8 +186,10 @@ class ChequePostingService:
         bank_gl = cheque.bank_account.tagged_ledger_account
         if not clearing:
             raise ValidationError(
-                "This cheque was issued under the old two-stage model, but the Outstanding "
-                "Cheques clearing account is no longer configured; it is required to clear it.")
+                f"Cheque {cheque.cheque_number} was issued under the old two-stage model (its issue "
+                "voucher credited the Outstanding Cheques clearing account, not the bank), so clearing "
+                "it must move that balance to the bank. Set 'Outstanding cheques clearing' on the "
+                "company's Treasury Accounting Config (admin) to the account it was issued against.")
         if not bank_gl:
             raise ValidationError(
                 f"Bank account '{cheque.bank_account}' has no tagged GL (Chart of Accounts) account.")
@@ -220,8 +252,15 @@ class ChequePostingService:
         config = get_treasury_config(cheque.company)
         in_hand = config.cheques_in_hand_account
         bank_gl = cheque.bank_account.tagged_ledger_account
-        if not in_hand or not bank_gl:
-            raise ValidationError("Missing cheques-in-hand account or bank ledger account.")
+        if not in_hand:
+            raise ValidationError(
+                "Clearing a received cheque moves it from Cheques in Hand to the bank, but no "
+                "'Cheques in Hand (asset)' account is set. Set it in Accounting Configuration → "
+                "Module GL Wiring → Cheque Clearing.")
+        if not bank_gl:
+            raise ValidationError(
+                f"Bank account '{cheque.bank_account}' has no tagged GL (Chart of Accounts) account. "
+                "Tag it in Bank Management before clearing cheques into it.")
         cc = self._cc(cheque, config)
         amount = cheque.amount
         entry = self._build_and_post(cheque, [

@@ -26,7 +26,7 @@ from permission_manager import (
     get_user_permissions,
     require_all_permissions
 )
-from permission_manager.client import HRMPermissionClient
+from permission_manager.client import HRMPermissionClient, VERSION_CACHE_KEY
 from authentication.models import ERPUser
 from authentication.permissions import IsAuthenticated
 
@@ -36,6 +36,9 @@ class PermissionIntegrationTestCase(TestCase):
     def setUp(self):
         """Set up test fixtures"""
         cache.clear()
+        # Every cache key embeds HRM's permission version. Pin it so the client
+        # doesn't spend a (mocked) HRM call fetching it before the call under test.
+        cache.set(VERSION_CACHE_KEY, 1, None)
         self.factory = RequestFactory()
         
         self.user_data = {
@@ -244,7 +247,7 @@ class PermissionIntegrationTestCase(TestCase):
             })
         # User A views Company 1 (allowed)
         def mock_check_company_1(user_id, feature, action, company_id=None, **kwargs):
-            return user_id == 123 and company_id in ['1', '2']
+            return user_id == 'john.doe' and company_id in ['1', '2']
         
         request = self.factory.get('/projects/?company_id=1')
         request.user = self.user  # User A
@@ -315,7 +318,7 @@ class PermissionIntegrationTestCase(TestCase):
         mock_hrm_response.status_code = 200
         mock_hrm_response.json.return_value = {'has_permission': True}
         
-        with patch('requests.post', return_value=mock_hrm_response) as mock_post:
+        with patch('requests.Session.post', return_value=mock_hrm_response) as mock_post:
             # First call - should hit HRM
             result1 = HRMPermissionClient.check_user_permission(
                 user_id=123,
@@ -355,13 +358,13 @@ class PermissionIntegrationTestCase(TestCase):
         # Set up fallback cache
         cache_key = HRMPermissionClient._get_cache_key(
             HRMPermissionClient.CACHE_PREFIX_FEATURE_CHECK,
-            123, 'Projects', 'view', '1', ''
+            123, 'Projects', 'view', 1
         )
         cache.set(f"{cache_key}:fallback", True, 3600)
         
         # HRM service is down
         import requests
-        with patch('requests.post', side_effect=requests.ConnectionError):
+        with patch('requests.Session.post', side_effect=requests.ConnectionError):
             result = HRMPermissionClient.check_user_permission(
                 user_id=123,
                 feature='Projects',
@@ -391,7 +394,7 @@ class PermissionIntegrationTestCase(TestCase):
             else:
                 return mock_response_delete
         
-        with patch('requests.post', side_effect=mock_post_side_effect):
+        with patch('requests.Session.post', side_effect=mock_post_side_effect):
             # Check view permission
             has_view = HRMPermissionClient.check_user_permission(
                 user_id=123,
@@ -470,7 +473,7 @@ class PermissionIntegrationTestCase(TestCase):
             mock_resp.json.return_value = {'has_permission': True}
             return mock_resp
         
-        with patch('requests.post', side_effect=slow_response):
+        with patch('requests.Session.post', side_effect=slow_response):
             start_time = time.time()
             
             result = HRMPermissionClient.check_user_permission(

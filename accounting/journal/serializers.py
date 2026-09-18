@@ -109,7 +109,11 @@ class JournalLineUpdateSerializer(serializers.ModelSerializer):
         else:
             # Submitted: only the signatory whose turn it is (or the last layer) may correct it.
             request = self.context.get('request')
-            employee = EmployeeModelSnapshot.objects.filter(employee_id=request.user.employee_id).first()
+            employee = EmployeeModelSnapshot.objects.filter(
+                employee_id=getattr(request.user, 'employee_id', None)).first()
+            if employee is None:
+                # No employee profile, so not a signatory — refuse rather than crash below.
+                raise serializers.ValidationError("You are not allowed to edit this voucher now.")
             content_type = ContentType.objects.get_for_model(self.instance.entry)
             if ERPSignatoryApproval.can_employee_action_now(employee,self.instance.entry,allow_time=False)[0] or ERPSignatoryApproval._is_last_layer_signatory(employee,content_type,self.instance.entry.pk):
                 return attrs
@@ -309,8 +313,11 @@ class JournalEntryUpdateSerializer(serializers.ModelSerializer):
             #submitted status
             request = self.context.get('request')
             employee = EmployeeModelSnapshot.objects.filter(
-                employee_id=request.user.employee_id
+                employee_id=getattr(request.user, 'employee_id', None)
                 ).first()
+            if employee is None:
+                # No employee profile, so not a signatory — refuse rather than crash below.
+                raise serializers.ValidationError("You are not allowed to edit this voucher now.")
             content_type = ContentType.objects.get_for_model(instance)
             if ERPSignatoryApproval.can_employee_action_now(employee,self.instance,allow_time=False)[0] or ERPSignatoryApproval._is_last_layer_signatory(employee,content_type,self.instance.pk):
                 return attrs

@@ -1,7 +1,7 @@
 from rest_framework import status
 from rest_framework.decorators import action
 from rest_framework.response import Response
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from django.db import DatabaseError, IntegrityError
 
 from authentication.base_viewset import BaseViewSet
@@ -38,6 +38,8 @@ class FiscalYearViewSet(BaseViewSet):
                 return Response({'error':'Company ID is required'},status=status.HTTP_400_BAD_REQUEST)
             all_fiscal_years = self.fiscal_year_utils.get_all_fiscal_years(company_id)
             return Response(all_fiscal_years, status=status.HTTP_200_OK)
+        except PermissionDenied as e:
+            return Response({"error": flatten_error(e)}, status=status.HTTP_403_FORBIDDEN)
         except DatabaseError as e:
             message=flatten_error(e)
             logger.error(f"Database error in list fiscal years: {message}", exc_info=True)

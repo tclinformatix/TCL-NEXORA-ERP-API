@@ -98,6 +98,39 @@ class VendorBillDetailSerializer(serializers.ModelSerializer):
             'signatory_details', 'signatory_history',
         ]
 
+    def to_representation(self, instance):
+        """
+        Each line also carries its share of every bill charge/deduction and its net payable
+        (line total + VAT − AIT ± those shares), so the line table can show them as columns.
+        """
+        from decimal import Decimal
+        from procurement.vendor_bill.utils.line_breakdown import line_adjustment_shares
+
+        data = super().to_representation(instance)
+        lines = list(instance.line_items.all())
+        adjustments = list(instance.adjustments.all())
+        shares = line_adjustment_shares(lines, adjustments)
+        by_pk = {str(l.pk): l for l in lines}
+        for row in data.get('line_items') or []:
+            line = by_pk.get(str(row.get('id')))
+            if line is None:
+                continue
+            line_shares = shares.get(line.pk, {})
+            signed = sum(
+                (line_shares.get(a.pk, Decimal('0')) * (1 if a.direction == 'ADD' else -1) for a in adjustments),
+                Decimal('0'),
+            )
+            row['adjustment_shares'] = {str(k): str(v) for k, v in line_shares.items()}
+            row['expected_discount_amount'] = (
+                str(Decimal(str((line.expected_breakdown or {}).get('discount') or 0)))
+                if line.expected_breakdown is not None else None
+            )
+            row['net_amount'] = str(
+                Decimal(line.line_total or 0) + Decimal(line.vat_amount or 0)
+                - Decimal(line.ait_amount or 0) + signed
+            )
+        return data
+
     def get_signatory_details(self, obj):
         request = self.context.get('request')
         if not request:

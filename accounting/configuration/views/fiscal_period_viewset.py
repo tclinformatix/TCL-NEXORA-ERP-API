@@ -1,7 +1,7 @@
 from rest_framework import status
 from rest_framework.decorators import action
 from rest_framework.response import Response
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from django.db import DatabaseError, IntegrityError
 
 from authentication.base_viewset import BaseViewSet
@@ -35,6 +35,11 @@ class FiscalPeriodViewSet(BaseViewSet):
         try:
             all_fiscal_periods = self.fiscal_period_utils.get_all_fiscal_periods()
             return Response(all_fiscal_periods, status=status.HTTP_200_OK)
+        except PermissionDenied as e:
+            return Response({"error": flatten_error(e)}, status=status.HTTP_403_FORBIDDEN)
+        except ValidationError as e:
+            # e.g. no company_id: the caller's mistake, not a server fault
+            return Response({"error": flatten_error(e)}, status=status.HTTP_400_BAD_REQUEST)
         except DatabaseError as e:
             message=flatten_error(e)
             logger.error(f"Database error in list fiscal periods: {message}", exc_info=True)

@@ -373,7 +373,9 @@ class PurchaseOrderUtils:
             if not company_id:
                 raise ValidationError("Company ID is required")
             if requisition_no:
+                # Same location scope as _get_requisition_lines, so every result can be loaded.
                 requisitions = list(Requisition.objects.filter(project__project_type__company__id=company_id,
+                                                            project__project_location__in=self.user_locations,
                                                             requisition_status__in=['SUBMITTED','APPROVED'])
                                                             .filter(
                                                                 Q(requisition_no__icontains=requisition_no)
@@ -392,19 +394,24 @@ class PurchaseOrderUtils:
         except Exception:
             raise
         
-    def _get_requisition_raised_for_po(self,company_id):
+    def _get_requisition_raised_for_po(self,company_id,search=None):
         try:
             data = []
             # RFQ raises stay out of this list: their POs come through the RFQ / CS flow.
-            raised_for_po = raises_with_open_lines(
-                RequisitionRaisedForPO.objects.select_related('requisition_no').filter(requisition_no__project__project_type__company__id=company_id,
-                                                                                       requisition_no__project__project_location__in=self.user_locations,
-                                                                                       status__in=['PENDING', 'PO_CREATED', 'PO_APPROVED'])
-            ).order_by('-created_at')
+            raised_for_po = RequisitionRaisedForPO.objects.select_related('requisition_no').filter(requisition_no__project__project_type__company__id=company_id,
+                                                                                                  requisition_no__project__project_location__in=self.user_locations,
+                                                                                                  status__in=['PENDING', 'PO_CREATED', 'PO_APPROVED'])
+            if search and search.strip():
+                term = search.strip()
+                raised_for_po = raised_for_po.filter(
+                    Q(raise_no__icontains=term) | Q(requisition_no__requisition_no__icontains=term)
+                )
+            raised_for_po = raises_with_open_lines(raised_for_po).order_by('-created_at')
             for item in raised_for_po:
                 data.append({
                     'id':item.pk,
-                    'raised_no':item.raise_no
+                    'raised_no':item.raise_no,
+                    'requisition_no':item.requisition_no.requisition_no,
                 })
             return data
         except Exception:

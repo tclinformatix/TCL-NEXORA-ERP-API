@@ -4,6 +4,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from dateutil import parser as dateparser
 from rest_framework.exceptions import ValidationError
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import ProtectedError
 
 from system_manager.error_flattener import flatten_error
@@ -71,6 +72,9 @@ class JournalEntryViewset(viewsets.ViewSet):
         try:
             data = self.journal_entry_utils.get_journal_entries()
             return Response(data, status=STATUS.HTTP_200_OK)
+        except (ValidationError, DjangoValidationError) as e:
+            # Missing company_id / a company the user can't see: the caller's mistake.
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
         except Exception as e:
             message = flatten_error(e)
             logger.error(f"Unexpected error while fetching journal entries. {message}", exc_info=True)
@@ -167,7 +171,8 @@ class JournalEntryViewset(viewsets.ViewSet):
             created_instance = self.journal_entry_utils.create_draft_entry(header_payload=header_payload,user_data=user_data)
             return Response({'id':created_instance.get('id')}, status=STATUS.HTTP_201_CREATED)
         
-        except ValidationError as e:
+        except (ValidationError, DjangoValidationError) as e:
+            # Includes "no open fiscal period for this date" — the user's to fix, not a 500.
             message = flatten_error(e)
             logger.error(f"Error validating Journal Entry create request. {message}")
             return Response({'error': f"Error validating Journal Entry create request. {message}"},
@@ -580,6 +585,11 @@ class JournalEntryViewset(viewsets.ViewSet):
             logger.error(f"Error submitting journal entry. Journal entry with {pk} was not found.",exc_info=True)
             return Response(
                {'error':f"Error submitting journal entry. Journal entry with {pk} was not found."},status=STATUS.HTTP_400_BAD_REQUEST
+            )
+        except (ValidationError, DjangoValidationError) as e:
+            # e.g. an unbalanced voucher — the user's to fix, not a server fault.
+            return Response(
+                {'error':f"Error submitting journal. {flatten_error(e)}"},status=STATUS.HTTP_400_BAD_REQUEST
             )
         except Exception as e:
             message = flatten_error(e)

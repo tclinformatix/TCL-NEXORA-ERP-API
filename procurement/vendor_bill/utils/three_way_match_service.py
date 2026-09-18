@@ -128,6 +128,11 @@ class ThreeWayMatchService:
             # What the PO says the billed goods lines should come to.
             'expected_discount': _ZERO, 'expected_vat': _ZERO, 'expected_ait': _ZERO,
             'clearing_base': _ZERO,
+            # Discount billed beyond the PO share (goods) or on freight lines, which clear at
+            # invoice gross. More discount than planned is a favourable variance.
+            'discount_variance': _ZERO,
+            # Base-currency figures the vendor bill journal posts, to reproduce its PPV plug.
+            'landed_base': _ZERO, 'vat_base': _ZERO, 'ait_base': _ZERO,
         }
         counts = {MatchStatus.MATCHED: 0, MatchStatus.VARIANCE: 0, MatchStatus.EXCEPTION: 0}
 
@@ -168,6 +173,13 @@ class ThreeWayMatchService:
                 totals['received_value'] += _q(Decimal(line.received_quantity or _ZERO) * Decimal(line.po_unit_price or _ZERO))
                 from procurement.vendor_bill.utils.vendor_bill_service import VendorBillService
                 totals['clearing_base'] += VendorBillService.line_clearing_base(line, exchange_rate)
+                totals['discount_variance'] -= _q(line.discount_amount) - expected_discount
+            else:
+                totals['landed_base'] += _q(Decimal(line.billed_quantity or _ZERO)
+                                            * Decimal(line.invoice_unit_price or _ZERO) * exchange_rate)
+                totals['discount_variance'] -= _q(line.discount_amount)
+            totals['vat_base'] += _q(computed['vat_amount'] * exchange_rate)
+            totals['ait_base'] += _q(computed['ait_amount'] * exchange_rate)
             totals['invoice_value'] += computed['gross']
             counts[computed['match_status']] += 1
 
@@ -220,7 +232,26 @@ class ThreeWayMatchService:
         other = _q(bill.other_charges)
         total_payable = _q(gross - discount + vat - ait + added - deducted + other)
         total_payable_base = _q(total_payable * exchange_rate)
-        price_variance = _q(totals['price_variance'])
+
+        # Everything the invoice says differently from the PO lands in PPV, not just the unit
+        # price: the discount, item-cost adjustments typed differently from their PO share and
+        # unplanned other charges. Adjustments outside item cost post in full to their own
+        # account, so they are no variance.
+        unit_price_variance = _q(totals['price_variance'])
+        discount_variance = _q(totals['discount_variance'])
+        adjustment_variance = _q(sum(
+            ((a.amount - a.expected_amount) * (1 if a.direction == 'ADD' else -1)
+             for a in adjustments if a.in_item_cost), _ZERO))
+        price_variance = _q(unit_price_variance + discount_variance + adjustment_variance + other)
+        # The PPV the journal will post (base currency) — the same plug as
+        # VendorBillJournalPostingService: Cr (AP + AIT) − Dr (clearing + landed + VAT + PO charges).
+        ppv_base = _q(
+            (total_payable_base + _q(totals['ait_base']))
+            - (_q(totals['clearing_base']) + _q(totals['landed_base']) + _q(totals['vat_base'])
+               + _q(other_po_charges * exchange_rate))
+        )
+        # What is left is the GRN-vs-bill exchange rate difference and unit-cost rounding.
+        fx_and_rounding_base = _q(ppv_base - _q(price_variance * exchange_rate))
 
         # Freight bills and lines have no PO expectation; only goods bills are compared.
         has_goods = any(l.charge_type == ChargeType.GOODS for l in lines)
@@ -295,6 +326,15 @@ class ThreeWayMatchService:
                 'total_payable': str(total_payable),
                 'total_payable_base': str(total_payable_base),
                 'price_variance_amount': str(price_variance),
+                'variance_breakdown': {
+                    'unit_price': str(unit_price_variance),
+                    'discount': str(discount_variance),
+                    'adjustments': str(adjustment_variance),
+                    'other_charges': str(other),
+                    'total': str(price_variance),
+                    'fx_and_rounding_base': str(fx_and_rounding_base),
+                    'ppv_base': str(ppv_base),
+                },
                 'expected_discount_amount': str(_q(totals['expected_discount'])),
                 'po_expected_payable': str(po_expected_payable) if po_expected_payable is not None else None,
                 'difference_from_po': str(difference_from_po),

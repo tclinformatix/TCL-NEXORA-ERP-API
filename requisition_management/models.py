@@ -362,6 +362,14 @@ class RequisitionLineItem(models.Model):
         null=False, blank=False, decimal_places=ModelSettings.DECIMAL_PLACES, max_digits=ModelSettings.DECIMAL_MAX_DIGIT, default=0.0000,
         help_text="Requested quantity"
     )
+    # What the requester asked for in the current approval round, kept once a signatory
+    # adjusts requisition_quantity (which is then the approved figure everything downstream
+    # uses). NULL = never adjusted in this round.
+    requested_quantity = models.DecimalField(
+        null=True, blank=True, decimal_places=ModelSettings.DECIMAL_PLACES,
+        max_digits=ModelSettings.DECIMAL_MAX_DIGIT,
+        help_text="Quantity requested before a signatory adjusted it during approval",
+    )
     unit = models.ForeignKey(
         UnitOfMeasure, null=False, blank=False, on_delete=models.PROTECT,
         help_text="Unit of measurement"
@@ -583,6 +591,49 @@ class RequisitionLineItem(models.Model):
         req_no = self.requisition.requisition_no if self.requisition else 'N/A'
         item_name = self.requisition_item.name if self.requisition_item else 'N/A'
         return f"Line {self.line_no}: {req_no} | {item_name} - Qty: {self.requisition_quantity} | Price: {self.unit_price}"
+
+
+class RequisitionLineQuantityAdjustment(models.Model):
+    """
+    One signatory change to a line's quantity while the requisition awaited approval.
+
+    Append-only: the line's requisition_quantity carries the current figure, these rows are
+    the trail of who changed it, from what, to what and why.
+    """
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    requisition = models.ForeignKey(
+        Requisition, on_delete=models.CASCADE, related_name='quantity_adjustments',
+    )
+    line_item = models.ForeignKey(
+        RequisitionLineItem, on_delete=models.CASCADE, related_name='quantity_adjustments',
+    )
+    submission_round = models.PositiveIntegerField(default=1)
+    requested_quantity = models.DecimalField(
+        decimal_places=ModelSettings.DECIMAL_PLACES, max_digits=ModelSettings.DECIMAL_MAX_DIGIT,
+        help_text="What the requester asked for in this round",
+    )
+    previous_quantity = models.DecimalField(
+        decimal_places=ModelSettings.DECIMAL_PLACES, max_digits=ModelSettings.DECIMAL_MAX_DIGIT,
+    )
+    new_quantity = models.DecimalField(
+        decimal_places=ModelSettings.DECIMAL_PLACES, max_digits=ModelSettings.DECIMAL_MAX_DIGIT,
+    )
+    reason = models.TextField()
+    adjusted_by = models.ForeignKey(
+        EmployeeModelSnapshot, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='requisition_quantity_adjustments',
+    )
+    adjusted_by_name = models.CharField(max_length=255, blank=True, default='')
+    adjusted_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Requisition Line Quantity Adjustment"
+        verbose_name_plural = "Requisition Line Quantity Adjustments"
+        ordering = ['adjusted_at']
+        indexes = [models.Index(fields=['requisition', 'adjusted_at'])]
+
+    def __str__(self):
+        return f"{self.line_item_id}: {self.previous_quantity} → {self.new_quantity}"
 
 
 # # ==================== SIGNALS FOR LINE NUMBER MANAGEMENT ====================

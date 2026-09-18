@@ -370,6 +370,49 @@ class VendorBillClearingTests(CostingFlowBase):
         self.assertNotIn(self.ppv.pk, totals)
         self.assertEqual(sum(d for d, _ in totals.values()), sum(c for _, c in totals.values()))
 
+    def _bill_with_every_kind_of_difference(self):
+        """Invoice +2 on l1's price (+20), 10 more discount (−10), freight billed 15 over its PO
+        share (+15) and 5 of unplanned charges (+5): a 30 unfavourable variance."""
+        grn = self.approve_grn('V1', [(self.l1, '10'), (self.l2, '5')])
+        bill = self._bill([grn], invoice_no='PCF-INV-V')
+        line1 = bill.line_items.get(po_line=self.l1)
+        freight = bill.adjustments.get(name='Freight')
+        return VendorBillService().update_bill(bill, {
+            'other_charges': '5',
+            'line_items': [{'id': str(line1.pk), 'invoice_unit_price': '102',
+                            'discount_amount': str(line1.discount_amount + 10)}],
+            'adjustments': [{'id': freight.pk, 'amount': str(freight.expected_amount + 15)}],
+        }, self.employee)
+
+    def test_every_invoice_difference_is_in_the_variance_the_voucher_posts(self):
+        from procurement.vendor_bill.utils.three_way_match_service import ThreeWayMatchService
+        bill = self._bill_with_every_kind_of_difference()
+
+        breakdown = ThreeWayMatchService().evaluate(bill)['summary']['variance_breakdown']
+        self.assertEqual(
+            {k: D(v) for k, v in breakdown.items()},
+            {'unit_price': D('20.000'), 'discount': D('-10.000'), 'adjustments': D('15.000'),
+             'other_charges': D('5.000'), 'total': D('30.000'),
+             'fx_and_rounding_base': D('0.000'), 'ppv_base': D('30.000')},
+        )
+        # Stored on the bill too — not just the unit-price part.
+        self.assertEqual(bill.price_variance_amount, D('30.000'))
+        # And it is exactly what the voucher books to PPV.
+        self.assertEqual(self._journal_lines(bill)[self.ppv.pk], (D('30.000'), ZERO))
+
+    def test_line_columns_add_up_to_the_bill(self):
+        from procurement.vendor_bill.serializers.vendor_bill_serializers import VendorBillDetailSerializer
+        bill = self._bill_with_every_kind_of_difference()
+        data = VendorBillDetailSerializer(bill).data
+
+        for adj in bill.adjustments.all():
+            shares = [D(row['adjustment_shares'][str(adj.pk)]) for row in data['line_items']]
+            self.assertEqual(sum(shares), adj.amount, adj.name)
+        net = sum(D(row['net_amount']) for row in data['line_items'])
+        self.assertEqual(net + bill.other_charges, bill.total_payable)
+        line1 = next(r for r in data['line_items'] if r['po_line'] == self.l1.pk)
+        self.assertEqual(D(line1['expected_discount_amount']), D('50.000'))
+
     def test_other_charges_need_the_config_account(self):
         grn = self.approve_grn('C1', [(self.l2, '5')])
         bill = self._bill([grn], invoice_no='PCF-INV-2')

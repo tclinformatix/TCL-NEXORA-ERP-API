@@ -1,5 +1,5 @@
 from authentication.user_handler import UserHandler
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from django.db import DatabaseError, IntegrityError,transaction
 import logging
 
@@ -22,6 +22,12 @@ class FiscalYearUtils:
         self.request = request
         self.user_access_service_utils = UserAccessServiceUtils(request)
 
+    def _require_company_access(self, company_id):
+        """Only a company the user may see: company_id comes straight from the query string."""
+        allowed = {str(c.id) for c in (self.user_access_service_utils.get_user_company()[1] or [])}
+        if str(company_id) not in allowed:
+            raise PermissionDenied("You do not have access to this company.")
+
     queryset = FiscalYear.objects.all().select_related('company')
     audit_logger = AuditLogMixin()
 
@@ -36,6 +42,7 @@ class FiscalYearUtils:
 
     def get_all_fiscal_years(self,company_id):
         try:
+            self._require_company_access(company_id)
             queryset = self.queryset.filter(company__id=company_id)
             paginator = Pagination()
             page = paginator.paginate_queryset(queryset, self.request)
