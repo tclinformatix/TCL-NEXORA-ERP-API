@@ -57,9 +57,18 @@ class ProcurementAccountingConfigAdmin(admin.ModelAdmin):
                 'default_grn_journal — PURCHASE category journal for auto-posted GRN entries.'
             ),
         }),
+        ('Supplier Payables & Advances', {
+            'fields': ('grni_ap_account', 'supplier_advance_account'),
+            'description': (
+                'grni_ap_account — the REAL Accounts Payable credited when a Vendor Bill posts. '
+                'supplier_advance_account — ASSET debited when a supplier is paid before billing, '
+                'credited when that advance is adjusted against a bill or refunded.'
+            ),
+        }),
         ('Audit', {'fields': ('created_at', 'updated_at'), 'classes': ('collapse',)}),
     )
-    autocomplete_fields = ['company', 'default_ap_account', 'default_grn_journal']
+    autocomplete_fields = ['company', 'default_ap_account', 'default_grn_journal',
+                           'grni_ap_account', 'supplier_advance_account']
 
     @admin.display(description='Company', ordering='company__company_name')
     def company_name(self, obj):

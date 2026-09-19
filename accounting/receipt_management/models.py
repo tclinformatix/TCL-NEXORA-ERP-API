@@ -16,6 +16,8 @@ class ReceiptType(models.TextChoices):
     ADVANCE = "ADVANCE", "Advance Collection"
     SECURITY_DEPOSIT = "SECURITY_DEPOSIT", "Security Deposit"
     REFUND = "REFUND", "Refund Receipt"
+    # A supplier returning an unused advance or a credit we hold on them (vendor credits).
+    SUPPLIER_REFUND = "SUPPLIER_REFUND", "Supplier Refund of Advance / Credit"
 
 
 class ReceiptMethod(models.TextChoices):

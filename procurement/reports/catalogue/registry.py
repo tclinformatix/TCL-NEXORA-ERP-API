@@ -82,6 +82,21 @@ FILTER_DEFINITIONS = {
                'source': 'periods', 'placeholder': 'Month'},
     'search': {'key': 'search', 'label': 'Search', 'type': 'text',
                'placeholder': 'PO / GRN / Challan no'},
+    # Multi-value (comma-separated ids) — the payables reports take several vendors / projects.
+    'vendors': {'key': 'vendors', 'label': 'Vendors', 'type': 'multiselect',
+                'source': 'vendor_options', 'placeholder': 'All vendors'},
+    'projects': {'key': 'projects', 'label': 'Projects', 'type': 'multiselect',
+                 'source': 'project_options', 'placeholder': 'All projects'},
+    'item_categories': {'key': 'item_categories', 'label': 'Item Categories', 'type': 'multiselect',
+                        'source': 'item_category_options', 'placeholder': 'All categories'},
+    'vendor_required': {'key': 'vendor', 'label': 'Vendor', 'type': 'select', 'remote': True,
+                        'lookupPath': 'vendors', 'placeholder': 'Pick a vendor', 'required': True},
+    'bill_payment_status': {'key': 'bill_payment_status', 'label': 'Payment Status', 'type': 'select',
+                            'source': 'bill_payment_statuses', 'placeholder': 'Paid, part-paid or open'},
+    'include_closed': {'key': 'include_closed', 'label': 'Include fully used / refunded',
+                       'type': 'boolean', 'default': False},
+    'bill_search': {'key': 'search', 'label': 'Search', 'type': 'text',
+                    'placeholder': 'Bill / invoice / PO no'},
 }
 
 PERIOD = ['date_from', 'date_to', 'date_basis']
@@ -184,6 +199,56 @@ REPORTS = [
         'icon': 'solar:hourglass-broken',
         'orientation': 'portrait',
         'filters': ['vendor', 'as_of_date'],
+    },
+    {
+        'slug': 'vendor-statement',
+        'group': 'vendor',
+        'title': 'Vendor Statement of Account',
+        'subtitle': 'Bills, payments, credits — running balance',
+        'description': ('Per vendor: balance brought forward, every bill, payment, advance adjustment, '
+                        'debit note and refund in the period with a running balance, and a tie-out '
+                        'against open documents and the general ledger.'),
+        'icon': 'solar:notebook-bookmark-broken',
+        'orientation': 'landscape',
+        'filters': ['date_from', 'date_to', 'vendors'],
+    },
+    {
+        'slug': 'bill-payment-history',
+        'group': 'vendor',
+        'title': 'Bill-wise Payment History',
+        'subtitle': 'Every bill and how it was paid',
+        'description': ('Each posted bill with its payments (no, date, method, cheque), advance '
+                        'adjustments, debit notes and what is still owed — for one, several or all '
+                        'projects and items, with pro-rata attribution when scoped.'),
+        'icon': 'solar:bill-check-broken',
+        'orientation': 'landscape',
+        'filters': ['date_from', 'date_to', 'vendors', 'projects', 'item_categories', 'item',
+                    'purchase_order', 'bill_payment_status', 'bill_search'],
+    },
+    {
+        'slug': 'delivery-bill-statement',
+        'group': 'vendor',
+        'title': 'Delivery-wise Bill Statement',
+        'subtitle': 'The running-account (R/A) bill sheet',
+        'description': ('For one vendor: every delivery (challan date/no, challan vs received qty), '
+                        'billed up to previous / this period / up to date per item, advances, '
+                        'payments and the outstanding — the paper R/A bill, generated.'),
+        'icon': 'solar:delivery-broken',
+        'orientation': 'landscape',
+        'filters': ['date_from', 'date_to', 'vendor_required', 'purchase_order', 'projects',
+                    'item_categories', 'item'],
+    },
+    {
+        'slug': 'vendor-advance-register',
+        'group': 'vendor',
+        'title': 'Vendor Advance Register & Aging',
+        'subtitle': 'Advances paid before billing, and how old they are',
+        'description': ('Every advance and supplier credit with what has been adjusted or refunded, '
+                        'the balance left, and its age — money a vendor holds that should come back '
+                        'as goods or cash.'),
+        'icon': 'solar:hand-money-broken',
+        'orientation': 'landscape',
+        'filters': ['as_of_date', 'vendors', 'projects', 'include_closed'],
     },
     {
         'slug': 'gr-ir-reconciliation',

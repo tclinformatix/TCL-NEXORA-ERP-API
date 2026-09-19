@@ -606,6 +606,13 @@ class GRNUtils:
             for field in updatable:
                 if field in payload:
                     setattr(line, field, Decimal(str(payload[field])) if field != 'remarks' else payload[field])
+            if 'challan_quantity' in payload:
+                # Optional: blank clears it. What the supplier's challan says, not what arrived.
+                raw = payload['challan_quantity']
+                line.challan_quantity = None if raw in (None, '') else Decimal(str(raw))
+                if line.challan_quantity is not None and line.challan_quantity < _ZERO:
+                    return Response({'error': 'challan_quantity cannot be negative.'},
+                                    status=STATUS.HTTP_400_BAD_REQUEST)
             line.last_updated_by = employee
             line.save()
             new_data = GRNLineDetailSerializer(line).data

@@ -76,6 +76,7 @@ class VendorBillDetailSerializer(serializers.ModelSerializer):
     signatory_history = serializers.SerializerMethodField()
 
     open_amount = serializers.DecimalField(max_digits=18, decimal_places=3, read_only=True)
+    settlement_history = serializers.SerializerMethodField()
 
     class Meta:
         model = VendorBill
@@ -90,7 +91,8 @@ class VendorBillDetailSerializer(serializers.ModelSerializer):
             'adjustment_added_amount', 'adjustment_deducted_amount',
             'other_charges', 'total_payable', 'price_variance_amount',
             'currency', 'exchange_rate', 'total_payable_base', 'settled_amount',
-            'credited_amount', 'open_amount',
+            'credited_amount', 'advance_adjusted_amount', 'open_amount',
+            'payment_hold', 'hold_reason', 'settlement_history',
             'journal_entry', 'journal_doc_no', 'journal_entry_status', 'ap_account', 'clearing_account',
             'remarks', 'rejected_at', 'rejection_reason',
             'created_at', 'last_updated_at',
@@ -130,6 +132,11 @@ class VendorBillDetailSerializer(serializers.ModelSerializer):
                 - Decimal(line.ait_amount or 0) + signed
             )
         return data
+
+    def get_settlement_history(self, obj):
+        """Payments, adjustments and debit notes on this bill in date order, with the running balance."""
+        from procurement.vendor_advance.utils.bill_history import bill_settlement_history
+        return bill_settlement_history(obj)
 
     def get_signatory_details(self, obj):
         request = self.context.get('request')

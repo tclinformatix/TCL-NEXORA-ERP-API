@@ -11,7 +11,7 @@ own copies. See `service.py` for why each of them exists.
 
 from decimal import Decimal
 
-from django.db.models import DecimalField, F, Sum, Value
+from django.db.models import DecimalField, ExpressionWrapper, F, Sum, Value
 from django.db.models.functions import Coalesce, Greatest
 from django.utils import timezone
 
@@ -65,6 +65,21 @@ def open_balance(*pairs):
             term = term - Coalesce(F(settled), Value(Decimal('0')))
         result = term if result is None else result + term
     return Greatest(result, Value(Decimal('0')), output_field=MONEY_FIELD)
+
+
+def bill_open_base_expression():
+    """
+    SQL twin of ``procurement.reports.payables.utils.bill_open_base``: a bill's base total less
+    what relieved it (payments, debit notes, advance adjustments — bill currency) at the bill's
+    rate, clamped at zero like the report's ``continue``.
+    """
+    zero = Value(Decimal('0'))
+    relieved = (Coalesce(F('settled_amount'), zero) + Coalesce(F('credited_amount'), zero)
+                + Coalesce(F('advance_adjusted_amount'), zero))
+    rate = Coalesce(F('exchange_rate'), Value(Decimal('1')))
+    open_base = ExpressionWrapper(Coalesce(F('total_payable_base'), zero) - relieved * rate,
+                                  output_field=MONEY_FIELD)
+    return Greatest(open_base, zero, output_field=MONEY_FIELD)
 
 
 def days_since(moment, today):

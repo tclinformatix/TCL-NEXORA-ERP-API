@@ -349,7 +349,9 @@ class VendorBillJournalPostingService:
         )
         try:
             ct = ContentType.objects.get_for_model(supplier.__class__)
-            qs = SubsidiaryEntity.objects.filter(content_type=ct, object_id=str(supplier.pk))
+            # SUPPLIER only: the same vendor may also be registered as a customer.
+            qs = SubsidiaryEntity.objects.filter(
+                content_type=ct, object_id=str(supplier.pk), entity_type=SubsidiaryEntityType.SUPPLIER)
             if company is not None:
                 qs = qs.filter(company=company)
             existing = qs.first()

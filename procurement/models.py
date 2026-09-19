@@ -66,3 +66,14 @@ from procurement.vendor_bill.models import (  # noqa: F401
     BillType,
     ChargeType,
 )
+
+from procurement.vendor_advance.models import (  # noqa: F401
+    VendorCreditKind,
+    VendorCreditSource,
+    VendorCreditStatus,
+    VendorAdvance,
+    AdjustmentStatus,
+    VendorAdjustment,
+    VendorAdjustmentLine,
+    VendorAdjustmentStatusHistory,
+)

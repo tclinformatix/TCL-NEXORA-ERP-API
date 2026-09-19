@@ -25,7 +25,7 @@ from system_manager.error_flattener import flatten_error
 from cost_center.models import CostCenter
 from inventory_management.manage_material_recieve.models import GoodsReceiptNoteStatus
 from procurement.purchase_order.models import PurchaseOrderStatusChoices, RequisitionRaisedForPO
-from procurement.vendor_bill.models import BillStatus, MatchStatus
+from procurement.vendor_bill.models import BillStatus, BillPaymentStatus, MatchStatus
 from system_manager.signatory_layer.models import ERPSignatoryApproval
 
 from ..base.report_context import (
@@ -88,6 +88,8 @@ class ProcurementReportCatalogueViewSet(viewsets.ViewSet):
                 'raise_statuses': choices(RequisitionRaisedForPO.RAISED_FOR_PO_STATUS),
                 'grn_statuses': choices(GoodsReceiptNoteStatus.choices),
                 'bill_statuses': choices(BillStatus.choices),
+                'bill_payment_statuses': choices(BillPaymentStatus.choices),
+                'vendor_options': [], 'project_options': [], 'item_category_options': [],
                 'match_statuses': choices(MatchStatus.choices),
                 'approval_statuses': choices(ERPSignatoryApproval.APPROVAL_STATUS_CHOICES),
                 'date_bases': _date_basis_options(),
@@ -97,6 +99,19 @@ class ProcurementReportCatalogueViewSet(viewsets.ViewSet):
             }
             company_id = request.query_params.get('company_id')
             if company_id:
+                # Multiselect sources for the payables reports (a company's vendors / projects /
+                # item categories — bounded lists, so shipped whole rather than type-ahead).
+                company = context.resolve_company({'company_id': company_id})
+                payload['vendor_options'] = [
+                    {'id': str(v.pk), 'name': v.supplier_name}
+                    for v in context.company_vendors(company).order_by('supplier_name')]
+                payload['project_options'] = [
+                    {'id': str(p.pk), 'name': p.project_name or p.pk}
+                    for p in context.company_projects(company).order_by('project_name')]
+                from inventory_management.models import ItemCategory
+                payload['item_category_options'] = [
+                    {'id': str(c.pk), 'name': c.name}
+                    for c in ItemCategory.objects.filter(company=company).order_by('name')]
                 # Cost centre belongs to exactly one project (CostCenter.cost_center_project) —
                 # the list means nothing until a project is chosen; the frontend keeps the
                 # select disabled until then. Mirrors requisition_management's identical rule.

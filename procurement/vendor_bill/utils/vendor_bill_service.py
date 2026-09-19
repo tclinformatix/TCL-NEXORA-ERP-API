@@ -97,13 +97,15 @@ class VendorBillService:
 
     @staticmethod
     def refresh_payment_status(bill):
-        """Payment status from what is still owed: total payable less payments and supplier credits."""
+        """
+        Payment status from what is still owed: total payable less payments, supplier credits
+        (debit notes) and advances / credits adjusted against it.
+        """
         from procurement.vendor_bill.models import BillPaymentStatus
         total = bill.total_payable or _ZERO
-        covered = (bill.settled_amount or _ZERO) + (bill.credited_amount or _ZERO)
-        if total > _ZERO and covered >= total:
+        if total > _ZERO and bill.covered_amount >= total:
             status = BillPaymentStatus.FULLY_PAID
-        elif (bill.settled_amount or _ZERO) > _ZERO:
+        elif (bill.settled_amount or _ZERO) > _ZERO or (bill.advance_adjusted_amount or _ZERO) > _ZERO:
             status = BillPaymentStatus.PARTIALLY_PAID
         else:
             status = BillPaymentStatus.OUTSTANDING
@@ -613,6 +615,19 @@ class VendorBillService:
         logger.info('Vendor Bill %s posted. Journal: %s', bill.bill_no,
                     getattr(journal_entry, 'doc_no', '?'))
 
+        # 6. If the supplier holds advances / credits this bill can use, draft (never post) a
+        #    Vendor Adjustment for Accounts to review. Best effort: it must not block the bill.
+        self._suggest_advance_recovery(bill, approver)
+
+    @staticmethod
+    def _suggest_advance_recovery(bill, employee):
+        from procurement.vendor_advance.utils.vendor_adjustment_service import VendorAdjustmentService
+        try:
+            with transaction.atomic():
+                VendorAdjustmentService().suggest_for_bill(VendorBill.objects.get(pk=bill.pk), employee)
+        except Exception as exc:  # noqa: BLE001 — a suggestion is optional; the bill has posted
+            logger.warning('No advance-recovery suggestion for bill %s: %s', bill.bill_no, exc)
+
     def _update_payable_records(self, bill, sign=1):
         """
         Reconcile the clearing records. GOODS lines move billed_amount (GR-IR clearing);
@@ -701,6 +716,8 @@ class VendorBillService:
 
     @transaction.atomic
     def reverse(self, bill, employee, reason):
+        # Judge the guards below on the locked, current row — never on a caller's stale copy.
+        bill = VendorBill.objects.select_for_update().get(pk=bill.pk)
         if bill.status != BillStatus.POSTED:
             raise ValidationError(
                 f'Only POSTED bills can be reversed. Current status: {bill.get_status_display()}.'
@@ -713,6 +730,16 @@ class VendorBillService:
                 f'({bill.credited_amount}) against it. Reverse the payments first; a bill with posted '
                 f'debit notes cannot be reversed.'
             )
+        if (bill.advance_adjusted_amount or _ZERO) > _ZERO:
+            raise ValidationError(
+                f'Vendor Bill {bill.bill_no} has {bill.advance_adjusted_amount} settled by advances or '
+                f'supplier credits. Reverse those Vendor Adjustments first.'
+            )
+        # Suggested adjustments the system drafted for this bill no longer have anything to settle.
+        from procurement.vendor_advance.models import VendorAdjustment, AdjustmentStatus
+        VendorAdjustment.objects.filter(
+            lines__vendor_bill=bill, status=AdjustmentStatus.DRAFT, is_system_suggested=True,
+        ).update(status=AdjustmentStatus.CANCELLED)
 
         from accounting.journal.util_funcs.system_voucher_workflow import reverse_or_void_voucher
 
@@ -736,6 +763,26 @@ class VendorBillService:
         self._log(bill, 'BILL_REVERSED', employee,
                   f'Vendor Bill {bill.bill_no} reversed: {reason}')
         logger.info('Vendor Bill %s reversed. Reason: %s', bill.bill_no, reason)
+
+    # ── Payment hold ─────────────────────────────────────────────────────────────
+
+    @classmethod
+    @transaction.atomic
+    def set_payment_hold(cls, bill, hold, reason, employee):
+        """A held bill stays payable by hand but oldest-first allocation skips it."""
+        bill = VendorBill.objects.select_for_update().get(pk=bill.pk)
+        if bill.status != BillStatus.POSTED:
+            raise ValidationError('Only a posted bill can be put on or released from payment hold.')
+        reason = (reason or '').strip()
+        if hold and not reason:
+            raise ValidationError('Give a reason for holding the bill.')
+        bill.payment_hold = bool(hold)
+        bill.hold_reason = reason if hold else ''
+        bill.last_updated_by = employee
+        bill.save(update_fields=['payment_hold', 'hold_reason', 'last_updated_by', 'last_updated_at'])
+        cls._log(bill, 'BILL_UPDATED', employee,
+                 f'Vendor Bill {bill.bill_no} ' + (f'put on payment hold: {reason}' if hold else 'released from payment hold'))
+        return bill
 
     # ── Transaction log ──────────────────────────────────────────────────────────
 

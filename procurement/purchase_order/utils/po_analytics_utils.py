@@ -354,14 +354,15 @@ class PurchaseOrderAnalyticsUtils:
             purchase_order=po,
         ).exclude(status=PayableStatus.REVERSED)
         # What is owed = posted bills (goods, VAT, AIT, adjustments) + goods received not yet billed.
-        # Paid = payments and supplier credits on those bills.
+        # Paid = payments, supplier credits and advances adjusted on those bills.
         total = _ZERO
         billed = _ZERO
         settled = _ZERO
         for bill in po.vendor_bills.filter(status='POSTED'):
             rate = bill.exchange_rate or 1
             billed += (bill.total_payable or _ZERO) * rate
-            settled += ((bill.settled_amount or _ZERO) + (bill.credited_amount or _ZERO)) * rate
+            settled += ((bill.settled_amount or _ZERO) + (bill.credited_amount or _ZERO)
+                        + (bill.advance_adjusted_amount or _ZERO)) * rate
         total = billed
         for r in records:
             total += max(_ZERO, (r.clearing_amount or _ZERO) - (r.billed_amount or _ZERO)) \

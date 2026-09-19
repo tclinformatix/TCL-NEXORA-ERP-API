@@ -129,6 +129,16 @@ class ProcurementAccountingConfig(models.Model):
             'it to clear the accrual. Falls back to default_ap_account when unset.'
         ),
     )
+    supplier_advance_account = models.ForeignKey(
+        'accounting.Account', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='procurement_supplier_advance_config',
+        help_text=(
+            'ROLE = ADVANCE TO SUPPLIERS, an ASSET (supplier sub-ledger). Debited when a supplier is '
+            'paid before billing (advance payment) and credited when that advance is adjusted against '
+            'a posted Vendor Bill or refunded. Required only for advance payments.'
+        ),
+    )
     price_tolerance_percentage = models.DecimalField(
         max_digits=6, decimal_places=3, default=0,
         help_text=(

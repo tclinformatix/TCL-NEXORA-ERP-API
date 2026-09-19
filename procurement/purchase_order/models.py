@@ -224,6 +224,12 @@ class PurchaseOrder(models.Model):
     # additional_discount_amount / others_additional_particulars(_amount) fields; those
     # columns are left in the table, unused and nullable, until a follow-up drops them.
 
+    # Mobilization-style recovery: when set, each posted bill on this PO suggests adjusting this %
+    # of the bill from the supplier's open advances (otherwise as much as is available).
+    advance_recovery_percent = models.DecimalField(
+        max_digits=6, decimal_places=3, null=True, blank=True,
+        help_text='% of each bill recovered from open advances (blank = recover as much as available).',
+    )
     grand_total = models.DecimalField(
         max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, default=0,
         help_text="Lines total (gross + VAT − AIT − line discounts) + added adjustments − deducted adjustments",

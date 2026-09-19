@@ -184,6 +184,8 @@ class PODetailSerializer(POListSerializer):
             'terms_and_conditions_text',
             'terms_and_conditions_template_text',
             'remarks',
+            # advances: % of each bill recovered from the supplier's open advances
+            'advance_recovery_percent',
             # purchaser
             'purchaser', 'purchaser_name',
             # approval

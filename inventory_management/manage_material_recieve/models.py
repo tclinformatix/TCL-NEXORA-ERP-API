@@ -430,6 +430,14 @@ class GoodsReceiptNoteLineItem(models.Model):
         max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES, null=False, blank=False, default=0
     )
 
+    # What the supplier's delivery challan says was sent (optional). Compared with
+    # received_quantity it shows short / excess deliveries on the delivery-wise bill statement.
+    challan_quantity = models.DecimalField(
+        max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES,
+        null=True, blank=True,
+        help_text="Quantity on the supplier's delivery challan (blank = not recorded)",
+    )
+
     # Valuation cost per unit (base currency) for REQUISITION_GENERAL receipts — there is no
     # PO price to derive it from. NULL for PO lines (which value at PO price + landed cost).
     received_unit_cost = models.DecimalField(

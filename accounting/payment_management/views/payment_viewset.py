@@ -110,11 +110,16 @@ class PaymentViewSet(viewsets.ViewSet):
     def fetch_open_payables(self, request):
         """
         What can be paid to a supplier: POSTED vendor bills with an open amount (total payable
-        less payments and supplier credits), each with its Requisition → PO → GRN trace.
+        less payments and supplier credits), each with its Requisition → PO → GRN trace, oldest
+        first. ``reserved`` is what other in-flight payments already hold against the bill and
+        ``available`` what is left to allocate; pass ``exclude_payment`` when editing a draft so
+        its own allocations do not count against it.
         """
         from procurement.vendor_bill.models import VendorBill, BillStatus
+        from accounting.payment_management.utils.ap_settlement_service import APSettlementService
         supplier = request.query_params.get('supplier')
         company = request.query_params.get('company')
+        exclude_payment = request.query_params.get('exclude_payment')
         qs = VendorBill.objects.filter(
             status=BillStatus.POSTED, company__in=self._user_companies,
         ).select_related('supplier', 'purchase_order', 'currency').prefetch_related(
@@ -124,15 +129,64 @@ class PaymentViewSet(viewsets.ViewSet):
             qs = qs.filter(supplier_id=supplier)
         if company:
             qs = qs.filter(company_id=company)
+        bills = [b for b in qs.order_by('supplier_invoice_date', 'created_at', 'bill_no') if b.open_amount > 0]
+        reservations = APSettlementService.reservations([b.pk for b in bills], exclude_payment)
         data = []
-        for bill in qs.order_by('supplier_invoice_date', 'created_at'):
-            if bill.open_amount <= 0:
-                continue
-            row = build_bill_trace(bill)
+        for bill in bills:
+            row = build_bill_trace(bill, reservations.get(str(bill.pk)))
             row['id'] = str(bill.pk)
             row['supplier'] = str(bill.supplier_id)
             data.append(row)
         return Response({'results': data})
+
+    def _scoped_supplier(self, company_id, supplier_id):
+        from supplier_management.models import Vendor
+        if not company_id or not supplier_id:
+            raise ValidationError('company and supplier are required.')
+        company = next((c for c in self._user_companies if str(c.pk) == str(company_id)), None)
+        if company is None:
+            raise ValidationError('Company not found, or not accessible for your account.')
+        supplier = Vendor.objects.filter(pk=supplier_id, company=company).first()
+        if supplier is None:
+            raise ValidationError('Supplier not found in this company.')
+        return company, supplier
+
+    @require_hrm_permission('payment-management', 'view')
+    @action(detail=False, methods=['POST'], url_path='allocation-preview', permission_classes=[IsAuthenticated])
+    def allocation_preview(self, request):
+        """
+        Propose how a lump sum pays the supplier's bills, oldest first (read-only — nothing is
+        saved). Body: company, supplier, amount, [currency], [projects], [purchase_orders],
+        [items], [include_bills], [exclude_bills], [skip_bills], [pinned {bill_id: amount}],
+        [exclude_payment].
+        """
+        from accounting.payment_management.utils.allocation_planner import AllocationPlanner
+        try:
+            data = request.data
+            company, supplier = self._scoped_supplier(data.get('company'), data.get('supplier'))
+            planner = AllocationPlanner(company, supplier, currency=None if not data.get('currency') else
+                                        _currency(data['currency']), exclude_payment_id=data.get('exclude_payment'))
+            return Response(planner.plan(
+                data.get('amount') or '0', pinned=data.get('pinned') or {}, skip=data.get('skip_bills') or None,
+                projects=data.get('projects') or None, purchase_orders=data.get('purchase_orders') or None,
+                items=data.get('items') or None, include_bills=data.get('include_bills') or None,
+                exclude_bills=data.get('exclude_bills') or None,
+            ))
+        except Exception as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    @require_hrm_permission('payment-management', 'view')
+    @action(detail=False, methods=['GET'], url_path='vendor-position', permission_classes=[IsAuthenticated])
+    def vendor_position(self, request):
+        """Billed / paid / credited / adjusted / open / held / credits / received-not-billed for a supplier."""
+        from accounting.payment_management.utils.allocation_planner import vendor_position
+        try:
+            p = request.query_params
+            company, supplier = self._scoped_supplier(p.get('company'), p.get('supplier'))
+            currency = _currency(p['currency']) if p.get('currency') else None
+            return Response(vendor_position(company, supplier, currency))
+        except Exception as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
     # ── lifecycle ──────────────────────────────────────────────────────────
     @require_hrm_permission('payment-management', 'create')
@@ -143,6 +197,19 @@ class PaymentViewSet(viewsets.ViewSet):
             self._audit.log_action(request, 'CREATE', payment, operation='Created payment')
             return Response(PaymentDetailSerializer(payment, context={'request': request}).data,
                             status=STATUS.HTTP_201_CREATED)
+        except Exception as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+    @require_hrm_permission('payment-management', 'create')
+    @action(detail=True, methods=['POST'], url_path='update', permission_classes=[IsAuthenticated])
+    def update_payment(self, request, pk=None):
+        """Edit a DRAFT payment (new, or sent back by a signatory). Same permission as create."""
+        try:
+            payment = self._get_payment(pk)
+            payment = self._service.update_payment(payment, request.data.copy(), get_acting_employee(request))
+            self._audit.log_action(request, 'UPDATE', payment, operation='Edited draft payment')
+            return Response(PaymentDetailSerializer(self._get_payment(pk),
+                                                    context={'request': request}).data)
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
@@ -234,3 +301,11 @@ class PaymentViewSet(viewsets.ViewSet):
         except Exception as e:
             logger.error(f"Payment model history failed: {flatten_error(e)}", exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+def _currency(currency_id):
+    from accounting.models import Currency
+    currency = Currency.objects.filter(pk=currency_id).first()
+    if currency is None:
+        raise ValidationError('Currency not found.')
+    return currency

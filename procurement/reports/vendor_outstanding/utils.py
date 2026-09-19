@@ -7,6 +7,10 @@ posted vendor bills + GR-IR received-not-invoiced) rather than recomputing
 it, so this report and the legacy ``/reports/payables-report/`` endpoint can
 never disagree on a number. That legacy JSON-only endpoint is left in place;
 this just gives the same computation a filterable hub entry with PDF/Excel.
+
+An "as at" date in the past is the position as it stood then, not today's balances re-aged:
+the aging and the advances / credits columns are both rebuilt from dated documents
+(``payables.as_of``).
 """
 
 from ..base import (
@@ -30,6 +34,10 @@ DETAIL_COLUMNS = [
     column('gr_ir_total', 'GR-IR (Received, Not Invoiced)', FMT_MONEY, width=1.3),
     column('grand_total', 'Total Outstanding', FMT_MONEY, width=1.3,
            formula='={invoiced_ap_total}+{gr_ir_total}'),
+    # Money the vendor already holds: open advances + credits they owe back (see B8).
+    column('advances_credits', 'Advances & Credits Held', FMT_MONEY, width=1.2),
+    column('net_position', 'Net Position', FMT_MONEY, width=1.2,
+           formula='={grand_total}-{advances_credits}'),
 ]
 
 
@@ -50,6 +58,15 @@ class VendorOutstandingReport(BaseProcurementReport):
         data = PayablesReportUtils(self.request).ap_aging(
             as_of=as_of, supplier_id=str(vendor.pk) if vendor else None)
 
+        # Advances / AP credits the vendor held at the same date (see B8), from dated documents.
+        from procurement.reports.payables.as_of import credit_balances_as_of
+        held = {}
+        for credit, _adjusted, _refunded, balance in credit_balances_as_of(
+                company, as_of, suppliers=[vendor] if vendor else None):
+            if balance > 0:
+                key = str(credit.supplier_id)
+                held[key] = held.get(key, 0) + balance * (credit.fx_rate or 1)
+
         rows = []
         for r in data['rows']:
             rows.append({
@@ -62,6 +79,8 @@ class VendorOutstandingReport(BaseProcurementReport):
                 'invoiced_ap_total': r['invoiced_ap_total'],
                 'gr_ir_total': r['gr_ir_total'],
                 'grand_total': r['invoiced_ap_total'] + r['gr_ir_total'],
+                'advances_credits': held.get(r['supplier_id'], 0),
+                'net_position': r['invoiced_ap_total'] + r['gr_ir_total'] - held.get(r['supplier_id'], 0),
             })
 
         totals = data['totals']
@@ -70,6 +89,7 @@ class VendorOutstandingReport(BaseProcurementReport):
             'company': company.company_name,
             'as_of': fmt_date(as_of),
             'vendor': vendor.supplier_name if vendor else 'All Vendors',
+            'basis': 'Bills, receipts, payments and credits dated on or before the "as at" date',
         }
 
         sections = [
@@ -89,7 +109,7 @@ class VendorOutstandingReport(BaseProcurementReport):
                 totals={
                     'ap_current': 'sum', 'ap_1_30': 'sum', 'ap_31_60': 'sum', 'ap_61_90': 'sum',
                     'ap_90_plus': 'sum', 'invoiced_ap_total': 'sum', 'gr_ir_total': 'sum',
-                    'grand_total': 'sum',
+                    'grand_total': 'sum', 'advances_credits': 'sum', 'net_position': 'sum',
                 },
                 empty_text='No vendor has an outstanding balance as at the selected date.',
             ),

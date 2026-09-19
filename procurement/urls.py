@@ -126,5 +126,6 @@ urlpatterns = [
     path('', include('procurement.purchase_payable.urls')),
     path('', include('procurement.purchase_debit_note.urls')),
     path('', include('procurement.vendor_bill.urls')),
+    path('', include('procurement.vendor_advance.urls')),
     path('reports/', include('procurement.reports.urls')),
 ]

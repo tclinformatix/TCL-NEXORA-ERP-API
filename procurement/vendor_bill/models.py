@@ -160,13 +160,21 @@ class VendorBill(models.Model):
         help_text='total_payable converted to base currency',
     )
 
-    # Settlement: payments allocated to this bill, and supplier credits (debit notes on goods
-    # already billed). Open amount = total_payable − settled_amount − credited_amount.
+    # Settlement: payments allocated to this bill, supplier credits (debit notes on goods already
+    # billed), and advances / AP credits used against it through posted Vendor Adjustments.
+    # Open amount = total_payable − settled_amount − credited_amount − advance_adjusted_amount.
     settled_amount = models.DecimalField(max_digits=18, decimal_places=3, default=0)
     credited_amount = models.DecimalField(
         max_digits=18, decimal_places=3, default=0, db_default=0,
         help_text='Debit notes posted against goods on this bill (bill currency)',
     )
+    advance_adjusted_amount = models.DecimalField(
+        max_digits=18, decimal_places=3, default=0, db_default=0,
+        help_text='AP settled by advances / supplier credits through posted Vendor Adjustments',
+    )
+    # A disputed bill stays payable but is skipped by oldest-first (FIFO) allocation.
+    payment_hold = models.BooleanField(default=False, db_default=False)
+    hold_reason = models.TextField(blank=True, default='', db_default='')
     payment_status = models.CharField(
         max_length=20, null=False, blank=False,
         choices=BillPaymentStatus.choices, default=BillPaymentStatus.OUTSTANDING,
@@ -268,8 +276,19 @@ class VendorBill(models.Model):
         return f'{prefix}{date_str}-{serial}'
 
     @property
+    def covered_amount(self):
+        """Everything that has reduced what the bill owes: payments, debit notes, adjustments."""
+        return ((self.settled_amount or _ZERO) + (self.credited_amount or _ZERO)
+                + (self.advance_adjusted_amount or _ZERO))
+
+    @property
     def open_amount(self):
-        return max(Decimal('0'), (self.total_payable or 0) - (self.settled_amount or 0) - (self.credited_amount or 0))
+        return max(_ZERO, (self.total_payable or _ZERO) - self.covered_amount)
+
+    @property
+    def excess_amount(self):
+        """How far payments + credits went past the bill (the supplier now owes this back)."""
+        return max(_ZERO, self.covered_amount - (self.total_payable or _ZERO))
 
     def __str__(self):
         return f"Vendor Bill: {self.bill_no} | {self.get_status_display()} | {self.total_payable_base}"

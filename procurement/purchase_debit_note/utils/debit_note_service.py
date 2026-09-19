@@ -326,6 +326,10 @@ class DebitNoteService:
             bill.credited_amount = (bill.credited_amount or _ZERO) + amount
             bill.save(update_fields=['credited_amount'])
             VendorBillService.refresh_payment_status(bill)
+            # Credit beyond what the bill still owed is money the supplier owes back: it stays a
+            # debit in AP (the voucher above) and becomes a usable supplier credit.
+            from procurement.vendor_advance.utils.vendor_advance_service import VendorAdvanceService
+            VendorAdvanceService.sync_bill_excess_credit(bill)
 
     def _quarantine_unit_cost(self, item, warehouse):
         balance = WarehouseStockBalance.objects.filter(

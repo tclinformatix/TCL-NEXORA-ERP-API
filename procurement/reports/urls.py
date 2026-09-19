@@ -26,6 +26,10 @@ from .commitment.views import CommitmentReportViewSet
 from .vendor_purchase_history.views import VendorPurchaseHistoryReportViewSet
 from .vendor_performance.views import VendorPerformanceReportViewSet
 from .vendor_outstanding.views import VendorOutstandingReportViewSet
+from .vendor_statement.views import VendorStatementReportViewSet
+from .bill_payment_history.views import BillPaymentHistoryReportViewSet
+from .delivery_bill_statement.views import DeliveryBillStatementReportViewSet
+from .vendor_advance_register.views import VendorAdvanceRegisterReportViewSet
 from .gr_ir_reconciliation.views import GRIRReconciliationReportViewSet
 from .goods_receipt.views import GoodsReceiptReportViewSet
 from .delivery_challan.views import DeliveryChallanReportViewSet
@@ -66,6 +70,14 @@ router.register(r'vendor-outstanding', viewset=VendorOutstandingReportViewSet,
                 basename='report-vendor-outstanding')
 router.register(r'gr-ir-reconciliation', viewset=GRIRReconciliationReportViewSet,
                 basename='report-gr-ir-reconciliation')
+router.register(r'vendor-statement', viewset=VendorStatementReportViewSet,
+                basename='report-vendor-statement')
+router.register(r'bill-payment-history', viewset=BillPaymentHistoryReportViewSet,
+                basename='report-bill-payment-history')
+router.register(r'delivery-bill-statement', viewset=DeliveryBillStatementReportViewSet,
+                basename='report-delivery-bill-statement')
+router.register(r'vendor-advance-register', viewset=VendorAdvanceRegisterReportViewSet,
+                basename='report-vendor-advance-register')
 
 # Group C — Receiving & Invoicing
 router.register(r'goods-receipt', viewset=GoodsReceiptReportViewSet,

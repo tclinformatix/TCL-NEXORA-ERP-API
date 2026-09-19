@@ -26,14 +26,74 @@ _ZERO = Decimal("0")
 
 class APSettlementService:
 
+    # ── reservations ────────────────────────────────────────────────────────────
+
+    @staticmethod
+    def reservations(bill_ids, exclude_payment_id=None, exclude_adjustment_id=None):
+        """
+        What in-flight documents have already promised against each bill:
+        ``{bill_id (str): {'amount': Decimal, 'payments': [document no, ...]}}``.
+
+        Counts payments DRAFT → RELEASED and Vendor Adjustments DRAFT → APPROVED (their AP part).
+        A bill's open amount only drops when one of them POSTS, so without this two documents could
+        each be approved for the same money and the second would fail at the last step.
+        """
+        from accounting.payment_management.models import PaymentAllocation, IN_FLIGHT_PAYMENT_STATUSES
+        from procurement.vendor_advance.models import VendorAdjustmentLine, IN_FLIGHT_ADJUSTMENT_STATUSES
+        out = {}
+        bill_ids = list(bill_ids)
+
+        def add(bill_id, amount, doc_no):
+            row = out.setdefault(str(bill_id), {'amount': _ZERO, 'payments': []})
+            row['amount'] += amount or _ZERO
+            if doc_no and doc_no not in row['payments']:
+                row['payments'].append(doc_no)
+
+        qs = PaymentAllocation.objects.filter(
+            vendor_bill_id__in=bill_ids, payment__status__in=IN_FLIGHT_PAYMENT_STATUSES,
+        ).values_list('vendor_bill_id', 'allocated_amount', 'payment__payment_no', 'payment_id')
+        for bill_id, amount, payment_no, payment_id in qs:
+            if exclude_payment_id and str(payment_id) == str(exclude_payment_id):
+                continue
+            add(bill_id, amount, payment_no)
+        lines = VendorAdjustmentLine.objects.filter(
+            vendor_bill_id__in=bill_ids, adjustment__status__in=IN_FLIGHT_ADJUSTMENT_STATUSES,
+        ).values_list('vendor_bill_id', 'ap_settled', 'adjustment__adjustment_no', 'adjustment_id')
+        for bill_id, amount, doc_no, adjustment_id in lines:
+            if exclude_adjustment_id and str(adjustment_id) == str(exclude_adjustment_id):
+                continue
+            add(bill_id, amount, doc_no)
+        return out
+
+    def available_to_allocate(self, bill, exclude_payment_id=None):
+        """Open amount less what other in-flight payments have reserved (never negative)."""
+        reserved = self.reservations([bill.pk], exclude_payment_id).get(str(bill.pk), {}).get('amount', _ZERO)
+        return max(_ZERO, bill.open_amount - reserved)
+
     # ── validation (create / submit / post) ─────────────────────────────────────
 
-    def validate_bill_allocations(self, payment):
+    def validate_bill_allocations(self, payment, respect_reservations=True):
+        """
+        Check every bill the payment allocates to. Amounts are summed per bill, so two rows
+        against the same bill are judged together.
+
+        ``respect_reservations`` (create / edit / submit): the payment may only take what other
+        in-flight payments have not already promised. At posting it is False — every payment
+        that reached RELEASED was checked against the others when it was submitted, and posting
+        re-checks against the bill's locked open amount instead.
+        """
         from procurement.vendor_bill.models import BillStatus
+        per_bill = {}
+        bills = {}
         for alloc in payment.allocations.select_related('vendor_bill__currency'):
             bill = alloc.vendor_bill
             if bill is None:
                 continue
+            bills[str(bill.pk)] = bill
+            per_bill[str(bill.pk)] = per_bill.get(str(bill.pk), _ZERO) + alloc.allocated_amount
+        reserved = self.reservations(per_bill.keys(), payment.pk) if respect_reservations else {}
+        for bill_id, amount in per_bill.items():
+            bill = bills[bill_id]
             if bill.status != BillStatus.POSTED:
                 raise ValidationError(
                     f"Vendor bill {bill.bill_no} is {bill.get_status_display()}; only a posted bill can be paid.")
@@ -43,10 +103,17 @@ class APSettlementService:
                 raise ValidationError(
                     f"Vendor bill {bill.bill_no} is in {getattr(bill.currency, 'code', 'another currency')}; "
                     f"pay it in the same currency.")
-            if alloc.allocated_amount > bill.open_amount:
+            if amount > bill.open_amount:
                 raise ValidationError(
-                    f"Allocation {alloc.allocated_amount} exceeds the open amount {bill.open_amount} "
+                    f"Allocation {amount} exceeds the open amount {bill.open_amount} "
                     f"of vendor bill {bill.bill_no}.")
+            held = reserved.get(bill_id)
+            if held and amount > bill.open_amount - held['amount']:
+                available = max(_ZERO, bill.open_amount - held['amount'])
+                raise ValidationError(
+                    f"Vendor bill {bill.bill_no} has {bill.open_amount} open, but {held['amount']} of it is "
+                    f"already in {', '.join(held['payments'])} awaiting posting; only {available} "
+                    f"can be allocated here.")
             if (payment.withheld_ait or _ZERO) > _ZERO and (bill.ait_amount or _ZERO) > _ZERO:
                 raise ValidationError(
                     f"AIT of {bill.ait_amount} was already withheld on vendor bill {bill.bill_no}; "
@@ -55,7 +122,7 @@ class APSettlementService:
     # ── bills ───────────────────────────────────────────────────────────────────
 
     @staticmethod
-    def _sync_payables_from_bill(bill):
+    def sync_payables_from_bill(bill):
         """A receipt is paid when every posted bill covering it is paid (status only)."""
         from procurement.vendor_bill.models import BillStatus, BillPaymentStatus
         for payable in bill.payable_records.select_for_update():
@@ -64,7 +131,8 @@ class APSettlementService:
             bills = list(payable.vendor_bills.filter(status=BillStatus.POSTED))
             if bills and all(b.payment_status == BillPaymentStatus.FULLY_PAID for b in bills):
                 status = PayableStatus.FULLY_PAID
-            elif any((b.settled_amount or _ZERO) > _ZERO for b in bills) or (payable.settled_amount or _ZERO) > _ZERO:
+            elif (any((b.settled_amount or _ZERO) + (b.advance_adjusted_amount or _ZERO) > _ZERO for b in bills)
+                  or (payable.settled_amount or _ZERO) > _ZERO):
                 status = PayableStatus.PARTIALLY_PAID
             else:
                 status = PayableStatus.BILLED
@@ -83,7 +151,10 @@ class APSettlementService:
         bill.settled_amount = max(_ZERO, (bill.settled_amount or _ZERO) + sign * alloc.allocated_amount)
         bill.save(update_fields=['settled_amount'])
         VendorBillService.refresh_payment_status(bill)
-        self._sync_payables_from_bill(bill)
+        self.sync_payables_from_bill(bill)
+        # A debit note may have pushed the bill past what it owed; the excess credit follows.
+        from procurement.vendor_advance.utils.vendor_advance_service import VendorAdvanceService
+        VendorAdvanceService.sync_bill_excess_credit(bill)
 
     # ── legacy receipt-payable allocations ─────────────────────────────────────
 
@@ -131,8 +202,11 @@ class APSettlementService:
     @transaction.atomic
     def apply_payment(self, payment):
         """On POST: settle each allocation's bill (or legacy receipt payable)."""
-        self.validate_bill_allocations(payment)
-        for alloc in payment.allocations.all():
+        self.validate_bill_allocations(payment, respect_reservations=False)
+        # Settle in a fixed (bill-id) order so two payments posting at once lock their shared
+        # bills in the same order instead of deadlocking.
+        for alloc in sorted(payment.allocations.all(),
+                            key=lambda a: (str(a.vendor_bill_id or ''), str(a.purchase_payable_id or ''), str(a.pk))):
             if alloc.vendor_bill_id:
                 self._settle_bill(alloc, +1)
             elif alloc.purchase_payable_id:

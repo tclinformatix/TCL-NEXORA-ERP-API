@@ -99,3 +99,73 @@ class TestChequeClearingSources(BankTreasuryBase):
         cheque.refresh_from_db()
         self.assertEqual(cheque.status, ChequeStatus.CLEARED)
         self.assertEqual(self.gl_balance(), Decimal("-6000.000"))
+
+
+class TestPaymentChequeIsNetOfAit(BankTreasuryBase):
+    """A cheque pays the supplier the payment's net amount: the withheld AIT goes to the tax
+    authority, so the cheque, the bank credit and the bank transaction must all say amount − AIT."""
+
+    def setUp(self):
+        self.svc = ChequeService()
+        self.payments = PaymentService()
+
+    def _payment(self, bill, **extra):
+        return self.payments.create_payment({
+            'payment_type': PaymentType.VENDOR, 'supplier': str(self.supplier.pk),
+            'bank_account': str(self.bank_account.pk), 'payment_method': PaymentMethod.CHEQUE,
+            'amount': '10000.000', 'withheld_ait': '500.000', 'ait_account': str(self.ait_payable.pk),
+            'payment_date': TODAY.isoformat(),
+            'allocations': [{'vendor_bill': str(bill.pk), 'allocated_amount': '10000.000'}], **extra,
+        }, self.employee)
+
+    def _cheque(self, amount, number):
+        return TestChequeClearingSources._cheque(self, amount, number)
+
+    def test_a_cheque_written_from_the_book_is_for_the_net_amount(self):
+        payment = self._payment(self.make_bill("10000.000"), cheque_book=str(self.cheque_book.pk),
+                                cheque_project=str(self.project.pk))
+        self.assertEqual(payment.net_amount, Decimal("9500.000"))
+        self.assertEqual(payment.cheque.amount, Decimal("9500.000"))
+
+        self.payments.submit(payment, self.employee)
+        self.payments.approve(payment, self.employee2)
+        self.payments.release(payment, self.employee2)
+        self.payments.post(payment, self.employee2)
+        payment.refresh_from_db()
+        self.assertEqual(payment.bank_transaction.amount, Decimal("9500.000"))
+        self.assertEqual(payment.journal_entry.lines.get(account=self.bank_cash).credit, Decimal("9500.000"))
+
+        cheque = payment.cheque
+        cheque.refresh_from_db()
+        self.svc.clear(cheque, clear_date=TODAY)
+        cheque.refresh_from_db()
+        self.assertEqual(cheque.status, ChequeStatus.CLEARED)
+        self.assertEqual(self.gl_balance(), Decimal("-9500.000"))
+
+    def test_changing_the_ait_on_a_draft_rewrites_the_unissued_cheque(self):
+        payment = self._payment(self.make_bill("10000.000"), cheque_book=str(self.cheque_book.pk),
+                                cheque_project=str(self.project.pk))
+        self.payments.update_payment(payment, {'withheld_ait': '1000.000'}, self.employee)
+        payment.cheque.refresh_from_db()
+        self.assertEqual(payment.cheque.amount, Decimal("9000.000"))
+
+    def test_a_picked_draft_cheque_is_brought_to_the_net_amount(self):
+        cheque = self._cheque("10000.000", "CHQ-NET-1")
+        payment = self._payment(self.make_bill("10000.000"), cheque=str(cheque.pk))
+        cheque.refresh_from_db()
+        self.assertEqual(cheque.amount, Decimal("9500.000"))
+        self.assertEqual(str(payment.cheque_id), str(cheque.pk))
+
+    def test_an_issued_cheque_for_the_gross_amount_is_refused(self):
+        cheque = self._cheque("10000.000", "CHQ-NET-2")
+        self.svc.issue(cheque, user_name="test")
+        with self.assertRaisesMessage(ValidationError, 'this payment pays 9500.000'):
+            self._payment(self.make_bill("10000.000"), cheque=str(cheque.pk))
+
+    def test_a_net_amount_a_cheque_cannot_carry_is_refused(self):
+        with self.assertRaisesMessage(ValidationError, 'at most 2 decimals'):
+            self._payment(self.make_bill("10000.000"), withheld_ait='500.005')
+
+    def test_ait_cannot_swallow_the_whole_payment(self):
+        with self.assertRaisesMessage(ValidationError, 'less than the payment amount'):
+            self._payment(self.make_bill("10000.000"), withheld_ait='10000.000')

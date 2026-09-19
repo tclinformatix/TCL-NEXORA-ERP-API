@@ -243,6 +243,17 @@ def _payload_value(payload, key, legacy_key):
     return value if value is not None else payload.get(legacy_key)
 
 
+def _recovery_percent(value):
+    """PO advance recovery %: blank → None (recover as much as is available), else 0 < % ≤ 100."""
+    if value is None or value == '':
+        return None
+    parsed = to_decimal(value, 'Advance recovery %')
+    if parsed <= _ZERO or parsed > Decimal('100'):
+        raise POAmountError('Advance recovery % must be more than 0 and at most 100 (leave it blank to '
+                            'recover as much as the advances allow).')
+    return parsed
+
+
 def _resolve_default_currency(company_snapshot=None):
     """
     Return (purchase_currency, exchange_currency, exchange_rate=1)
@@ -642,6 +653,7 @@ class PurchaseOrderUtils:
         try:
             default_vat = to_decimal(default_vat_raw, 'Default VAT %', default=_ZERO)
             default_ait = to_decimal(default_ait_raw, 'Default AIT %', default=_ZERO)
+            recovery_percent = _recovery_percent(payload.get('advance_recovery_percent'))
             adjustments = _adjustments_from_payload(payload) or []
             errors = header_amount_errors(default_vat=default_vat, default_ait=default_ait)
             parsed_lines = []
@@ -687,6 +699,7 @@ class PurchaseOrderUtils:
                 terms_and_conditions=terms_and_condition,
                 terms_and_conditions_text=terms_and_conditions_text,
                 remarks=remarks,
+                advance_recovery_percent=recovery_percent,
                 purchaser=employee,
                 created_by=employee,
                 po_creation_mode = creation_type
@@ -839,6 +852,8 @@ class PurchaseOrderUtils:
                 for field, label in _HEADER_AMOUNT_FIELDS.items()
                 if field in payload
             }
+            if 'advance_recovery_percent' in payload:
+                recovery_percent = _recovery_percent(payload['advance_recovery_percent'])
             raise_if(header_amount_errors(
                 default_vat=amounts.get('default_value_added_tax_percentage'),
                 default_ait=amounts.get('default_advance_income_tax_percentage'),
@@ -875,6 +890,8 @@ class PurchaseOrderUtils:
                     setattr(instance, field, payload[field])
             for field, value in amounts.items():
                 setattr(instance, field, value)
+            if 'advance_recovery_percent' in payload:
+                instance.advance_recovery_percent = recovery_percent
 
             # The FK's to_field is employee_id, so the column holds the employee id
             # directly. Blanking it is a legitimate edit, hence the explicit `in payload`.
