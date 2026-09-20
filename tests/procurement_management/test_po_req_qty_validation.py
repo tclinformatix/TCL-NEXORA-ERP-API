@@ -161,7 +161,7 @@ class POReqQtyValidationBase(TestCase):
             supplier=self.supplier,
             purchase_currency=self.currency,
             exchange_currency=self.currency,
-            exchange_rate=Decimal("1.000000"),
+            exchange_rate=Decimal("1.000"),
             purchaser=self.employee,
             created_by=self.employee,
             expected_delivery_date=TOMORROW,
@@ -511,3 +511,65 @@ class TestLineItemWarning(POReqQtyValidationBase):
 
         self.assertEqual(response.status_code, 201)
         self.assertNotIn("warnings", response.data)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 5. Raised requisition converted to POs piecemeal
+# ─────────────────────────────────────────────────────────────────────────────
+
+class TestRaisedLineAvailability(POReqQtyValidationBase):
+
+    def setUp(self):
+        self.raise_obj = RequisitionRaisedForPO.objects.create(
+            requisition_no=self.requisition, created_by=self.employee, status="PO_APPROVED",
+        )
+        self.raise_obj.requisition_line_items.add(self.req_line)
+        self.po1 = self._make_po("PO-RAISE-001", PurchaseOrderStatusChoices.FULLY_RECEIVED)
+        self.po1.requisition = self.raise_obj
+        self.po1.save()
+        self._make_po_line(self.po1, Decimal("60.000"), req_line=self.req_line)
+
+    def _raises_with_open_lines(self):
+        from procurement.purchase_order.utils.raise_line_availability import raises_with_open_lines
+        return raises_with_open_lines(RequisitionRaisedForPO.objects.filter(pk=self.raise_obj.pk))
+
+    def test_partly_converted_raise_keeps_remaining_quantity_open(self):
+        from procurement.purchase_order.utils.raise_line_availability import open_lines
+        lines = list(open_lines(self.raise_obj.requisition_line_items.all()))
+        self.assertEqual([l.remaining_po_quantity for l in lines], [Decimal("40.000")])
+        self.assertTrue(self._raises_with_open_lines().exists())
+
+    def test_draft_po_holds_the_rest_and_cancelling_releases_it(self):
+        po2 = self._make_po("PO-RAISE-002", PurchaseOrderStatusChoices.DRAFT)
+        self._make_po_line(po2, Decimal("40.000"), req_line=self.req_line)
+        self.assertFalse(self._raises_with_open_lines().exists())
+
+        PurchaseOrder.objects.filter(pk=po2.pk).update(status=PurchaseOrderStatusChoices.CANCELLED)
+        self.assertTrue(self._raises_with_open_lines().exists())
+
+    def test_create_refuses_more_than_what_is_left(self):
+        from procurement.purchase_order.utils.purchase_order_utils import PurchaseOrderUtils
+        payload = [{"tagged_requisition_line_id": str(self.req_line.pk)}]
+        over = PurchaseOrderUtils._raised_line_quantity_error(
+            payload, [PurchaseOrderLineItems(ordered_quantity=Decimal("41.000"))])
+        self.assertIn("only 40.000 left", over)
+        self.assertIsNone(PurchaseOrderUtils._raised_line_quantity_error(
+            payload, [PurchaseOrderLineItems(ordered_quantity=Decimal("40.000"))]))
+
+    def test_approving_the_last_po_marks_raise_approved_past_received_pos(self):
+        from unittest.mock import patch as _patch
+        from procurement.purchase_order.utils.purchase_order_utils import PurchaseOrderUtils
+
+        RequisitionRaisedForPO.objects.filter(pk=self.raise_obj.pk).update(status="PO_CREATED")
+        po2 = self._make_po("PO-RAISE-003", PurchaseOrderStatusChoices.PENDING_APPROVAL)
+        po2.requisition = self.raise_obj
+        po2.save()
+        self._make_po_line(po2, Decimal("40.000"), req_line=self.req_line)
+
+        with _patch.object(PurchaseOrderUtils, '_notify_purchaser', staticmethod(lambda *a, **kw: None)), \
+             _patch('system_manager.signatory_layer.models.ERPSignatoryApproval.get_final_approver', return_value=None), \
+             _patch('procurement.purchase_order.utils.purchase_order_utils.TransactionLogUtils.log'):
+            PurchaseOrderUtils.post_approval_logic(str(po2.pk))
+
+        self.raise_obj.refresh_from_db()
+        self.assertEqual(self.raise_obj.status, "PO_APPROVED")

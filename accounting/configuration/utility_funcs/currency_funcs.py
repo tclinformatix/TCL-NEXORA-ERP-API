@@ -1,5 +1,5 @@
 from authentication.user_handler import UserHandler
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from django.db import DatabaseError, IntegrityError,transaction
 import logging
 
@@ -19,6 +19,12 @@ class CurrencyUtils:
         self.request = request
         self.user_access_service_utils = UserAccessServiceUtils(request)
 
+    def _require_company_access(self, company_id):
+        """Only a company the user may see: company_id comes straight from the query string."""
+        allowed = {str(c.id) for c in (self.user_access_service_utils.get_user_company()[1] or [])}
+        if str(company_id) not in allowed:
+            raise PermissionDenied("You do not have access to this company.")
+
     queryset = Currency.objects.all().select_related('company')
     audit_logger = AuditLogMixin()
     
@@ -37,6 +43,7 @@ class CurrencyUtils:
             company_id = self.request.query_params.get('company_id',None)
             if not company_id:
                 raise ValidationError("Company ID is required")
+            self._require_company_access(company_id)
             queryset = self.queryset.filter(company__id = company_id)
 
             paginator = Pagination()

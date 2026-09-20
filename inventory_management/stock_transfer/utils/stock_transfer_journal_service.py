@@ -21,6 +21,7 @@ from django.contrib.contenttypes.models import ContentType
 
 from accounting.models import JournalEntry, JournalLine, FiscalPeriod
 from accounting.journal.posting_engine import PostingEngine
+from accounting.journal.util_funcs.system_voucher_workflow import submit_system_voucher
 
 _THREE = Decimal('0.001')
 _ZERO = Decimal('0')
@@ -121,6 +122,8 @@ class StockTransferJournalPostingService:
             narration=narration,
             reference=reference,
             status='SUBMITTED',
+            is_system_generated=True,
+            system_source='STOCK_TRANSFER',
             external_model_content_type=ct,
             external_id=str(transfer.pk),
         )
@@ -145,11 +148,8 @@ class StockTransferJournalPostingService:
             line_objs.append(line)
 
         JournalLine.objects.bulk_create(line_objs)
-        PostingEngine().post_entry(entry, create=True)
-        # Auto-post: an approved transfer's voucher is finalized to POSTED.
-        if entry.status != 'POSTED':
-            entry.status = 'POSTED'
-            entry.save(update_fields=['status'])
+        # Validated and sent to the voucher approval queue — Finance posts it.
+        submit_system_voucher(entry, document=transfer)
         return entry
 
     def _resolve_cost_center(self, transfer):

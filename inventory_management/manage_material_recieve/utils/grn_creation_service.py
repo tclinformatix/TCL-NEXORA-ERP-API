@@ -512,6 +512,7 @@ class GRNCreationService:
             line_no=counter.next(),
             po_line_item=po_line,
             received_quantity=quantity,
+            challan_quantity=_optional_decimal(payload.get('challan_quantity'), 'challan_quantity'),
             transport_cost=_decimal(payload.get('transport_cost')),
             load_unload_cost=_decimal(payload.get('load_unload_cost')),
             bin_id=payload.get('bin_id') or None,
@@ -647,6 +648,7 @@ class GRNCreationService:
             requisition_line=req_line,
             item=req_line.requisition_item,
             received_quantity=quantity,
+            challan_quantity=_optional_decimal(payload.get('challan_quantity'), 'challan_quantity'),
             received_unit_cost=unit_cost.quantize(_THREE),
             bin_id=payload.get('bin_id') or None,
             remarks=payload.get('remarks') or '',
@@ -736,3 +738,16 @@ def _message(exc):
         return str(flatten_error(exc))
     except Exception:
         return str(exc)
+
+
+def _optional_decimal(value, field):
+    """A non-negative number, or None when left blank (an optional quantity)."""
+    if value in (None, ''):
+        return None
+    try:
+        number = Decimal(str(value))
+    except Exception:
+        raise _LineError(f'{field} must be a valid number.')
+    if number < _ZERO:
+        raise _LineError(f'{field} cannot be negative.')
+    return number

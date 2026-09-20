@@ -24,7 +24,7 @@ from django.utils import timezone
 from django.core.exceptions import ValidationError
 
 from accounting.models import (
-    Currency, Account, FiscalYear, FiscalPeriod, Journal, JournalLine,
+    Currency, Account, FiscalYear, FiscalPeriod, Journal, JournalEntry, JournalLine,
     CompanyAccountingConfig,
 )
 from cost_center.models import CostCenter
@@ -337,6 +337,9 @@ class TestReasonRoutedReversal(ReasonCodeBase):
         adjustment = self._make_adjustment(
             StockAdjustmentReason.THEFT, [(AdjustmentDirection.OUT, "20.000", "0")])
         entry, net_value = self._post(adjustment)
+        # The voucher waits in the approval queue; Finance posts it before the reversal.
+        self.assertEqual(entry.status, 'SUBMITTED')
+        JournalEntry.objects.filter(pk=entry.pk).update(status='POSTED')
         StockAdjustment.objects.filter(pk=adjustment.pk).update(
             status=StockAdjustmentStatus.APPROVED, journal_entry=entry,
             adjustment_value_base=net_value, approved_by=self.employee,
@@ -358,3 +361,26 @@ class TestReasonRoutedReversal(ReasonCodeBase):
             item=self.item, warehouse=self.warehouse, bin=None,
             stock_status=StockStatus.AVAILABLE)
         self.assertEqual(balance.quantity, Decimal("100.000"))
+
+    def test_reversal_before_posting_archives_the_voucher(self):
+        """An unposted voucher is withdrawn and archived, never reversed into the GL."""
+        self._seed_available("100.000", "500.000")
+        self._map_reason(StockAdjustmentReason.THEFT, self.theft_account)
+
+        adjustment = self._make_adjustment(
+            StockAdjustmentReason.THEFT, [(AdjustmentDirection.OUT, "20.000", "0")])
+        entry, net_value = self._post(adjustment)
+        StockAdjustment.objects.filter(pk=adjustment.pk).update(
+            status=StockAdjustmentStatus.APPROVED, journal_entry=entry,
+            adjustment_value_base=net_value, approved_by=self.employee,
+            approved_at=timezone.now(),
+        )
+        adjustment.refresh_from_db()
+
+        StockAdjustmentService().reverse(adjustment, self.employee, 'test reversal')
+
+        entry.refresh_from_db()
+        self.assertEqual(entry.status, 'ARCHIVED')
+        self.assertFalse(JournalEntry.objects.filter(reversal_of=entry).exists())
+        adjustment.refresh_from_db()
+        self.assertTrue(adjustment.is_reversed)

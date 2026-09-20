@@ -88,7 +88,7 @@ from procurement.vendor_bill.models import BillPaymentStatus, BillStatus, Vendor
 # re-exported under their old names so this file and its tests read unchanged.
 from .base import (  # noqa: F401 -- STALE_DAYS and TOP_N are imported by tests
     BILLED_VALUE, COMMITTED_VALUE, RECEIVED_VALUE, SERVICE, STALE_DAYS, TOP_N, ZERO,
-    ProcurementBase, money as _money, open_balance as _open, total as _sum,
+    ProcurementBase, bill_open_base_expression, money as _money, open_balance as _open, total as _sum,
 )
 
 #: Orders that have not been committed to yet -- somebody still has to act on
@@ -315,7 +315,7 @@ class ProcurementService(ProcurementBase):
         open_bills = (bills.filter(status=BillStatus.POSTED)
                       .exclude(payment_status=BillPaymentStatus.FULLY_PAID))
         invoiced = open_bills.aggregate(
-            total=_sum(_open(('total_payable_base', 'settled_amount'))),
+            total=_sum(bill_open_base_expression()),
             count=Count('id'),
         )
 
@@ -323,7 +323,7 @@ class ProcurementService(ProcurementBase):
                    .exclude(status=PayableStatus.REVERSED))
         gr_ir = records.aggregate(
             total=_sum(_open(
-                ('gross_amount', 'billed_amount'),
+                ('clearing_amount', 'billed_amount'),
                 ('landed_cost_amount', 'billed_landed_amount'),
             )),
             count=Count('id'),

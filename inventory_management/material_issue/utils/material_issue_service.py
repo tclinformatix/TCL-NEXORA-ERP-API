@@ -26,7 +26,6 @@ from django.core.exceptions import ValidationError
 from django.contrib.contenttypes.models import ContentType
 from django.utils.text import capfirst
 
-from accounting.journal.posting_engine import PostingEngine
 
 from inventory_management.material_issue.models import (
     MaterialIssue, MaterialIssueLineItem, MaterialIssueStatus,
@@ -430,10 +429,12 @@ class MaterialIssueService:
 
         # B. Reverse the GL journal
         if issue.journal_entry_id:
-            PostingEngine().reverse_entry(
-                original=issue.journal_entry,
-                reversal_date=timezone.now().date(),
-                reason=f'Reversal of Material Issue {issue.issue_no}: {reason}',
+            from accounting.journal.util_funcs.system_voucher_workflow import reverse_or_void_voucher
+            # Posted → reversing entry; still awaiting approval → withdrawn and archived.
+            reverse_or_void_voucher(
+                issue.journal_entry, timezone.now().date(),
+                f'Reversal of Material Issue {issue.issue_no}: {reason}',
+                employee=reversed_by,
             )
 
         # C. Mark reversed (status stays APPROVED for audit trail)

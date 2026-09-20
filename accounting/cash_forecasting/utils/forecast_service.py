@@ -1,6 +1,6 @@
 """
 Cash forecasting — projects dated inflows/outflows from available modules:
-  - AP outflows  : open PurchasePayableRecord remaining (total − settled)
+  - AP outflows  : open posted vendor bills (total − paid − credited) + receipts not yet billed
   - LOAN outflows: unpaid LoanRepaymentSchedule installments (by due date)
   - TREASURY inflows: ACTIVE instruments (principal + accrued) at maturity
 Opening balance = company available cash (derived). Rolling closing = opening + Σ(inflow − outflow).
@@ -39,17 +39,26 @@ class CashForecastService:
         return forecast
 
     def _ap_outflows(self, company):
+        """Open posted vendor bills (what is owed), plus goods received and not yet billed."""
         from procurement.purchase_payable.models import PurchasePayableRecord, PayableStatus
+        from procurement.vendor_bill.models import VendorBill, BillStatus, BillPaymentStatus
         rows = []
-        qs = PurchasePayableRecord.objects.filter(
-            company=company,
-            status__in=[PayableStatus.OUTSTANDING, PayableStatus.BILLED, PayableStatus.PARTIALLY_PAID])
+        bills = VendorBill.objects.filter(company=company, status=BillStatus.POSTED) \
+            .exclude(payment_status=BillPaymentStatus.FULLY_PAID)
+        for bill in bills:
+            remaining = bill.open_amount * (bill.exchange_rate or Decimal("1"))
+            if remaining > 0:
+                rows.append(CashForecastLine(
+                    bucket_date=bill.supplier_invoice_date or bill.created_at.date(), source=ForecastSource.AP,
+                    outflow=remaining, confidence=Decimal("0.9"), note=f"Vendor bill {bill.bill_no}"))
+        # Received, not yet invoiced: the supplier will bill it (GR-IR accrual, lower confidence).
+        qs = PurchasePayableRecord.objects.filter(company=company, status=PayableStatus.OUTSTANDING)
         for r in qs:
-            remaining = (r.total_amount or ZERO) - (r.settled_amount or ZERO)
+            remaining = (r.clearing_amount or ZERO) - (r.billed_amount or ZERO)
             if remaining > 0:
                 rows.append(CashForecastLine(
                     bucket_date=r.created_at.date(), source=ForecastSource.AP, outflow=remaining,
-                    confidence=Decimal("0.85"), note=f"Payable {r.pk}"))
+                    confidence=Decimal("0.7"), note=f"Received, not billed {r.pk}"))
         return rows
 
     def _loan_outflows(self, company):

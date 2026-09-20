@@ -40,6 +40,14 @@ class PaymentStatus(models.TextChoices):
     CANCELLED = "CANCELLED", "Cancelled"
 
 
+# Payments still on their way to the ledger. Their allocations hold (reserve) part of a bill's
+# open amount, so no second payment can promise the same money. REJECTED is not here: a rejected
+# payment goes back to the maker and holds nothing until it is resubmitted.
+IN_FLIGHT_PAYMENT_STATUSES = (
+    PaymentStatus.DRAFT, PaymentStatus.SUBMITTED, PaymentStatus.APPROVED, PaymentStatus.RELEASED,
+)
+
+
 class Payment(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     payment_no = models.CharField(max_length=50, unique=True, blank=True)
@@ -75,6 +83,25 @@ class Payment(models.Model):
     payment_date = models.DateField(db_index=True)
     cost_center = models.ForeignKey(CostCenter, null=True, blank=True, on_delete=models.PROTECT)
 
+    # Advance (VENDOR only): the part of `amount` paid ahead of the supplier's bill. It debits the
+    # Supplier Advance account and becomes a VendorAdvance on posting. A vendor payment is always
+    # fully accounted for: Σ bill allocations + advance_amount = amount.
+    advance_amount = models.DecimalField(max_digits=18, decimal_places=3, default=Decimal("0"),
+                                         db_default=Decimal("0"))
+    advance_purchase_order = models.ForeignKey(
+        'procurement.PurchaseOrder', null=True, blank=True, on_delete=models.PROTECT, related_name='+',
+        help_text="Restricts the advance to this PO's bills.")
+    advance_project = models.ForeignKey(
+        'project_management.Project', null=True, blank=True, on_delete=models.PROTECT, related_name='+',
+        help_text="Restricts the advance to this project's bills and books it on its cost center.")
+    advance_over_cap_reason = models.TextField(
+        blank=True, default='', db_default='',
+        help_text='Why the advance goes beyond the PO value not yet billed (shown to approvers).')
+
+    # How the bill allocations were chosen: MANUAL, or FIFO (oldest bill first) with the scope used.
+    allocation_strategy = models.CharField(max_length=10, default='MANUAL', db_default='MANUAL')
+    allocation_criteria = models.JSONField(null=True, blank=True)
+
     narration = models.TextField(blank=True, default="")
     status = models.CharField(max_length=15, choices=PaymentStatus.choices,
                               default=PaymentStatus.DRAFT, db_index=True)
@@ -108,6 +135,12 @@ class Payment(models.Model):
         return f"{self.payment_no or '(draft)'} | {self.payment_type} | {self.amount} | {self.status}"
 
     @property
+    def net_amount(self):
+        """Cash that leaves the bank: the amount less AIT withheld (which goes to the tax authority).
+        This is what the bank credit, the bank transaction and any cheque are written for."""
+        return (self.amount or Decimal("0")) - (self.withheld_ait or Decimal("0"))
+
+    @property
     def allocated_total(self):
         return self.allocations.aggregate(s=models.Sum('allocated_amount'))['s'] or Decimal("0")
 
@@ -134,7 +167,13 @@ class PaymentAllocation(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     payment = models.ForeignKey(Payment, on_delete=models.CASCADE, related_name='allocations')
 
-    # Primary (procurement) settlement target
+    # Supplier settlement target: the posted vendor bill, which carries what is actually owed
+    # (goods − discount ± adjustments + VAT − AIT withheld on the bill).
+    vendor_bill = models.ForeignKey(
+        'procurement.VendorBill', null=True, blank=True, on_delete=models.PROTECT,
+        related_name='payment_allocations')
+    # Legacy target (allocations created before bills were paid directly): the GRN clearing
+    # record, which holds goods + landed cost only. Read and settled, no longer created.
     purchase_payable = models.ForeignKey(
         'procurement.PurchasePayableRecord', null=True, blank=True, on_delete=models.PROTECT,
         related_name='payment_allocations')
@@ -146,9 +185,18 @@ class PaymentAllocation(models.Model):
 
     allocated_amount = models.DecimalField(max_digits=18, decimal_places=3,
                                            validators=[MinValueValidator(Decimal("0.001"))])
+    # Order the allocation was planned in (oldest bill first for a FIFO lump sum; entry order
+    # for a manual pick). 0 on allocations made before ordering was recorded.
+    sequence = models.PositiveIntegerField(default=0, db_default=0)
+    # Cost center the payment's AP debit for this allocation posted on — the one the bill's AP
+    # credit used, so AP nets to zero per project. Snapshot set at posting; NULL before that.
+    cost_center = models.ForeignKey(
+        CostCenter, null=True, blank=True, on_delete=models.PROTECT, related_name='+')
 
     class Meta:
-        indexes = [models.Index(fields=['payment']), models.Index(fields=['purchase_payable'])]
+        ordering = ['sequence', 'id']
+        indexes = [models.Index(fields=['payment']), models.Index(fields=['purchase_payable']),
+                   models.Index(fields=['vendor_bill'])]
 
     def __str__(self):
         return f"Alloc {self.allocated_amount} of {self.payment_id}"

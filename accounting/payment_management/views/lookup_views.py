@@ -16,6 +16,7 @@ Base path ``/api/accounting/payment/lookups/``:
   - ``accounts?company_id=&search=``           → postable chart-of-accounts (debit / AIT)
   - ``cost-centers?company_id=&search=``       → active cost centers
   - ``cheques?company_id=&bank_account=&search=`` → issuable (DRAFT, direction=ISSUED) cheques
+  - ``purchase-orders?company_id=&supplier=``    → the supplier's live POs + unbilled headroom
 """
 
 import logging
@@ -184,6 +185,30 @@ class PaymentLookupUtils:
             })
         return out
 
+    # ---- purchase orders of a supplier (an advance may be tied to one) ----
+    def purchase_orders(self):
+        """The supplier's live POs with the value not yet billed or advanced (the advance cap)."""
+        from procurement.purchase_order.models import PurchaseOrder
+        from procurement.vendor_advance.utils.vendor_advance_service import VendorAdvanceService
+        company_id = self._require_company()
+        supplier = self.request.query_params.get('supplier')
+        if not supplier:
+            raise ValidationError('supplier is required.')
+        qs = PurchaseOrder.objects.filter(company__id=company_id, supplier_id=supplier).exclude(
+            status__in=('CANCELLED', 'REJECTED', 'DRAFT', 'PENDING_APPROVAL'))
+        search = self._search()
+        if search:
+            qs = qs.filter(po_no__icontains=search)
+        out = []
+        for po in qs.order_by('-created_at')[:_LIMIT]:
+            headroom = VendorAdvanceService.po_unbilled_value(
+                po, exclude_payment_id=self.request.query_params.get('exclude_payment'))
+            out.append({'id': str(po.pk), 'label': f"{po.po_no} — {po.grand_total}",
+                        'po_no': po.po_no, 'grand_total': str(po.grand_total),
+                        'headroom': str(headroom),
+                        'advance_recovery_percent': str(po.advance_recovery_percent or '')})
+        return out
+
     # ---- projects (required analysis dimension on a Cheque) ----
     def projects(self):
         from project_management.models import Project
@@ -248,6 +273,11 @@ class PaymentLookupViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='cheque-books', permission_classes=[IsAuthenticated])
     def cheque_books(self, request):
         return self._respond(lambda: self.utils.cheque_books(), 'cheque-books')
+
+    @require_hrm_permission('payment-management', 'view')
+    @action(detail=False, methods=['GET'], url_path='purchase-orders', permission_classes=[IsAuthenticated])
+    def purchase_orders(self, request):
+        return self._respond(lambda: self.utils.purchase_orders(), 'purchase-orders')
 
     @require_hrm_permission('payment-management', 'view')
     @action(detail=False, methods=['GET'], url_path='projects', permission_classes=[IsAuthenticated])

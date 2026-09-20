@@ -262,7 +262,7 @@ class ItemMasterEnrichmentTestCase(ItemOperationsTestCase):
         self._seed_balance(self.item_cement, 500)
 
         url = reverse('inventory_management:item-analytics-low-stock-items')
-        response = self.client.get(url)
+        response = self.client.get(url, {'company_id': str(self.company_01.id)})
         self.assertEqual(response.status_code, status.HTTP_200_OK)
 
         skus = {row['sku'] for row in response.data}
@@ -277,14 +277,14 @@ class ItemMasterEnrichmentTestCase(ItemOperationsTestCase):
         # Only QUARANTINE stock exists -> available is 0 -> item is low.
         self._seed_balance(self.item_steel_rod, 999, StockStatus.QUARANTINE)
         url = reverse('inventory_management:item-analytics-low-stock-items')
-        response = self.client.get(url)
+        response = self.client.get(url, {'company_id': str(self.company_01.id)})
         skus = {row['sku'] for row in response.data}
         self.assertIn('STEEL-001', skus)
 
     def test_reorder_suggestions_have_positive_qty(self):
         self._seed_balance(self.item_steel_rod, 30)
         url = reverse('inventory_management:item-analytics-reorder-suggestions')
-        response = self.client.get(url)
+        response = self.client.get(url, {'company_id': str(self.company_01.id)})
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         for row in response.data:
             self.assertGreater(Decimal(str(row['suggested_order_qty'])), Decimal('0'))

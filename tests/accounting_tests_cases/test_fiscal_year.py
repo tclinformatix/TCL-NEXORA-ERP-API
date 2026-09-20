@@ -16,12 +16,25 @@ class TestFiscalYearViewSet(TestBaseDatabase):
     def test_list_fiscal_years_success(self, mock_get_user_company):
         # Mock the get_user_company to return both companies
         mock_get_user_company.return_value = self.mock_get_user_company
-        url = self.base_url
-        response = self.client.get(url)
+        # Scoped to one company and paginated: company_01 owns fiscal years 2023 and 2024.
+        response = self.client.get(self.base_url, {'company_id': str(self.company_01.id)})
         
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertIsInstance(response.data, list)
-        self.assertEqual(len(response.data), 3)
+        self.assertIsInstance(response.data['results'], list)
+        self.assertEqual(len(response.data['results']), 2)
+
+    @patch('system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company')
+    def test_list_fiscal_years_requires_company(self, mock_get_user_company):
+        mock_get_user_company.return_value = self.mock_get_user_company
+        response = self.client.get(self.base_url)
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    @patch('system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company')
+    def test_list_fiscal_years_other_company_forbidden(self, mock_get_user_company):
+        mock_get_user_company.return_value = (self.company_01, [self.company_01])
+        response = self.client.get(self.base_url, {'company_id': str(self.company_02.id)})
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertNotIn('results', response.data)
     
     def test_list_fiscal_years_unauthenticated(self):
         """Test GET /api/fiscal-years/ - No authentication"""
@@ -233,3 +246,22 @@ class TestFiscalYearViewSet(TestBaseDatabase):
         self.assertEqual(response.data.get('model_name'),'Fiscal Year')
 
         self.assertEqual(response.data.get('model_type'),'fiscalyear')
+
+class TestAccountingConfigUtilityScope(TestBaseDatabase):
+    """The accounting-configuration utils endpoint reports per-company figures."""
+
+    url = '/api/accounting/accounting-utils/accounting-configuration/utils/'
+
+    @patch('system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company')
+    def test_own_company_figures(self, mock_get_user_company):
+        mock_get_user_company.return_value = (self.company_01, [self.company_01])
+        response = self.client.get(self.url, {'company_id': str(self.company_01.id)})
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['statistics']['fiscal_year_count'], 2)
+
+    @patch('system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company')
+    def test_other_company_forbidden(self, mock_get_user_company):
+        mock_get_user_company.return_value = (self.company_01, [self.company_01])
+        response = self.client.get(self.url, {'company_id': str(self.company_02.id)})
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertNotIn('statistics', response.data)

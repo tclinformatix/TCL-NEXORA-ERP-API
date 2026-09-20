@@ -17,6 +17,8 @@ class LineItemListSerializer(serializers.ModelSerializer):
     item_sub_category = serializers.CharField(source='requisition_item.sub_category.name', read_only=True)
     uom_id = serializers.CharField(source='unit.pk',read_only=True)
     unit_name = serializers.CharField(source='unit.name', read_only=True)
+    # Set when a signatory lowered the quantity during approval (read-only).
+    requested_quantity = serializers.DecimalField(max_digits=18, decimal_places=3, read_only=True, allow_null=True)
     unit_symbol = serializers.CharField(source='unit.symbol', read_only=True)
     project_work_name = serializers.CharField(source='project_work.project_work_name', read_only=True, allow_null=True)
     item_type_display = serializers.CharField(source='get_requisition_item_type_display', read_only=True)
@@ -44,7 +46,7 @@ class LineItemListSerializer(serializers.ModelSerializer):
             'item_category', 'item_sub_category',
             'requisition_item_type', 'item_type_display',
             'project_work', 'project_work_name',
-            'requisition_quantity', 'unit', 'unit_name', 'unit_symbol',
+            'requisition_quantity', 'requested_quantity', 'unit', 'unit_name', 'unit_symbol',
             'unit_price', 'line_total',
             'total_committed_quantity_on_requisition_date',
             'remaining_quantity_on_requisition_date',
@@ -148,6 +150,8 @@ class LineItemDetailSerializer(serializers.ModelSerializer):
     
     # Unit details
     unit_name = serializers.CharField(source='unit.name', read_only=True)
+    # Set when a signatory lowered the quantity during approval (read-only).
+    requested_quantity = serializers.DecimalField(max_digits=18, decimal_places=3, read_only=True, allow_null=True)
     unit_symbol = serializers.CharField(source='unit.symbol', read_only=True)
     
     # Project work details
@@ -188,7 +192,7 @@ class LineItemDetailSerializer(serializers.ModelSerializer):
             # Project work
             'project_work', 'project_work_id', 'project_work_name', 'project_work_status',
             # Quantity & Pricing
-            'requisition_quantity', 'unit', 'unit_name', 'unit_symbol',
+            'requisition_quantity', 'requested_quantity', 'unit', 'unit_name', 'unit_symbol',
             'unit_price', 'line_total',
             # Budget tracking — snapshot at creation (the "before" state)
             'total_committed_quantity_on_requisition_date',

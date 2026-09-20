@@ -125,6 +125,29 @@ class ReceiptPostingService:
                     raise ValidationError("Configure TreasuryAccountingConfig.customer_advance_account.")
                 lines.append(self._line(entry, 2, adv, cc, receipt, debit=Decimal("0"), credit=amount,
                                         sub_entity=sub_entity))
+            elif receipt.receipt_type == ReceiptType.SUPPLIER_REFUND:
+                # Cr the account each returned credit sits in: Supplier Advance (advance) or AP
+                # (a debit balance in AP), on the credit's own cost center, supplier-tagged.
+                from procurement.vendor_advance.utils.vendor_advance_service import VendorAdvanceService
+                from procurement.purchase_payable.models import ProcurementAccountingConfig
+                proc = ProcurementAccountingConfig.objects.filter(company=company).first()
+                for alloc, credit in VendorAdvanceService.refund_targets(receipt):
+                    account = credit.ledger_account
+                    if account is None and proc is not None:
+                        account = (proc.supplier_advance_account if credit.kind == 'ADVANCE'
+                                   else proc.grni_ap_account)
+                    if account is None:
+                        raise ValidationError(f"No ledger account for vendor credit {credit.advance_no}.")
+                    at_credit_rate = alloc.allocated_amount * (credit.fx_rate or Decimal("1"))
+                    lines.append(self._line(entry, len(lines) + 1, account, credit.cost_center or cc, receipt,
+                                            debit=Decimal("0"), credit=at_credit_rate, sub_entity=sub_entity))
+                    diff = alloc.allocated_amount * fx - at_credit_rate
+                    if diff > 0:
+                        lines.append(self._line(entry, len(lines) + 1, config.fx_realized_gain, cc, receipt,
+                                                debit=Decimal("0"), credit=diff))
+                    elif diff < 0:
+                        lines.append(self._line(entry, len(lines) + 1, config.fx_realized_loss, cc, receipt,
+                                                debit=-diff, credit=Decimal("0")))
             elif receipt.receipt_type == ReceiptType.SECURITY_DEPOSIT:
                 dep = config.security_deposit_account
                 if not dep:

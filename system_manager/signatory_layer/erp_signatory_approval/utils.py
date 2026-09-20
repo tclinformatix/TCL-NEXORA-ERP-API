@@ -36,6 +36,7 @@ PROCUREMENT_DEBIT_NOTE         = 'procurementdebitnote'
 VENDOR_BILL                    = 'vendorbill'
 SUPPLIER_QUOTATION_COMPARISON  = 'supplierquotationcomparison'
 PAYMENT                        = 'payment'
+VENDOR_ADJUSTMENT              = 'vendoradjustment'
 SCOPE_BASELINE                 = 'scopebaseline'
 SCOPE_CHANGE_REQUEST           = 'scopechangerequest'
 BUDGET_VERSION                 = 'budgetversion'
@@ -1176,6 +1177,9 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == PAYMENT:
             from accounting.payment_management.utils.payment_approval_utils import PaymentApprovalUtils
             PaymentApprovalUtils.post_approval_logic(task_object_id)
+        elif task_content_type.model == VENDOR_ADJUSTMENT:
+            from procurement.vendor_advance.utils.adjustment_approval_utils import VendorAdjustmentApprovalUtils
+            VendorAdjustmentApprovalUtils.post_approval_logic(task_object_id)
         elif task_content_type.model == SCOPE_BASELINE:
             from project_management.planning_and_forecasting.scope_feature.utils import ScopeUtils
             ScopeUtils.post_baseline_approval(task_object_id)
@@ -1291,6 +1295,9 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == PAYMENT:
             from accounting.payment_management.utils.payment_approval_utils import PaymentApprovalUtils
             PaymentApprovalUtils.post_rejection_logic(task_object_id)
+        elif task_content_type.model == VENDOR_ADJUSTMENT:
+            from procurement.vendor_advance.utils.adjustment_approval_utils import VendorAdjustmentApprovalUtils
+            VendorAdjustmentApprovalUtils.post_rejection_logic(task_object_id)
         elif task_content_type.model == SCOPE_BASELINE:
             from project_management.planning_and_forecasting.scope_feature.utils import ScopeUtils
             ScopeUtils.post_baseline_rejection(task_object_id)
@@ -1395,6 +1402,9 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == PAYMENT:
             from accounting.payment_management.utils.payment_approval_utils import PaymentApprovalUtils
             return PaymentApprovalUtils.get_main_status(task_object_id)
+        elif task_content_type.model == VENDOR_ADJUSTMENT:
+            from procurement.vendor_advance.utils.adjustment_approval_utils import VendorAdjustmentApprovalUtils
+            return VendorAdjustmentApprovalUtils.get_main_status(task_object_id)
         elif task_content_type.model == BUDGET_VERSION:
             from project_management.planning_and_forecasting.budget_feature.utils import BudgetVersionUtils
             return BudgetVersionUtils.get_main_status(task_object_id)

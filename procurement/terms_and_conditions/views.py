@@ -6,7 +6,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from authentication.permissions import IsAuthenticated
-from permission_manager.decorators import require_hrm_permission
+from permission_manager.decorators import require_any_permission, require_hrm_permission
 from audit.utils import get_model_class_history
 from system_manager.error_flattener import flatten_error
 from .models import TermsandConditions
@@ -20,6 +20,8 @@ class TermsandConditionsViewset(viewsets.ViewSet):
     def _utils(self, request):
         return TermsandConditionsUtils(request)
 
+    @require_any_permission([('terms-and-conditions', 'view'), ('terms-and-conditions', 'create'),
+                             ('purchase-order', 'view'), ('purchase-order', 'create'), ('purchase-order', 'update')])
     @action(detail=False, methods=["GET"], url_path="utility-informations", permission_classes=[IsAuthenticated])
     def utility_informations(self, request):
         try:

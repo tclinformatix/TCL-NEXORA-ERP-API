@@ -35,18 +35,36 @@ class TestCurrencyViewSet(TestBaseDatabase):
     def test_list_currencies_success(self,mock_get_user_company):
         """Test authenticated user can list currencies"""
         mock_get_user_company.return_value = self.mock_get_user_company
-        response = self.client.get(f"{self.base_url}")
+        response = self.client.get(self.base_url, {'company_id': str(self.company.id)})
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertIsInstance(response.data, list)
+        # paginated: {'count', ..., 'results': [...]}
+        self.assertIsInstance(response.data['results'], list)
+
+    @patch('system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company')
+    def test_list_currencies_requires_company(self,mock_get_user_company):
+        """company_id is required"""
+        mock_get_user_company.return_value = self.mock_get_user_company
+        response = self.client.get(self.base_url)
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    @patch('system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company')
+    def test_list_currencies_other_company_forbidden(self,mock_get_user_company):
+        """A company outside the user's access is refused, and nothing of it is returned"""
+        mock_get_user_company.return_value = self.mock_get_user_company   # companies 01 and 02
+        Currency.objects.create(company=self.company_03, code='XYZ', name='Other', symbol='X', precision=2)
+        response = self.client.get(self.base_url, {'company_id': str(self.company_03.id)})
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertNotIn('results', response.data)
 
     @patch('system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company')
     def test_list_currencies_empty_database(self,mock_get_user_company):
         """Test listing when no currencies exist"""
         mock_get_user_company.return_value = self.mock_get_user_company
         Currency.objects.all().delete()
-        response = self.client.get(f"{self.base_url}")
+        response = self.client.get(self.base_url, {'company_id': str(self.company.id)})
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(response.data), 0)
+        self.assertEqual(response.data['count'], 0)
+        self.assertEqual(len(response.data['results']), 0)
 
     # # Create Tests
     def test_create_currency_success(self):
@@ -369,9 +387,9 @@ class TestCurrencyViewSet(TestBaseDatabase):
         mock_get_user_company.return_value = self.mock_get_user_company
         self.authenticate()
         
-        response = self.client.get(f"{self.base_url}")
+        response = self.client.get(self.base_url, {'company_id': str(self.company.id)})
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertIsInstance(response.data, list)
+        self.assertIsInstance(response.data['results'], list)
 
     def test_create_currency_with_special_characters(self):
         """Test creating currency with special characters in symbol"""

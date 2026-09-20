@@ -60,8 +60,8 @@ class ProcurementAccountingConfig(models.Model):
         on_delete=models.PROTECT,
         related_name='procurement_returns_config',
         help_text=(
-            'Optional override account credited on a Debit Note. If unset, the '
-            "item category's inventory account is credited (symmetric with GRN receipt)."
+            'Not used for posting. Debit Notes always credit the item category\'s inventory '
+            'account, so the inventory GL stays equal to the stock ledger. Kept for history.'
         ),
     )
     rejected_goods_loss_account = models.ForeignKey(
@@ -109,6 +109,16 @@ class ProcurementAccountingConfig(models.Model):
             '(favorable) when the invoice price differs from the PO price within tolerance.'
         ),
     )
+    other_po_charges_account = models.ForeignKey(
+        'accounting.Account', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='procurement_other_po_charges_config',
+        help_text=(
+            'PO charges and deductions that are NOT part of item cost (installation, admin fees, '
+            'a rebate not tied to goods). Debited for charges / credited for deductions when the '
+            'Vendor Bill posts. Required only when a bill carries such an adjustment.'
+        ),
+    )
     landed_cost_clearing_account = models.ForeignKey(
         'accounting.Account', null=True, blank=True,
         on_delete=models.PROTECT,
@@ -117,6 +127,16 @@ class ProcurementAccountingConfig(models.Model):
             'Landed-cost (freight/handling) clearing control account. GRN approval credits '
             'it for the transport portion; a FREIGHT Vendor Bill (transporter) later debits '
             'it to clear the accrual. Falls back to default_ap_account when unset.'
+        ),
+    )
+    supplier_advance_account = models.ForeignKey(
+        'accounting.Account', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='procurement_supplier_advance_config',
+        help_text=(
+            'ROLE = ADVANCE TO SUPPLIERS, an ASSET (supplier sub-ledger). Debited when a supplier is '
+            'paid before billing (advance payment) and credited when that advance is adjusted against '
+            'a posted Vendor Bill or refunded. Required only for advance payments.'
         ),
     )
     price_tolerance_percentage = models.DecimalField(
@@ -180,6 +200,21 @@ class PurchasePayableRecord(models.Model):
         max_digits=18, decimal_places=3, default=0,
         help_text='Sum of accepted line totals (qty × unit_price, before tax)',
     )
+    discount_amount = models.DecimalField(
+        max_digits=18, decimal_places=3, default=0, db_default=0,
+        help_text='Share of PO line discounts in this receipt (base currency)',
+    )
+    adjustment_amount = models.DecimalField(
+        max_digits=18, decimal_places=3, default=0, db_default=0,
+        help_text='Signed share of PO adjustments that are part of item cost (base currency)',
+    )
+    clearing_amount = models.DecimalField(
+        max_digits=18, decimal_places=3, default=0, db_default=0,
+        help_text=(
+            'GR-IR clearing credited by the GRN for the supplier\'s goods (base currency). '
+            'Vendor Bills bill against this; the record is BILLED when billed_amount reaches it.'
+        ),
+    )
     tax_amount = models.DecimalField(
         max_digits=18, decimal_places=3, default=0,
     )
@@ -189,7 +224,7 @@ class PurchasePayableRecord(models.Model):
     )
     total_amount = models.DecimalField(
         max_digits=18, decimal_places=3, default=0,
-        help_text='Total payable = gross + tax + landed costs',
+        help_text='Accrued at receipt = clearing_amount + landed costs (tax excluded)',
     )
     currency = models.ForeignKey(
         'accounting.Currency', null=False, blank=False,
@@ -213,7 +248,7 @@ class PurchasePayableRecord(models.Model):
         max_digits=18, decimal_places=3, default=0,
         help_text=(
             'Goods value invoiced against this GR-IR clearing record by Vendor Bills. '
-            'When it reaches gross_amount the record is fully BILLED (clearing reconciled).'
+            'When it reaches clearing_amount the record is fully BILLED (clearing reconciled).'
         ),
     )
     billed_landed_amount = models.DecimalField(
@@ -271,6 +306,14 @@ class PurchasePayableRecord(models.Model):
             models.Index(fields=['purchase_order']),
         ]
 
+    def save(self, *args, **kwargs):
+        # A record written without a clearing amount (an older code path, a seed script) cleared
+        # GR-IR at its goods value — the same rule migration 0028 backfilled existing rows with.
+        if self._state.adding and not self.clearing_amount and not self.discount_amount \
+                and not self.adjustment_amount and self.gross_amount:
+            self.clearing_amount = self.gross_amount
+        super().save(*args, **kwargs)
+
     def __str__(self):
         grn_no = getattr(self.grn, 'grn_no', 'N/A') if self.grn_id else 'N/A'
         return f"Payable: {grn_no} | {self.get_status_display()} | {self.total_amount_base}"
@@ -311,6 +354,15 @@ class PurchasePayableLineItem(models.Model):
         help_text='Landed unit cost (PO price + proportional transport/handling)',
     )
     gross_amount = models.DecimalField(max_digits=18, decimal_places=3, default=0)
+    discount_amount = models.DecimalField(max_digits=18, decimal_places=3, default=0, db_default=0)
+    adjustment_amount = models.DecimalField(
+        max_digits=18, decimal_places=3, default=0, db_default=0,
+        help_text='Signed share of PO adjustments in item cost',
+    )
+    clearing_amount = models.DecimalField(
+        max_digits=18, decimal_places=3, default=0, db_default=0,
+        help_text='GR-IR clearing for this line (base currency)',
+    )
     tax_amount = models.DecimalField(
         max_digits=18, decimal_places=3, default=0,
         help_text='Total tax (VAT + AIT) proportional to received qty, for visibility',

@@ -21,10 +21,30 @@ class TestFiscalPeriodViewSet(TestBaseDatabase):
     @patch('system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company')
     def test_list_fiscal_period_success(self,mock_get_user_company):
         mock_get_user_company.return_value = self.mock_get_user_company
-        url = self.base_url
-        response = self.client.get(url)
+        response = self.client.get(self.base_url, {'company_id': str(self.company_01.id)})
         self.assertEqual(response.status_code,status.HTTP_200_OK)
-        self.assertEqual(len(response.data),1)
+        self.assertEqual(len(response.data['results']),1)
+
+    @patch('system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company')
+    def test_list_fiscal_period_requires_company(self,mock_get_user_company):
+        mock_get_user_company.return_value = self.mock_get_user_company
+        response = self.client.get(self.base_url)
+        self.assertEqual(response.status_code,status.HTTP_400_BAD_REQUEST)
+
+    @patch('system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company')
+    def test_list_fiscal_period_other_company_forbidden(self,mock_get_user_company):
+        mock_get_user_company.return_value = self.mock_get_user_company   # companies 01 and 02
+        response = self.client.get(self.base_url, {'company_id': str(self.company_03.id)})
+        self.assertEqual(response.status_code,status.HTTP_403_FORBIDDEN)
+        self.assertNotIn('results', response.data)
+
+    @patch('system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company')
+    def test_utility_lists_fiscal_years_of_the_users_companies(self,mock_get_user_company):
+        from accounting.configuration.utility_funcs.fiscal_period_funcs import FiscalPeriodUtils
+        mock_get_user_company.return_value = (self.company_01, [self.company_01])
+        data = FiscalPeriodUtils(request=None).utility_informations()
+        ids = {str(fy['id']) for fy in data['fiscal_years']}
+        self.assertEqual(ids, {str(self.fiscal_year_01.id), str(self.fiscal_year_02.id)})
 
     def test_fiscal_period_create_success(self):
 

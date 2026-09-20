@@ -217,7 +217,6 @@ class GRNApprovalService:
         """
         self._validate_reversal_preconditions(grn)
 
-        from accounting.journal.posting_engine import PostingEngine
         from inventory_management.manage_material_recieve.models import GoodsReceiptNoteSource
 
         is_requisition_receipt = grn.source_type == GoodsReceiptNoteSource.REQUISITION_GENERAL
@@ -228,31 +227,15 @@ class GRNApprovalService:
         else:
             self._stock_service.post_reversal(grn, employee=reversed_by)
 
-        # B. Reverse journal entry.
-        #    The GRN voucher is created as a DRAFT and only posted later via the normal
-        #    journal workflow. PostingEngine.reverse_entry() requires a POSTED entry, so
-        #    branch on status: if the voucher was already POSTED, create a proper reversing
-        #    entry; if it is still an unposted draft (DRAFT/SUBMITTED/RESUBMITTED), simply
-        #    void it (delete) since it never affected the GL.
-        reversal_entry = None
+        # B. Undo the voucher. A POSTED voucher gets a reversing entry; one still awaiting
+        #    approval (SUBMITTED / rejected back to DRAFT) is withdrawn from the queue and
+        #    ARCHIVED — kept for audit, never able to post for a receipt that no longer stands.
         if grn.journal_entry_id:
-            journal_entry = grn.journal_entry
-            if journal_entry.status == 'POSTED':
-                reversal_entry = PostingEngine().reverse_entry(
-                    original=journal_entry,
-                    reversal_date=timezone.now().date(),
-                    reason=f'Reversal of GRN {grn.grn_no}: {reason}',
-                )
-            else:
-                # Unposted draft — void it. Detach from the GRN first to satisfy the FK,
-                # then delete the entry (lines cascade).
-                GoodsReceiptNote.objects.filter(pk=grn.pk).update(journal_entry=None)
-                grn.journal_entry = None
-                journal_entry.delete()
-                logger.info(
-                    'GRN %s reversal: voided unposted draft voucher (status was %s).',
-                    grn.grn_no, journal_entry.status,
-                )
+            from accounting.journal.util_funcs.system_voucher_workflow import reverse_or_void_voucher
+            reverse_or_void_voucher(
+                grn.journal_entry, timezone.now().date(), f'Reversal of GRN {grn.grn_no}: {reason}',
+                employee=reversed_by,
+            )
 
         # C. Revert PO fulfillment counters (PO receipts only)
         if not is_requisition_receipt:
@@ -292,13 +275,18 @@ class GRNApprovalService:
 
         self._validate_approval_preconditions(grn)
 
-        # Pre-compute landed unit costs (used by both stock and journal services)
+        # Cost each line once (PO price − discount share ± item-cost adjustment shares + third-
+        # party landed cost) and store the snapshot on the line; stock, voucher, payable and the
+        # later vendor bill all read that snapshot, so they can't disagree.
         landed_unit_costs = self._compute_landed_unit_costs(grn)
 
         # A. Stock ledger + balance update
-        ledger_entries = self._stock_service.post_receipt(grn, employee=approver_employee)
+        ledger_entries = self._stock_service.post_receipt(
+            grn, employee=approver_employee, unit_costs=landed_unit_costs,
+        )
 
-        # B. GL journal
+        # B. GL journal (SUBMITTED → voucher approval queue; attributed to the GRN approver)
+        grn.approved_by = approver_employee
         journal_entry, grn_value_base = self._journal_service.post_grn_journal(
             grn, landed_unit_costs
         )
@@ -513,18 +501,22 @@ class GRNApprovalService:
 
     def _compute_landed_unit_costs(self, grn):
         """
-        Pre-compute landed unit cost per GRN line for consistent use across
-        stock service and journal service.
-        Returns dict: {str(grn_line.pk): Decimal unit_cost_base}
+        Cost every received line through po_costing, store the snapshot on the line, and
+        return {str(grn_line.pk): stock unit cost (base)} for the stock posting.
         """
+        from inventory_management.manage_material_recieve.models import GoodsReceiptNoteLineItem
+        from procurement.purchase_order.utils.po_costing import grn_line_cost, po_cost_plan
+
+        plan = po_cost_plan(grn.purchase_order)
         costs = {}
-        for line in grn.line_items.select_related('po_line_item__item').all():
-            received_qty = line.received_quantity or _ZERO
-            if received_qty <= _ZERO:
+        for line in GoodsReceiptNoteLineItem.objects.filter(grn=grn).select_related('po_line_item__item'):
+            if (line.received_quantity or _ZERO) <= _ZERO:
                 costs[str(line.pk)] = _ZERO
                 continue
-            unit_cost = self._stock_service._compute_landed_unit_cost(line, grn)
-            costs[str(line.pk)] = unit_cost
+            snapshot = grn_line_cost(line, grn, plan=plan)
+            # .update(): the line is past editing, and save() would re-run clean + header roll-ups.
+            GoodsReceiptNoteLineItem.objects.filter(pk=line.pk).update(**snapshot)
+            costs[str(line.pk)] = snapshot['stock_unit_cost']
         return costs
 
     def _update_po_fulfillment(self, grn):
@@ -631,35 +623,26 @@ class GRNApprovalService:
 
         config = ProcurementAccountingConfig.objects.get(company=company)
 
-        gross_amount = _ZERO
-        landed_cost_amount = _ZERO
-        vat_total = _ZERO
-        ait_total = _ZERO
+        from inventory_management.manage_material_recieve.models import GoodsReceiptNoteLineItem
 
-        for line in grn.line_items.all():
-            received = line.received_quantity or _ZERO
-            if received <= _ZERO:
-                continue
-            unit_cost = landed_unit_costs.get(str(line.pk), _ZERO)
-            po_line = line.po_line_item
-            po_unit_price_base = (
-                (po_line.unit_price or _ZERO) *
-                (po.exchange_rate or Decimal('1'))
-            ).quantize(_THREE, rounding=ROUND_HALF_UP)
-            line_gross = (received * po_unit_price_base).quantize(_THREE, rounding=ROUND_HALF_UP)
-            gross_amount += line_gross
-            landed_cost_amount += (received * max(_ZERO, unit_cost - po_unit_price_base)).quantize(
-                _THREE, rounding=ROUND_HALF_UP
-            )
-            # Tax is proportional to received qty (visibility only — not capitalized to
-            # inventory: VAT is recoverable, AIT is withheld).
-            vat_total += (line_gross * (po_line.value_added_tax_percentage or _ZERO) / Decimal('100')).quantize(
-                _THREE, rounding=ROUND_HALF_UP)
-            ait_total += (line_gross * (po_line.advance_income_tax_percentage or _ZERO) / Decimal('100')).quantize(
-                _THREE, rounding=ROUND_HALF_UP)
+        # Fresh rows: the snapshot was written with .update(), so a prefetched relation is stale.
+        received_lines = list(
+            GoodsReceiptNoteLineItem.objects.filter(grn=grn, received_quantity__gt=0)
+            .select_related('po_line_item__item').order_by('line_no')
+        )
+        figures = {line.pk: self._payable_line_figures(line, po, landed_unit_costs) for line in received_lines}
 
-        # total_amount = goods + landed (clearing basis). Tax is NOT included here.
-        total_amount = (gross_amount + landed_cost_amount).quantize(_THREE, rounding=ROUND_HALF_UP)
+        def total(key):
+            return sum((f[key] for f in figures.values()), _ZERO)
+
+        gross_amount = total('gross')
+        landed_cost_amount = total('landed')
+        vat_total = total('vat')
+        ait_total = total('ait')
+        clearing_amount = total('clearing')
+
+        # total_amount = GR-IR clearing + landed (what receipt accrued). Tax is NOT included here.
+        total_amount = (clearing_amount + landed_cost_amount).quantize(_THREE, rounding=ROUND_HALF_UP)
 
         # Determine requisition link (if available through PO chain)
         requisition = None
@@ -673,6 +656,9 @@ class GRNApprovalService:
             requisition=requisition,
             supplier=po.supplier,
             gross_amount=gross_amount,
+            discount_amount=total('discount'),
+            adjustment_amount=total('adjustment'),
+            clearing_amount=clearing_amount,
             tax_amount=(vat_total + ait_total).quantize(_THREE, rounding=ROUND_HALF_UP),
             landed_cost_amount=landed_cost_amount,
             total_amount=total_amount,
@@ -687,40 +673,64 @@ class GRNApprovalService:
         )
 
         line_items = []
-        for idx, line in enumerate(
-            grn.line_items.filter(received_quantity__gt=0).select_related('po_line_item__item'),
-            start=1,
-        ):
-            received = line.received_quantity or _ZERO
-            unit_cost = landed_unit_costs.get(str(line.pk), _ZERO)
-            po_line = line.po_line_item
-            po_unit_price_base = (
-                (po_line.unit_price or _ZERO) * (po.exchange_rate or Decimal('1'))
-            ).quantize(_THREE, rounding=ROUND_HALF_UP)
-            landed = max(_ZERO, unit_cost - po_unit_price_base)
-            gross = (received * po_unit_price_base).quantize(_THREE, rounding=ROUND_HALF_UP)
-            line_landed = (received * landed).quantize(_THREE, rounding=ROUND_HALF_UP)
-            line_total = (gross + line_landed).quantize(_THREE, rounding=ROUND_HALF_UP)
-            line_vat = (gross * (po_line.value_added_tax_percentage or _ZERO) / Decimal('100')).quantize(
-                _THREE, rounding=ROUND_HALF_UP)
-            line_ait = (gross * (po_line.advance_income_tax_percentage or _ZERO) / Decimal('100')).quantize(
-                _THREE, rounding=ROUND_HALF_UP)
-
+        for idx, line in enumerate(received_lines, start=1):
+            f = figures[line.pk]
             line_items.append(PurchasePayableLineItem(
                 payable_record=payable,
                 line_no=idx,
                 grn_line=line,
-                po_line=po_line,
-                item=po_line.item,
-                accepted_quantity=received,
-                unit_cost=unit_cost,
-                gross_amount=gross,
-                tax_amount=(line_vat + line_ait).quantize(_THREE, rounding=ROUND_HALF_UP),
-                vat_amount=line_vat,
-                ait_amount=line_ait,
-                landed_cost=line_landed,
-                line_total=line_total,
+                po_line=line.po_line_item,
+                item=line.po_line_item.item,
+                accepted_quantity=line.received_quantity,
+                unit_cost=f['unit_cost'],
+                gross_amount=f['gross'],
+                discount_amount=f['discount'],
+                adjustment_amount=f['adjustment'],
+                clearing_amount=f['clearing'],
+                tax_amount=(f['vat'] + f['ait']).quantize(_THREE, rounding=ROUND_HALF_UP),
+                vat_amount=f['vat'],
+                ait_amount=f['ait'],
+                landed_cost=f['landed'],
+                line_total=(f['clearing'] + f['landed']).quantize(_THREE, rounding=ROUND_HALF_UP),
             ))
 
         PurchasePayableLineItem.objects.bulk_create(line_items)
         return payable
+
+    @staticmethod
+    def _payable_line_figures(line, po, landed_unit_costs):
+        """
+        Base-currency figures for one payable line. A costed line reads its snapshot; a line
+        without one (approved through an older path) keeps the PO-price formula it always had.
+        Tax is for visibility only — VAT is recoverable and AIT withheld, neither is capitalised.
+        """
+        received = line.received_quantity or _ZERO
+        po_line = line.po_line_item
+        rate = po.exchange_rate or Decimal('1')
+
+        if line.cost_basis:
+            gross = (Decimal(line.po_goods_amount or _ZERO) * rate).quantize(_THREE, rounding=ROUND_HALF_UP)
+            discount = (Decimal(line.po_discount_amount or _ZERO) * rate).quantize(_THREE, rounding=ROUND_HALF_UP)
+            clearing = line.clearing_amount_base or _ZERO
+            landed = line.landed_cost_base or _ZERO
+            unit_cost = line.stock_unit_cost or _ZERO
+            # Whatever remains between the discounted goods value and the clearing is the
+            # item-cost adjustment share (plus unit-cost rounding), so the parts add up exactly.
+            adjustment = clearing - (gross - discount)
+        else:
+            unit_cost = landed_unit_costs.get(str(line.pk), _ZERO)
+            po_unit_price_base = ((po_line.unit_price or _ZERO) * rate).quantize(_THREE, rounding=ROUND_HALF_UP)
+            gross = (received * po_unit_price_base).quantize(_THREE, rounding=ROUND_HALF_UP)
+            discount = adjustment = _ZERO
+            clearing = gross
+            landed = (received * max(_ZERO, unit_cost - po_unit_price_base)).quantize(_THREE, rounding=ROUND_HALF_UP)
+
+        taxable = gross - discount
+        vat = (taxable * (po_line.value_added_tax_percentage or _ZERO) / Decimal('100')).quantize(
+            _THREE, rounding=ROUND_HALF_UP)
+        ait = (taxable * (po_line.advance_income_tax_percentage or _ZERO) / Decimal('100')).quantize(
+            _THREE, rounding=ROUND_HALF_UP)
+        return {
+            'gross': gross, 'discount': discount, 'adjustment': adjustment, 'clearing': clearing,
+            'landed': landed, 'vat': vat, 'ait': ait, 'unit_cost': unit_cost,
+        }

@@ -35,6 +35,10 @@ from accounting.bank_management.utils.posting_common import finalize_posted, to_
 from accounting.payment_management.models import Payment, PaymentType, PaymentStatus, PaymentMethod
 
 
+def _q3(value):
+    return Decimal(value).quantize(Decimal("0.001"))
+
+
 class PaymentPostingService:
 
     def __init__(self):
@@ -67,6 +71,77 @@ class PaymentPostingService:
                 company=payment.company, entity_type=SubsidiaryEntityType.SUPPLIER,
                 obj=payment.supplier)
         return None
+
+    @staticmethod
+    def bill_ap_cost_center(bill):
+        """
+        The cost center the bill's own voucher credited supplier AP on, or None when the bill has
+        no voucher line to read (a bill created before vouchers, or in a test fixture).
+        """
+        if not bill or not bill.journal_entry_id:
+            return None
+        ap_account_id = bill.ap_account_id
+        lines = JournalLine.objects.filter(entry_id=bill.journal_entry_id, credit__gt=0)
+        if ap_account_id:
+            lines = lines.filter(account_id=ap_account_id)
+        line = lines.exclude(subsidiary_entity__isnull=True).order_by('line_no').first() or lines.order_by('line_no').first()
+        return line.cost_center if line else None
+
+    @staticmethod
+    def _advance_target(payment, default_cc):
+        """Supplier Advance account + the cost center the advance is booked on (project's, else payment's)."""
+        from procurement.purchase_payable.models import ProcurementAccountingConfig
+        from procurement.vendor_advance.utils.vendor_advance_service import project_cost_center
+        proc = ProcurementAccountingConfig.objects.filter(company=payment.company).first()
+        account = proc.supplier_advance_account if proc else None
+        if account is None:
+            raise ValidationError(
+                "This payment carries an advance: set the Supplier Advance account in Procurement "
+                "Accounting Config first.")
+        return account, project_cost_center(payment.advance_project) or payment.cost_center or default_cc
+
+    def _ap_debit_split(self, payment, gross, default_cc, fx):
+        """
+        Split the payment's AP debit (base currency) by the cost center of each settled bill.
+
+        Returns ``(splits, fx_rows)``. ``splits`` is ``[(amount_base, cost_center), ...]``: each
+        bill's share relieves AP at the **bill's** rate — the rate AP was credited at — so a
+        foreign-currency bill leaves nothing behind in AP once settled. ``fx_rows`` is
+        ``[(difference_base, cost_center, bill_no), ...]``: what the payment rate cost more
+        (positive = realized loss) or less (negative = realized gain) than the bill rate.
+        ``Σ splits + Σ fx_rows == gross``. Allocations to bills whose AP cost center is unknown,
+        and any unallocated part (non-vendor payments), stay on the payment's own cost center.
+        Each allocation's cost center is snapshotted.
+        """
+        buckets = {}
+        order = []
+        fx_rows = []
+
+        def add(cc_obj, amount):
+            key = cc_obj.pk if cc_obj else None
+            if key not in buckets:
+                buckets[key] = [Decimal("0"), cc_obj]
+                order.append(key)
+            buckets[key][0] += amount
+
+        allocated_base = Decimal("0")
+        for alloc in payment.allocations.select_related('vendor_bill').order_by('sequence', 'id'):
+            line_cc = self.bill_ap_cost_center(alloc.vendor_bill) if alloc.vendor_bill_id else None
+            line_cc = line_cc or default_cc
+            if alloc.cost_center_id != line_cc.pk:
+                alloc.cost_center = line_cc
+                alloc.save(update_fields=['cost_center'])
+            paid_base = _q3(alloc.allocated_amount * fx)
+            allocated_base += paid_base
+            bill_rate = (alloc.vendor_bill.exchange_rate or Decimal("1")) if alloc.vendor_bill_id else fx
+            ap_base = _q3(alloc.allocated_amount * bill_rate)
+            add(line_cc, ap_base)
+            if paid_base != ap_base:
+                fx_rows.append((paid_base - ap_base, line_cc, alloc.vendor_bill.bill_no))
+        remainder = gross - allocated_base
+        if remainder != 0 or not order:
+            add(default_cc, remainder)
+        return [(buckets[k][0], buckets[k][1]) for k in order if buckets[k][0] != 0], fx_rows
 
     @transaction.atomic
     def post(self, payment: Payment):
@@ -116,17 +191,46 @@ class PaymentPostingService:
         )
 
         lines = []
-        # Dr AP / expense / tax (gross)
-        dr = JournalLine(entry=entry, line_no=1, account=ap_account, cost_center=cc,
-                         description=f"Payment {payment.payment_no}", debit=gross, credit=Decimal("0"))
-        if sub_entity:
-            dr.subsidiary_entity = sub_entity
-            dr.subsidiary_entity_type = sub_entity.entity_type
-            dr.subsidiary_code = sub_entity.code or ""
-            dr.subsidiary_name = sub_entity.display_name or ""
-        lines.append(dr)
+        # Dr Supplier Advance — the part paid ahead of any bill (VENDOR only).
+        advance_base = (payment.advance_amount or Decimal("0")) * fx
+        if advance_base > 0:
+            advance_account, advance_cc = self._advance_target(payment, cc)
+            adv = JournalLine(entry=entry, line_no=1, account=advance_account, cost_center=advance_cc,
+                              description=f"Advance to supplier {payment.payment_no}",
+                              debit=advance_base, credit=Decimal("0"))
+            if sub_entity:
+                adv.subsidiary_entity = sub_entity
+                adv.subsidiary_entity_type = sub_entity.entity_type
+                adv.subsidiary_code = sub_entity.code or ""
+                adv.subsidiary_name = sub_entity.display_name or ""
+            lines.append(adv)
+        # Dr AP / expense / tax (gross) — one line per cost center the settled bills credited AP
+        # on, so the supplier's AP nets to zero per project, not just in total.
+        ap_splits, fx_rows = self._ap_debit_split(payment, gross - advance_base, cc, fx)
+        for amount_base, line_cc in ap_splits:
+            dr = JournalLine(entry=entry, line_no=len(lines) + 1, account=ap_account, cost_center=line_cc,
+                             description=f"Payment {payment.payment_no}", debit=amount_base, credit=Decimal("0"))
+            if sub_entity:
+                dr.subsidiary_entity = sub_entity
+                dr.subsidiary_entity_type = sub_entity.entity_type
+                dr.subsidiary_code = sub_entity.code or ""
+                dr.subsidiary_name = sub_entity.display_name or ""
+            lines.append(dr)
+        # Realized FX: the bills were booked at their own rate; the payment rate differs.
+        if fx_rows:
+            fx_loss, fx_gain = config.fx_realized_loss, config.fx_realized_gain
+            if fx_loss is None or fx_gain is None:
+                raise ValidationError(
+                    "This payment settles bills at a different exchange rate from the one they were "
+                    "booked at: set the realized FX gain/loss accounts in Treasury Accounting Config.")
+            for diff, line_cc, bill_no in fx_rows:
+                lines.append(JournalLine(
+                    entry=entry, line_no=len(lines) + 1, account=fx_loss if diff > 0 else fx_gain,
+                    cost_center=line_cc,
+                    description=f"Realized FX {'loss' if diff > 0 else 'gain'} on {bill_no} — {payment.payment_no}",
+                    debit=diff if diff > 0 else Decimal("0"), credit=-diff if diff < 0 else Decimal("0")))
         # Cr Bank or Cr outstanding-cheques-clearing (net cash)
-        lines.append(JournalLine(entry=entry, line_no=2, account=cash_leg_account, cost_center=cc,
+        lines.append(JournalLine(entry=entry, line_no=len(lines) + 1, account=cash_leg_account, cost_center=cc,
                                  description=(f"{'Cheque payment' if by_cheque else 'Bank disbursement'} "
                                               f"{payment.payment_no}{cheque_tag}"),
                                  debit=Decimal("0"), credit=net_cash))
@@ -134,8 +238,8 @@ class PaymentPostingService:
         if withheld > 0:
             if not payment.ait_account_id:
                 raise ValidationError("withheld_ait > 0 requires ait_account.")
-            lines.append(JournalLine(entry=entry, line_no=3, account=payment.ait_account, cost_center=cc,
-                                     description=f"AIT withheld {payment.payment_no}",
+            lines.append(JournalLine(entry=entry, line_no=len(lines) + 1, account=payment.ait_account,
+                                     cost_center=cc, description=f"AIT withheld {payment.payment_no}",
                                      debit=Decimal("0"), credit=withheld))
         JournalLine.objects.bulk_create(lines)
 

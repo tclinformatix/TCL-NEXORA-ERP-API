@@ -1,8 +1,10 @@
 from rest_framework import serializers
-from requisition_management.models import Requisition, RequisitionLineItem
+from requisition_management.models import Requisition, RequisitionLineItem, RequisitionLineQuantityAdjustment
 from requisition_management.utils.fulfilment_sync import requisition_fulfilment_status
 from requisition_management.utils.procurement_link import purchase_order_nos_for_requisition
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
+
+COST_CENTER_REQUIRED_MESSAGE = 'Cost center is required for a requisition.'
 
 
 class FulfilmentStatusMixin:
@@ -205,6 +207,8 @@ class RequisitionDetailSerializer(FulfilmentStatusMixin, serializers.ModelSerial
     can_delete = serializers.SerializerMethodField()
     can_submit = serializers.SerializerMethodField()
     can_reopen = serializers.SerializerMethodField()
+    can_adjust_quantities = serializers.SerializerMethodField()
+    quantity_adjustment_count = serializers.SerializerMethodField()
     fulfilment_status = serializers.SerializerMethodField()
     purchase_order_nos = serializers.SerializerMethodField()
 
@@ -247,6 +251,7 @@ class RequisitionDetailSerializer(FulfilmentStatusMixin, serializers.ModelSerial
             # Computed
             'line_item_count', 'total_quantity', 'fulfilment_status',
             'can_edit', 'can_delete', 'can_submit', 'can_reopen',
+            'can_adjust_quantities', 'quantity_adjustment_count',
 
             'signatory_details','signatory_history',
             'can_raise_for_po'
@@ -308,6 +313,20 @@ class RequisitionDetailSerializer(FulfilmentStatusMixin, serializers.ModelSerial
     def get_can_reopen(self, obj):
         return obj.can_reopen()
 
+    def get_can_adjust_quantities(self, obj):
+        """Whether the viewer is a signatory who may lower quantities now (SUBMITTED only)."""
+        request = self.context.get('request')
+        if obj.requisition_status != 'SUBMITTED' or request is None:
+            return False
+        from requisition_management.utils.quantity_adjustment import RequisitionQuantityAdjustmentService
+        try:
+            return RequisitionQuantityAdjustmentService(request).can_adjust(obj)[0]
+        except Exception:
+            return False
+
+    def get_quantity_adjustment_count(self, obj):
+        return obj.quantity_adjustments.count()
+
     def get_signatory_details(self,obj):
         request = self.context.get('request')
         return ERPSignatoryApprovalUtils.get_signatory_details(request,obj)
@@ -328,6 +347,17 @@ class RequisitionCreateSerializer(serializers.ModelSerializer):
             'priority', 'description', 'remarks',
             'required_by_date', 'expected_delivery_date'
         ]
+        # Mandatory for new requisitions; the column stays nullable for historic/migrated rows.
+        extra_kwargs = {
+            'cost_center': {
+                'required': True,
+                'allow_null': False,
+                'error_messages': {
+                    'required': COST_CENTER_REQUIRED_MESSAGE,
+                    'null': COST_CENTER_REQUIRED_MESSAGE,
+                },
+            },
+        }
 
 class RequisitionUpdateSerializer(serializers.ModelSerializer):
     """Serializer for updating an existing requisition"""
@@ -349,7 +379,28 @@ class RequisitionUpdateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 f"Requisition with status '{instance.get_requisition_status_display()}' cannot be edited."
             )
+
+        # It cannot be cleared, and an older draft without one gets it on its next edit.
+        cost_center = attrs['cost_center'] if 'cost_center' in attrs else getattr(instance, 'cost_center', None)
+        if cost_center is None:
+            raise serializers.ValidationError({'cost_center': COST_CENTER_REQUIRED_MESSAGE})
         return attrs
+
+class RequisitionLineQuantityAdjustmentSerializer(serializers.ModelSerializer):
+    line_no = serializers.IntegerField(source='line_item.line_no', read_only=True)
+    item_name = serializers.CharField(source='line_item.requisition_item.name', read_only=True, default=None)
+    unit_symbol = serializers.CharField(source='line_item.unit.symbol', read_only=True, default=None)
+    adjusted_by_id = serializers.CharField(source='adjusted_by.employee_id', read_only=True, default=None)
+
+    class Meta:
+        model = RequisitionLineQuantityAdjustment
+        fields = [
+            'id', 'line_item', 'line_no', 'item_name', 'unit_symbol', 'submission_round',
+            'requested_quantity', 'previous_quantity', 'new_quantity', 'reason',
+            'adjusted_by_id', 'adjusted_by_name', 'adjusted_at',
+        ]
+        read_only_fields = fields
+
 
 class RequisitionMinimalSerializer(serializers.ModelSerializer):
     """Minimal serializer for dropdowns and references"""

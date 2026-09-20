@@ -14,6 +14,7 @@ from django.contrib.contenttypes.models import ContentType
 
 from accounting.models import JournalEntry, JournalLine, FiscalPeriod
 from accounting.journal.posting_engine import PostingEngine
+from accounting.journal.util_funcs.system_voucher_workflow import submit_system_voucher
 
 _ZERO = Decimal('0')
 
@@ -78,6 +79,7 @@ class OpeningStockJournalPostingService:
             company=opening.company, journal=journal, date=opening.opening_date,
             period=period, currency=currency, narration=narration, reference=reference,
             status='SUBMITTED', external_model_content_type=ct, external_id=str(opening.pk),
+            is_system_generated=True, system_source='OPENING_STOCK',
         )
         line_objs = []
         for i, ld in enumerate(lines_data, start=1):
@@ -93,15 +95,9 @@ class OpeningStockJournalPostingService:
                 line.subsidiary_name = getattr(subsidiary, 'display_name', '')
             line_objs.append(line)
         JournalLine.objects.bulk_create(line_objs)
-        PostingEngine().post_entry(entry, create=True)
-        # Auto-post: an approved opening-stock load's voucher is finalized to POSTED
-        # (post_entry only assigns the doc-no + flips status for reversals), mirroring
-        # the GRN / material-issue vouchers. Without this the opening balance never
-        # reaches the trial balance while the stock is already on hand — the subledger
-        # and the GL would diverge by the whole opening value.
-        if entry.status != 'POSTED':
-            entry.status = 'POSTED'
-            entry.save(update_fields=['status'])
+        # Validated and sent to the voucher approval queue — Finance posts it. Until then the
+        # GL reconciliation shows the opening stock as an unposted-voucher timing difference.
+        submit_system_voucher(entry, document=opening)
         return entry
 
     def _get_warehouse_subsidiary(self, opening):

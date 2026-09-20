@@ -249,12 +249,13 @@ class StockTransferService:
 
         # Reverse the reclassification voucher so the warehouse sub-ledger nets out
         # (reverse_entry carries the warehouse tags over onto the reversing lines).
-        if transfer.journal_entry_id and transfer.journal_entry.status == 'POSTED':
-            from accounting.journal.posting_engine import PostingEngine
-            PostingEngine().reverse_entry(
-                transfer.journal_entry,
-                reversal_date=timezone.now().date(),
-                reason=f'Reversal of stock transfer {transfer.transfer_no}: {reason}',
+        # An unposted voucher is withdrawn from approval and archived instead.
+        if transfer.journal_entry_id:
+            from accounting.journal.util_funcs.system_voucher_workflow import reverse_or_void_voucher
+            reverse_or_void_voucher(
+                transfer.journal_entry, timezone.now().date(),
+                f'Reversal of stock transfer {transfer.transfer_no}: {reason}',
+                employee=reversed_by,
             )
 
         StockTransfer.objects.filter(pk=transfer.pk).update(

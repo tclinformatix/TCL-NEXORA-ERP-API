@@ -78,6 +78,9 @@ class GRNDetailSerializer(serializers.ModelSerializer):
     signatory_details = serializers.SerializerMethodField()
     signatory_history = serializers.SerializerMethodField()
     po_requisition_detail = serializers.SerializerMethodField()
+    # The PO's own charges/deductions, so whoever enters transport on the receipt can see what
+    # the supplier already charges on the PO (entering it again would count it twice).
+    po_adjustments = serializers.SerializerMethodField()
 
     class Meta:
         model = GoodsReceiptNote
@@ -102,11 +105,21 @@ class GRNDetailSerializer(serializers.ModelSerializer):
             'received_by_name', 'inspected_by_name',
             'approved_by_name', 'rejected_by_name', 'created_by_name',
             'created_at', 'last_updated_at',
-            'line_items','can_submit','can_reverse','signatory_details','signatory_history'
+            'line_items','can_submit','can_reverse','signatory_details','signatory_history',
+            'po_adjustments',
         ]
 
     def get_po_requisition_detail(self, obj):
         return obj.get_po_requisition_detail()
+
+    def get_po_adjustments(self, obj):
+        if not obj.purchase_order_id:
+            return []
+        return [
+            {'id': a.pk, 'name': a.name, 'direction': a.direction,
+             'in_item_cost': a.in_item_cost, 'amount': f'{a.amount:.3f}'}
+            for a in obj.purchase_order.adjustments.all()
+        ]
 
     def get_can_reverse(self,obj):
         service = GRNApprovalService()

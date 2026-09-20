@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from procurement.vendor_bill.models import VendorBill, VendorBillLineItem
+from procurement.vendor_bill.models import VendorBill, VendorBillAdjustment, VendorBillLineItem
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 
 
@@ -23,8 +23,20 @@ class VendorBillLineSerializer(serializers.ModelSerializer):
             'vat_tax_code', 'vat_code', 'vat_percentage', 'vat_amount',
             'ait_tax_code', 'ait_code', 'ait_percentage', 'ait_amount',
             'discount_amount', 'line_total',
+            'expected_breakdown', 'clearing_amount_base',
             'price_variance', 'quantity_variance',
             'line_match_status', 'match_status_display',
+        ]
+
+
+class VendorBillAdjustmentSerializer(serializers.ModelSerializer):
+    signed_amount = serializers.DecimalField(max_digits=18, decimal_places=3, read_only=True)
+
+    class Meta:
+        model = VendorBillAdjustment
+        fields = [
+            'id', 'po_adjustment', 'sequence', 'name', 'direction', 'in_item_cost',
+            'expected_amount', 'amount', 'amount_overridden', 'signed_amount',
         ]
 
 
@@ -54,11 +66,17 @@ class VendorBillDetailSerializer(serializers.ModelSerializer):
     supplier_name = serializers.CharField(source='supplier.supplier_name', read_only=True, default=None)
     po_no = serializers.CharField(source='purchase_order.po_no', read_only=True, default=None)
     journal_doc_no = serializers.CharField(source='journal_entry.doc_no', read_only=True, default=None)
+    # The bill posts to AP on approval; its voucher waits in the voucher approval queue.
+    journal_entry_status = serializers.CharField(source='journal_entry.status', read_only=True, default=None)
     line_items = VendorBillLineSerializer(many=True, read_only=True)
+    adjustments = VendorBillAdjustmentSerializer(many=True, read_only=True)
     tax_summary = serializers.SerializerMethodField()
     # Dynamic signatory approval chain (consumed by the frontend SignatoryCard).
     signatory_details = serializers.SerializerMethodField()
     signatory_history = serializers.SerializerMethodField()
+
+    open_amount = serializers.DecimalField(max_digits=18, decimal_places=3, read_only=True)
+    settlement_history = serializers.SerializerMethodField()
 
     class Meta:
         model = VendorBill
@@ -70,14 +88,55 @@ class VendorBillDetailSerializer(serializers.ModelSerializer):
             'payment_status', 'payment_status_display',
             'company', 'purchase_order', 'po_no', 'supplier', 'supplier_name',
             'gross_amount', 'discount_amount', 'vat_amount', 'ait_amount',
+            'adjustment_added_amount', 'adjustment_deducted_amount',
             'other_charges', 'total_payable', 'price_variance_amount',
             'currency', 'exchange_rate', 'total_payable_base', 'settled_amount',
-            'journal_entry', 'journal_doc_no', 'ap_account', 'clearing_account',
+            'credited_amount', 'advance_adjusted_amount', 'open_amount',
+            'payment_hold', 'hold_reason', 'settlement_history',
+            'journal_entry', 'journal_doc_no', 'journal_entry_status', 'ap_account', 'clearing_account',
             'remarks', 'rejected_at', 'rejection_reason',
             'created_at', 'last_updated_at',
-            'tax_summary', 'line_items',
+            'tax_summary', 'line_items', 'adjustments',
             'signatory_details', 'signatory_history',
         ]
+
+    def to_representation(self, instance):
+        """
+        Each line also carries its share of every bill charge/deduction and its net payable
+        (line total + VAT − AIT ± those shares), so the line table can show them as columns.
+        """
+        from decimal import Decimal
+        from procurement.vendor_bill.utils.line_breakdown import line_adjustment_shares
+
+        data = super().to_representation(instance)
+        lines = list(instance.line_items.all())
+        adjustments = list(instance.adjustments.all())
+        shares = line_adjustment_shares(lines, adjustments)
+        by_pk = {str(l.pk): l for l in lines}
+        for row in data.get('line_items') or []:
+            line = by_pk.get(str(row.get('id')))
+            if line is None:
+                continue
+            line_shares = shares.get(line.pk, {})
+            signed = sum(
+                (line_shares.get(a.pk, Decimal('0')) * (1 if a.direction == 'ADD' else -1) for a in adjustments),
+                Decimal('0'),
+            )
+            row['adjustment_shares'] = {str(k): str(v) for k, v in line_shares.items()}
+            row['expected_discount_amount'] = (
+                str(Decimal(str((line.expected_breakdown or {}).get('discount') or 0)))
+                if line.expected_breakdown is not None else None
+            )
+            row['net_amount'] = str(
+                Decimal(line.line_total or 0) + Decimal(line.vat_amount or 0)
+                - Decimal(line.ait_amount or 0) + signed
+            )
+        return data
+
+    def get_settlement_history(self, obj):
+        """Payments, adjustments and debit notes on this bill in date order, with the running balance."""
+        from procurement.vendor_advance.utils.bill_history import bill_settlement_history
+        return bill_settlement_history(obj)
 
     def get_signatory_details(self, obj):
         request = self.context.get('request')

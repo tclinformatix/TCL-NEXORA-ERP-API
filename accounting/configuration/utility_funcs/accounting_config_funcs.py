@@ -1,3 +1,4 @@
+from rest_framework.exceptions import PermissionDenied
 from django.db import DatabaseError, IntegrityError, transaction
 from django.forms import ValidationError as DjangoValidationError
 from rest_framework.exceptions import ValidationError as DRFValidationError
@@ -40,6 +41,9 @@ class CompanyAccountingConfigUtils:
             informations['entity_types'] = CompanyAccountingConfig.COA_ENTITY_TYPE_CHOICES
             informations['companies'] = CompanyModelSnapshotSerializer(all_companies,many=True).data
             if company_id:
+                # The counts below are per company: only for a company the user may see.
+                if str(company_id) not in {str(c.id) for c in (all_companies or [])}:
+                    raise PermissionDenied("You do not have access to this company.")
                 fiscal_years_data = self.fiscal_year_utils.get_all_fiscal_years(company_id)
                 informations['fiscal_years'] = fiscal_years_data
                 informations['statistics'] = {

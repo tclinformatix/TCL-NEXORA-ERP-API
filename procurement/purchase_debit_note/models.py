@@ -219,6 +219,32 @@ class ProcurementDebitNoteLineItem(models.Model):
     tax_amount = models.DecimalField(max_digits=18, decimal_places=3, default=0)
     line_total = models.DecimalField(max_digits=18, decimal_places=3, default=0)
 
+    # How posting split this line (base currency). NULL on lines posted before the split existed,
+    # which debited GR-IR with the whole stock value.
+    clearing_amount_base = models.DecimalField(
+        max_digits=18, decimal_places=3, null=True, blank=True,
+        help_text='Dr GR-IR clearing: the not-yet-billed part, at what the receipt credited',
+    )
+    ap_amount_base = models.DecimalField(
+        max_digits=18, decimal_places=3, null=True, blank=True,
+        help_text='Dr supplier AP: the already-billed part, net of the VAT/AIT reversed below',
+    )
+    vat_amount_base = models.DecimalField(
+        max_digits=18, decimal_places=3, null=True, blank=True,
+        help_text='Cr input VAT reclaimed on the billed part',
+    )
+    ait_amount_base = models.DecimalField(
+        max_digits=18, decimal_places=3, null=True, blank=True,
+        help_text='Dr AIT payable released on the billed part',
+    )
+    variance_amount_base = models.DecimalField(
+        max_digits=18, decimal_places=3, null=True, blank=True,
+        help_text='Stock value not recoverable from the supplier (landed cost etc.): +Dr / −Cr loss',
+    )
+    # [{vendor_bill, bill_line, quantity, amount (bill currency), amount_base}] — the posted bills
+    # this line credits.
+    bill_credits = models.JSONField(null=True, blank=True)
+
     class Meta:
         verbose_name = 'Procurement Debit Note Line Item'
         verbose_name_plural = 'Procurement Debit Note Line Items'

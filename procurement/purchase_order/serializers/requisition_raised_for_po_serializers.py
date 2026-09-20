@@ -103,6 +103,7 @@ class RequisitionRaisedForPODetailSerializer(serializers.ModelSerializer):
     can_edit = serializers.SerializerMethodField()
     can_delete = serializers.SerializerMethodField()
     can_raise_for_rfq = serializers.SerializerMethodField()
+    can_create_po = serializers.SerializerMethodField()
 
     class Meta:
         model = RequisitionRaisedForPO
@@ -116,11 +117,18 @@ class RequisitionRaisedForPODetailSerializer(serializers.ModelSerializer):
             'created_by', 'created_by_name', 'created_by_employee_id',
             'created_at',
             'last_updated_by', 'last_updated_by_name', 'last_updated_at',
-            'can_edit', 'can_delete', 'can_raise_for_rfq',
+            'can_edit', 'can_delete', 'can_raise_for_rfq', 'can_create_po',
         ]
 
     def get_can_raise_for_rfq(self,obj):
         return True
+
+    def get_can_create_po(self, obj):
+        # Mirrors the create_po guard: a live raise with lines not yet fully on a PO.
+        from procurement.purchase_order.utils.raise_line_availability import open_lines
+        if obj.status not in ('PENDING', 'RFQ', 'PO_CREATED', 'PO_APPROVED'):
+            return False
+        return open_lines(obj.requisition_line_items.all()).exists()
 
     def get_can_edit(self, obj):
         return obj.status == 'PENDING'

@@ -40,6 +40,7 @@ class ProcurementAccountingConfigUtils:
             'debit_note_journal', 'purchase_returns_account', 'rejected_goods_loss_account',
             'vendor_bill_journal', 'grni_ap_account', 'input_vat_account',
             'ait_payable_account', 'purchase_price_variance_account', 'landed_cost_clearing_account',
+            'other_po_charges_account',
         )
     
     def utility_information(self):

@@ -20,7 +20,7 @@ from django.test import TestCase, override_settings
 from django.core.cache import cache
 import requests
 
-from permission_manager.client import HRMPermissionClient, PermissionError
+from permission_manager.client import HRMPermissionClient, PermissionError, VERSION_CACHE_KEY
 
 
 class HRMPermissionClientTestCase(TestCase):
@@ -29,6 +29,9 @@ class HRMPermissionClientTestCase(TestCase):
     def setUp(self):
         """Set up test fixtures"""
         cache.clear()
+        # Every cache key embeds HRM's permission version. Pin it so the client
+        # doesn't spend a (mocked) HRM call fetching it before the call under test.
+        cache.set(VERSION_CACHE_KEY, 1, None)
         self.user_id = 123
         self.feature = 'Projects'
         self.action = 'Create'
@@ -126,8 +129,11 @@ class HRMPermissionClientTestCase(TestCase):
         """Test cache key has expected format"""
         key = HRMPermissionClient._get_cache_key('prefix', 'arg1', 'arg2')
         
-        self.assertTrue(key.startswith('prefix:'))
-        self.assertEqual(len(key.split(':')[1]), 16)  # Hash is 16 chars
+        # prefix : permission version : full sha256 of the arguments
+        prefix, version, digest = key.split(':')
+        self.assertEqual(prefix, 'prefix')
+        self.assertEqual(version, 'v1')
+        self.assertEqual(len(digest), 64)
     
     # ========================================================================
     # Permission Check - Cache Hit Tests
@@ -138,7 +144,7 @@ class HRMPermissionClientTestCase(TestCase):
         # Set up cache
         cache_key = HRMPermissionClient._get_cache_key(
             HRMPermissionClient.CACHE_PREFIX_FEATURE_CHECK,
-            self.user_id, self.feature, self.action, self.company_id, ''
+            self.user_id, self.feature, self.action, self.company_id
         )
         cache.set(cache_key, True, 300)
         
@@ -159,7 +165,7 @@ class HRMPermissionClientTestCase(TestCase):
         mock_response.status_code = 200
         mock_response.json.return_value = {'has_permission': True}
         
-        with patch('requests.post', return_value=mock_response) as mock_post:
+        with patch('requests.Session.post', return_value=mock_response) as mock_post:
             result = HRMPermissionClient.check_user_permission(
                 user_id=self.user_id,
                 feature=self.feature,
@@ -185,7 +191,7 @@ class HRMPermissionClientTestCase(TestCase):
         mock_response.status_code = 200
         mock_response.json.return_value = {'has_permission': True}
         
-        with patch('requests.post', return_value=mock_response) as mock_post:
+        with patch('requests.Session.post', return_value=mock_response) as mock_post:
             result = HRMPermissionClient.check_user_permission(
                 user_id=self.user_id,
                 feature=self.feature,
@@ -204,7 +210,7 @@ class HRMPermissionClientTestCase(TestCase):
         mock_response.status_code = 200
         mock_response.json.return_value = {'has_permission': True}
         
-        with patch('requests.post', return_value=mock_response):
+        with patch('requests.Session.post', return_value=mock_response):
             # First call - network request
             result1 = HRMPermissionClient.check_user_permission(
                 user_id=self.user_id,
@@ -225,7 +231,7 @@ class HRMPermissionClientTestCase(TestCase):
             
             # Verify cache has the value
             cache_key = HRMPermissionClient._get_cache_key(HRMPermissionClient.CACHE_PREFIX_FEATURE_CHECK,
-                                                           self.user_id,self.feature,self.action,self.company_id,'')
+                                                           self.user_id,self.feature,self.action,self.company_id)
             cached_value = cache.get(cache_key)
             self.assertTrue(cached_value)
     
@@ -235,7 +241,7 @@ class HRMPermissionClientTestCase(TestCase):
         mock_response.status_code = 200
         mock_response.json.return_value = {'has_permission': True}
         
-        with patch('requests.post', return_value=mock_response):
+        with patch('requests.Session.post', return_value=mock_response):
             HRMPermissionClient.check_user_permission(
                 user_id=self.user_id,
                 feature=self.feature,
@@ -246,7 +252,7 @@ class HRMPermissionClientTestCase(TestCase):
             # Verify fallback cache exists
             cache_key = HRMPermissionClient._get_cache_key(
                 HRMPermissionClient.CACHE_PREFIX_FEATURE_CHECK,
-                self.user_id, self.feature, self.action, self.company_id,''
+                self.user_id, self.feature, self.action, self.company_id
             )
             fallback_value = cache.get(f"{cache_key}:fallback")
             self.assertTrue(fallback_value)
@@ -256,12 +262,12 @@ class HRMPermissionClientTestCase(TestCase):
         # Set fallback cache
         cache_key = HRMPermissionClient._get_cache_key(
             HRMPermissionClient.CACHE_PREFIX_FEATURE_CHECK,
-            self.user_id, self.feature, self.action, self.company_id, ''
+            self.user_id, self.feature, self.action, self.company_id
         )
         cache.set(f"{cache_key}:fallback", True, 3600)
         
         # Mock HRM service down
-        with patch('requests.post', side_effect=requests.ConnectionError):
+        with patch('requests.Session.post', side_effect=requests.ConnectionError):
             result = HRMPermissionClient.check_user_permission(
                 user_id=self.user_id,
                 feature=self.feature,
@@ -275,7 +281,7 @@ class HRMPermissionClientTestCase(TestCase):
     def test_deny_when_no_cache_and_hrm_down(self):
         """Test permission denied when HRM down and no cache available"""
         # Mock HRM service down
-        with patch('requests.post', side_effect=requests.ConnectionError):
+        with patch('requests.Session.post', side_effect=requests.ConnectionError):
             result = HRMPermissionClient.check_user_permission(
                 user_id=self.user_id,
                 feature=self.feature,
@@ -292,7 +298,7 @@ class HRMPermissionClientTestCase(TestCase):
     
     def test_handle_hrm_timeout(self):
         """Test handling of HRM service timeout"""
-        with patch('requests.post', side_effect=requests.Timeout):
+        with patch('requests.Session.post', side_effect=requests.Timeout):
             result = HRMPermissionClient.check_user_permission(
                 user_id=self.user_id,
                 feature=self.feature,
@@ -309,7 +315,7 @@ class HRMPermissionClientTestCase(TestCase):
         mock_response.status_code = 401
         mock_response.json.return_value = {'error': 'Invalid signature'}
         
-        with patch('requests.post', return_value=mock_response):
+        with patch('requests.Session.post', return_value=mock_response):
             result = HRMPermissionClient.check_user_permission(
                 user_id=self.user_id,
                 feature=self.feature,
@@ -325,7 +331,7 @@ class HRMPermissionClientTestCase(TestCase):
         mock_response.status_code = 200
         mock_response.json.side_effect = json.JSONDecodeError('error', 'doc', 0)
         
-        with patch('requests.post', return_value=mock_response):
+        with patch('requests.Session.post', return_value=mock_response):
             result = HRMPermissionClient.check_user_permission(
                 user_id=self.user_id,
                 feature=self.feature,
@@ -350,7 +356,7 @@ class HRMPermissionClientTestCase(TestCase):
         mock_response.status_code = 200
         mock_response.json.return_value = {'permissions': expected_permissions}
         
-        with patch('requests.post', return_value=mock_response):
+        with patch('requests.Session.post', return_value=mock_response):
             result = HRMPermissionClient.get_user_permissions(
                 user_id=self.user_id,company_id=self.company_id
             )
@@ -366,7 +372,7 @@ class HRMPermissionClientTestCase(TestCase):
         mock_response.status_code = 200
         mock_response.json.return_value = {'permissions': permissions}
         
-        with patch('requests.post', return_value=mock_response) as mock_post:
+        with patch('requests.Session.post', return_value=mock_response) as mock_post:
             # First call
             result1 = HRMPermissionClient.get_user_permissions(self.user_id,company_id=self.company_id)
             
@@ -389,7 +395,7 @@ class HRMPermissionClientTestCase(TestCase):
         mock_response.status_code = 200
         mock_response.json.return_value = {'user_ids': expected_user_ids}
         
-        with patch('requests.post', return_value=mock_response):
+        with patch('requests.Session.post', return_value=mock_response):
             result = HRMPermissionClient.get_users_with_permission(
                 feature='Projects',
                 action='approve',
@@ -413,7 +419,7 @@ class HRMPermissionClientTestCase(TestCase):
         mock_response.status_code = 200
         mock_response.json.return_value = expected_data
         
-        with patch('requests.post', return_value=mock_response):
+        with patch('requests.Session.post', return_value=mock_response):
             result = HRMPermissionClient.get_user_companies_and_locations(
                 user_id=self.user_id
             )
@@ -433,7 +439,7 @@ class HRMPermissionClientTestCase(TestCase):
         mock_response.status_code = 200
         mock_response.json.return_value = {'has_permission': True}
         
-        with patch('requests.post', return_value=mock_response):
+        with patch('requests.Session.post', return_value=mock_response):
             can_create = HRMPermissionClient.check_user_permission(
                 user_id=self.user_id,
                 feature='Projects',
@@ -452,7 +458,7 @@ class HRMPermissionClientTestCase(TestCase):
         mock_response.status_code = 200
         mock_response.json.return_value = {'has_permission': False}
         
-        with patch('requests.post', return_value=mock_response):
+        with patch('requests.Session.post', return_value=mock_response):
             can_delete = HRMPermissionClient.check_user_permission(
                 user_id=self.user_id,
                 feature='Projects',
@@ -470,12 +476,12 @@ class HRMPermissionClientTestCase(TestCase):
         # Setup: User had permission 10 minutes ago
         cache_key = HRMPermissionClient._get_cache_key(
             HRMPermissionClient.CACHE_PREFIX_FEATURE_CHECK,
-            self.user_id, 'Projects', 'view', self.company_id, ''
+            self.user_id, 'Projects', 'view', self.company_id
         )
         cache.set(f"{cache_key}:fallback", True, 3600)
         
         # HRM service is down
-        with patch('requests.post', side_effect=requests.ConnectionError):
+        with patch('requests.Session.post', side_effect=requests.ConnectionError):
             can_view = HRMPermissionClient.check_user_permission(
                 user_id=self.user_id,
                 feature='Projects',
@@ -495,7 +501,7 @@ class HRMPermissionClientTestCase(TestCase):
         mock_response.status_code = 200
         mock_response.json.return_value = {'has_permission': True}
         
-        with patch('requests.post', return_value=mock_response) as mock_post:
+        with patch('requests.Session.post', return_value=mock_response) as mock_post:
             # First check
             HRMPermissionClient.check_user_permission(
                 user_id=self.user_id,
@@ -541,7 +547,7 @@ class HRMPermissionClientTestCase(TestCase):
             }
             return mock_resp
         
-        with patch('requests.post', side_effect=mock_post_side_effect):
+        with patch('requests.Session.post', side_effect=mock_post_side_effect):
             # Check for Company 1
             can_view_company1 = HRMPermissionClient.check_user_permission(
                 user_id=self.user_id,

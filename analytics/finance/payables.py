@@ -7,7 +7,8 @@ What the company owes its suppliers, and how long it has owed it.
 implementation gets subtly wrong, and getting any of them wrong produces a
 number that disagrees with the payables report printed from the same data:
 
-* open amount is `total_payable_base - settled_amount`, on POSTED bills that
+* open amount is `total_payable_base - (settled_amount + credited_amount +
+  advance_adjusted_amount) x exchange_rate` (see `bill_open_base`), on POSTED bills that
   are not `FULLY_PAID` -- not the bill total, and not the unpaid invoice count;
 * GR-IR (goods received, not yet invoiced) is a SECOND block with its own
   ageing, from `PurchasePayableRecord`, and is not part of invoiced AP;

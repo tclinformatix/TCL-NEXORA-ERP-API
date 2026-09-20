@@ -32,6 +32,7 @@ class TestBaseDatabase(APITestCase):
             'permission_manager.client.HRMPermissionClient.check_user_permission'
         )
         self.mock_check_permission = self.permission_client_patcher.start()
+        self.addCleanup(self.permission_client_patcher.stop)
         # Return True for all permission checks by default
         self.mock_check_permission.return_value = True
         
@@ -40,12 +41,14 @@ class TestBaseDatabase(APITestCase):
         # ====================================================================
         self.auth_patcher = patch('authentication.client.HRMAuthClient.validate_token')
         self.mock_validate_token = self.auth_patcher.start()
+        self.addCleanup(self.auth_patcher.stop)
         
         # ====================================================================
         # MOCK: Company Context
         # ====================================================================
         self.company_patcher = patch('system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company')
         self.mock_get_user_company_method = self.company_patcher.start()
+        self.addCleanup(self.company_patcher.stop)
         
         # ====================================================================
         # Create Test Companies
@@ -137,9 +140,6 @@ class TestBaseDatabase(APITestCase):
     
     def tearDown(self):
         """Clean up - stop all patchers"""
-        self.permission_client_patcher.stop()  # Stop permission mock
-        self.auth_patcher.stop()               # Stop auth mock
-        self.company_patcher.stop()            # Stop company mock
         self.client.credentials()
         super().tearDown()
     
@@ -297,16 +297,16 @@ class UnitOfMeasureTestCase(TestBaseDatabase):
         # Mock permission checks
         self.permission_patcher = patch('permission_manager.decorators.require_hrm_permission')
         self.mock_permission = self.permission_patcher.start()
+        self.addCleanup(self.permission_patcher.stop)
         self.mock_permission.return_value = lambda func: func
         
         # Mock get_user_company
         self.company_patcher = patch('system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company')
         self.mock_company = self.company_patcher.start()
+        self.addCleanup(self.company_patcher.stop)
         self.mock_company.return_value = self.mock_get_user_company
 
     def tearDown(self):
-        self.permission_patcher.stop()
-        self.company_patcher.stop()
         super().tearDown()
 
     # ========================================================================
@@ -373,16 +373,16 @@ class UnitOfMeasureTestCase(TestBaseDatabase):
 
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         self.assertEqual(response.data['name'], 'Meter')
-        self.assertEqual(response.data['symbol'], 'M')  # Should be uppercase
+        self.assertEqual(response.data['symbol'], 'm')  # Kept as entered
         self.assertEqual(response.data['company_name'], 'Tanvir Constructions Ltd')
 
         # Verify in database
         uom = UnitOfMeasure.objects.get(id=response.data['id'])
         self.assertEqual(uom.company, self.company_01)
-        self.assertEqual(uom.symbol, 'M')
+        self.assertEqual(uom.symbol, 'm')
 
-    def test_create_uom_auto_uppercase_symbol(self):
-        """Test that symbols are automatically converted to uppercase"""
+    def test_create_uom_keeps_symbol_case(self):
+        """Test that symbols keep the case they were entered in (e.g. 'cm', 'kg')"""
         url = reverse('inventory_management:uom-create-uom')
         data = {
             'company': str(self.company_01.id),
@@ -393,7 +393,7 @@ class UnitOfMeasureTestCase(TestBaseDatabase):
         response = self.client.post(url, data, format='json')
 
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
-        self.assertEqual(response.data['symbol'], 'CM')
+        self.assertEqual(response.data['symbol'], 'cm')
 
     def test_create_uom_duplicate_name_same_company(self):
         """Test that duplicate UOM names in same company are rejected"""
@@ -625,8 +625,8 @@ class UnitOfMeasureTestCase(TestBaseDatabase):
         response = self.client.post(url, data, format='json')
 
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
-        # Symbol should be trimmed and uppercased
-        self.assertEqual(response.data['symbol'], 'M2')
+        # Symbol should be trimmed, case kept
+        self.assertEqual(response.data['symbol'], 'm2')
 
     def test_create_uom_with_special_characters(self):
         """Test creating UOM with special characters"""
@@ -640,7 +640,7 @@ class UnitOfMeasureTestCase(TestBaseDatabase):
         response = self.client.post(url, data, format='json')
 
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
-        self.assertEqual(response.data['symbol'], 'M³')
+        self.assertEqual(response.data['symbol'], 'm³')
 
     def test_fetch_uoms_empty_company(self):
         """Test fetching UOMs when company has no UOMs"""

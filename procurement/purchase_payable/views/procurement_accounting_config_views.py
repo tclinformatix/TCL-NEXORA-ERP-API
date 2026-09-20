@@ -25,6 +25,8 @@ class ProcurementAccountingConfigViewSet(viewsets.ViewSet):
     def config_utils(self):
         return ProcurementAccountingConfigUtils(self.request)
     
+    @require_any_permission([('procurement-accounting-config', 'view'), ('procurement-accounting-config', 'create'),
+                             ('procurement-accounting-config', 'update'), ('accounting-configuration', 'view')])
     @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
     def utility_information(self, request):
         try:

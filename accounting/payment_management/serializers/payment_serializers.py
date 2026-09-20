@@ -58,13 +58,62 @@ def build_payable_trace(payable, include_po_summary=False):
     return trace
 
 
+def build_bill_trace(bill, reservation=None):
+    """
+    Settlement trace for a vendor bill: what it bills (PO, GRNs, requisition) and what is still
+    open. ``reservation`` ({'amount', 'payments'} from APSettlementService.reservations) adds what
+    other in-flight payments hold and what is still available to allocate.
+    """
+    if not bill:
+        return None
+    grns, requisitions = [], []
+    for payable in bill.payable_records.all():
+        if payable.grn_id and payable.grn.grn_no not in grns:
+            grns.append(payable.grn.grn_no)
+        raised = payable.requisition
+        if raised and raised.requisition_no_id and raised.requisition_no.requisition_no not in requisitions:
+            requisitions.append(raised.requisition_no.requisition_no)
+    total = bill.total_payable or Decimal("0")
+    reserved = (reservation or {}).get('amount') or Decimal("0")
+    trace = {
+        'vendor_bill_id': str(bill.pk),
+        'bill_no': bill.bill_no,
+        'supplier_invoice_no': bill.supplier_invoice_no,
+        'supplier_invoice_date': bill.supplier_invoice_date.isoformat() if bill.supplier_invoice_date else None,
+        'bill_type': bill.bill_type,
+        'supplier_name': getattr(bill.supplier, 'supplier_name', None),
+        'currency_code': getattr(bill.currency, 'code', None),
+        'po_no': getattr(bill.purchase_order, 'po_no', None),
+        'grn_nos': grns,
+        'grn_no': ', '.join(grns) or None,
+        'requisition_no': ', '.join(requisitions) or None,
+        'total_amount': str(total),
+        'ait_withheld_on_bill': str(bill.ait_amount or Decimal("0")),
+        'settled_amount': str(bill.settled_amount or Decimal("0")),
+        'credited_amount': str(bill.credited_amount or Decimal("0")),
+        'advance_adjusted_amount': str(bill.advance_adjusted_amount or Decimal("0")),
+        'payment_hold': bool(bill.payment_hold),
+        'hold_reason': bill.hold_reason or '',
+        'remaining': str(bill.open_amount),
+        'reserved': str(reserved),
+        'reserved_by': list((reservation or {}).get('payments') or []),
+        'available': str(max(Decimal("0"), bill.open_amount - reserved)),
+        'status': bill.payment_status,
+    }
+    return trace
+
+
 class PaymentAllocationSerializer(serializers.ModelSerializer):
     payable_trace = serializers.SerializerMethodField()
+    bill_trace = serializers.SerializerMethodField()
 
     class Meta:
         model = PaymentAllocation
-        fields = ['id', 'purchase_payable', 'target_content_type', 'target_object_id',
-                  'allocated_amount', 'payable_trace']
+        fields = ['id', 'vendor_bill', 'purchase_payable', 'target_content_type', 'target_object_id',
+                  'allocated_amount', 'sequence', 'cost_center', 'bill_trace', 'payable_trace']
+
+    def get_bill_trace(self, obj):
+        return build_bill_trace(obj.vendor_bill)
 
     def get_payable_trace(self, obj):
         return build_payable_trace(obj.purchase_payable, include_po_summary=True)
@@ -81,6 +130,7 @@ class PaymentListSerializer(serializers.ModelSerializer):
             'id', 'payment_no', 'payment_type', 'payment_type_display', 'payee_name',
             'supplier', 'bank_account', 'bank_account_number', 'amount', 'currency',
             'payment_method', 'payment_date', 'status', 'status_display', 'created_at',
+            'advance_amount', 'allocation_strategy',
         ]
 
 
@@ -94,6 +144,13 @@ class PaymentDetailSerializer(serializers.ModelSerializer):
     # Bank cash-leg + cheque coupling (completes the cash cycle visually).
     bank_transaction_info = serializers.SerializerMethodField()
     cheque_info = serializers.SerializerMethodField()
+    # Advance part: where it may be used, and the vendor credit it became once posted.
+    advance_purchase_order_no = serializers.CharField(source='advance_purchase_order.po_no', read_only=True, default=None)
+    advance_project_name = serializers.CharField(source='advance_project.project_name', read_only=True, default=None)
+    advance_po_headroom = serializers.SerializerMethodField()
+    vendor_advances = serializers.SerializerMethodField()
+    # Cash out of the bank (and the cheque's face value): amount − AIT withheld.
+    net_amount = serializers.DecimalField(max_digits=18, decimal_places=3, read_only=True)
 
     class Meta:
         model = Payment
@@ -101,12 +158,30 @@ class PaymentDetailSerializer(serializers.ModelSerializer):
             'id', 'payment_no', 'company', 'payment_type', 'supplier',
             'payee_subsidiary_entity', 'payee_name', 'bank_account', 'ap_account',
             'payment_method', 'cheque', 'amount', 'currency', 'fx_rate',
-            'withheld_ait', 'ait_account', 'payment_date', 'cost_center', 'narration',
+            'withheld_ait', 'net_amount', 'ait_account', 'payment_date', 'cost_center', 'narration',
             'status', 'bank_transaction', 'journal_entry', 'created_by', 'submitted_by',
             'approved_by', 'rejection_reason', 'created_at', 'posted_at',
             'allocations', 'allocated_total', 'status_history',
             'signatory_details', 'signatory_history',
             'bank_transaction_info', 'cheque_info',
+            'advance_amount', 'advance_purchase_order', 'advance_purchase_order_no',
+            'advance_project', 'advance_project_name', 'advance_over_cap_reason', 'advance_po_headroom',
+            'allocation_strategy', 'allocation_criteria', 'vendor_advances',
+        ]
+
+    def get_advance_po_headroom(self, obj):
+        """PO value not yet billed or advanced (excluding this payment) — approvers compare it with the advance."""
+        if not obj.advance_purchase_order_id:
+            return None
+        from procurement.vendor_advance.utils.vendor_advance_service import VendorAdvanceService
+        return str(VendorAdvanceService.po_unbilled_value(obj.advance_purchase_order, exclude_payment_id=obj.pk))
+
+    def get_vendor_advances(self, obj):
+        return [
+            {'id': str(a.pk), 'advance_no': a.advance_no, 'amount': str(a.amount),
+             'adjusted_amount': str(a.adjusted_amount), 'refunded_amount': str(a.refunded_amount),
+             'balance': str(a.balance), 'status': a.status}
+            for a in obj.vendor_advances.all()
         ]
 
     def get_allocated_total(self, obj):

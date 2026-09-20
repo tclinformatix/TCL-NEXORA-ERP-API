@@ -27,8 +27,10 @@ from django.test import TestCase
 from django.utils import timezone
 
 from analytics.approvals.query import PendingApprovalQuery
+from hrm_bridge.models import HRMTaskSnapshot, HRMTaskType
 from snapshot.models import CompanyModelSnapShot, EmployeeModelSnapshot
 from system_manager.signatory_layer.models import (
+    NOTIFICATION_APPROVAL_LINK_DICT,
     ERPSignatoryApproval,
     ERPSignatoryEngine,
     ERPSignatoryLayer,
@@ -549,3 +551,204 @@ class InMemorySiblingChecksTest(ApprovalQueryTestBase):
         for layer in ERPSignatoryLayer.objects.filter(engine=self.engine, layer_number=2):
             layer.signatories.set([self.alice, self.bob])
         self.assert_paths_agree()
+
+
+class DeepLinkTest(ApprovalQueryTestBase):
+    """
+    Where a row sends you, which for every ERP module was a 404.
+
+    `NOTIFICATION_APPROVAL_LINK_DICT` stores its paths WITHOUT a leading slash,
+    because the notification sender concatenates them onto a base URL that ends
+    in one. The Approval Center hands the same strings to `next/link`, which
+    resolves a slashless href against the CURRENT path -- so from
+    `/dashboards/workspace` the requisition template became
+    `/dashboards/requisition-management/requisition-details/<id>` and opened
+    nothing. HRM's half was unaffected because its descriptors write the slash
+    themselves, which is why the fault looked ERP-specific.
+    """
+
+    def test_every_rendered_link_is_site_absolute(self):
+        from analytics.approvals import links
+
+        rendered = [
+            links.render(template, {'id': 7, 'company_id': 3, 'project_code': 'P1',
+                                    'risk_id': 9})
+            for template in NOTIFICATION_APPROVAL_LINK_DICT.values()
+        ]
+
+        self.assertTrue(rendered)
+        for path in rendered:
+            self.assertIsNotNone(path, 'a template failed to render with full context')
+            self.assertTrue(
+                path.startswith('/'),
+                f'{path!r} would resolve against whatever page the panel is on',
+            )
+            self.assertFalse(path.startswith('//'), f'{path!r} reads as a host')
+
+    def test_a_template_needing_context_we_lack_yields_no_link(self):
+        """
+        `None`, not a guess.
+
+        The planning-and-forecasting routes interpolate `{project_code}`, which
+        is only knowable by loading the task. A missing link renders as a
+        non-clickable row; a wrong one sends somebody to a 404 and reads as
+        data loss.
+        """
+        from analytics.approvals import links
+
+        self.assertIsNone(
+            links.render('planning-forecasting/projects/{project_code}/risks/{id}',
+                         {'id': 7, 'company_id': 3}),
+        )
+
+
+class BridgedHRMWorkflowTest(TestCase):
+    """
+    The five HRM workflows that reach the panel through ERP, told apart.
+
+    Every HRM record routed to the signatory engine is an `HRMTaskSnapshot`, and
+    all of them share ONE ContentType. The Approval Center grouped and labelled
+    by content type alone, so payroll runs, loans, salary advances, attendance
+    regularizations and payment collections arrived as a single chip reading
+    "Hrm task snapshot" -- with `str(snapshot)` for a title
+    ("salary_advance:412 (pending)") and no link at all, because
+    `NOTIFICATION_APPROVAL_LINK_DICT` has no entry for that verbose name.
+
+    `task_type` carries the real identity. Nothing here is invented; it is read.
+    """
+
+    def setUp(self):
+        self.company = CompanyModelSnapShot.objects.create(
+            # The HRM company id, which is what an HRM page's `?company=` needs.
+            reference_id='77', reference_source='hrm', company_name='Bridge Co',
+        )
+        self.approver = EmployeeModelSnapshot.objects.create(
+            employee_id='BR-E1', employee_full_name='Bridget Approver',
+            employee_status='Active', company_reference_id='77',
+        )
+        self.requester = EmployeeModelSnapshot.objects.create(
+            employee_id='BR-E2', employee_full_name='Ray Requester',
+            employee_status='Active', company_reference_id='77',
+        )
+        self.content_type = ContentType.objects.get_for_model(HRMTaskSnapshot)
+
+        self.advance = self._task('salary_advance', 'Salary Advance', '412',
+                                  {'advance_amount': '15000', 'reason': 'Medical'})
+        self.loan = self._task('employee_loan', 'Employee Loan', '88',
+                               {'loan_amount': '250000'})
+
+    def _task(self, key, label, hrm_object_id, payload):
+        task_type = HRMTaskType.objects.create(key=key, label=label)
+        snapshot = HRMTaskSnapshot.objects.create(
+            task_type=task_type, hrm_object_id=hrm_object_id, company=self.company,
+            submitter=self.requester, status='pending', payload=payload,
+        )
+        engine = ERPSignatoryEngine.objects.create(
+            company=self.company, task_content_type=self.content_type,
+            task_type=task_type, name=label,
+        )
+        layer = ERPSignatoryLayer.objects.create(
+            engine=engine, layer_number=1, name='Layer 1',
+        )
+        layer.signatories.set([self.approver])
+        approval = ERPSignatoryApproval.objects.create(
+            task_content_type=self.content_type,
+            task_object_id=str(snapshot.pk),
+            layer=layer, role_type='signatory', sequence=1, status='Pending',
+            approver_employee_id=self.approver.employee_id,
+        )
+        approval.role_approvers.add(self.approver)
+        return snapshot
+
+    def service(self):
+        from analytics.approvals.service import ApprovalCenterService
+        from analytics.core.context import ERPAnalyticsContext
+
+        return ApprovalCenterService(ERPAnalyticsContext(
+            request=None, user=None, employee=self.approver,
+            company_ids=(str(self.company.id),),
+        ))
+
+    # ------------------------------------------------------------------
+
+    def test_each_bridged_workflow_is_its_own_group(self):
+        summary = self.service().summary()
+
+        self.assertEqual(summary['total'], 2)
+        labels = {group['label'] for group in summary['groups']}
+        self.assertEqual(labels, {'Salary Advance', 'Employee Loan'})
+        self.assertNotIn(
+            'Hrm task snapshot', labels,
+            'the shared bridge model is still naming the chips',
+        )
+        # Two chips, not one with a count of two.
+        self.assertEqual([group['count'] for group in summary['groups']], [1, 1])
+
+    def test_a_group_stays_in_the_hr_module_so_the_page_filters_still_match(self):
+        """
+        The HR and Payroll dashboards keep ERP's `HR` module and drop the rest,
+        because that module IS the bridge's own set. Splitting these into finer
+        modules would silently empty both panels.
+        """
+        for group in self.service().summary()['groups']:
+            self.assertEqual(group['module'], 'HR')
+
+    def test_a_group_queue_url_narrows_to_its_own_workflow(self):
+        summary = self.service().summary()
+        advance = next(g for g in summary['groups'] if g['label'] == 'Salary Advance')
+
+        self.assertIn('task_type=salary_advance', advance['queue_url'])
+
+        rows = self.service().queue(
+            content_type_id=self.content_type.id, task_type='salary_advance',
+        )['rows']
+
+        self.assertEqual(len(rows), 1, 'the loan leaked into the advance queue')
+        self.assertEqual(rows[0]['label'], 'Salary Advance')
+
+    def test_a_row_is_named_by_who_asked_and_what_for(self):
+        rows = self.service().queue(task_type='salary_advance')['rows']
+
+        self.assertEqual(rows[0]['title'], 'Ray Requester - Salary Advance')
+        self.assertIn('15000', rows[0]['subtitle'])
+        self.assertIn('Medical', rows[0]['subtitle'])
+
+    def test_a_row_links_to_the_hrm_record_with_the_hrm_ids(self):
+        """
+        Both ids in the link are HRM's, and neither is the one ERP holds.
+
+        `task_object_id` is the snapshot's own ERP-side id and `company_id` in
+        the ERP context is `CompanyModelSnapShot.id`, a UUID. The page at the
+        other end is an HRM page: it wants the real record id and the HRM
+        company id, which are `hrm_object_id` and the company's `reference_id`.
+        """
+        rows = self.service().queue(task_type='salary_advance')['rows']
+        link = rows[0]['deep_link']
+
+        self.assertEqual(link, '/salary/salary-advance-management/412?company_id=77')
+        self.assertTrue(link.startswith('/'))
+        # Segment-wise, not `assertNotIn`: the snapshot pk is a small integer
+        # and would match as a substring of an unrelated number in the URL.
+        path, _, query = link.partition('?')
+        self.assertNotEqual(path.rsplit('/', 1)[-1], str(self.advance.pk))
+        self.assertNotIn(str(self.company.id), query)
+
+    def test_record_id_is_the_hrm_record_not_the_snapshot(self):
+        rows = self.service().queue(task_type='employee_loan')['rows']
+
+        self.assertEqual(rows[0]['record_id'], '88')
+
+    def test_an_unregistered_task_type_still_gets_a_name_and_no_link(self):
+        """
+        `HRMTaskType` rows are created by admins at runtime, so a workflow can
+        exist that this deployment has no route for. It gets its real label and
+        a readable title; the link is `None`, which the panel renders as "no
+        direct link" rather than as a 404.
+        """
+        self._task('some_new_workflow', 'Some New Workflow', '5', {})
+
+        rows = self.service().queue(task_type='some_new_workflow')['rows']
+
+        self.assertEqual(rows[0]['label'], 'Some New Workflow')
+        self.assertEqual(rows[0]['title'], 'Ray Requester - Some New Workflow')
+        self.assertIsNone(rows[0]['deep_link'])

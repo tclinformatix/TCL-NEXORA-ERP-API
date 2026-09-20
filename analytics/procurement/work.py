@@ -27,7 +27,7 @@ The vendor bill form's `billable-grns` lookup walks every approved receipt LINE
 in Python to compute available quantity -- right for building a bill, far too
 heavy for a count on a page that refreshes. A receipt becomes billable by
 writing a payable record, and it stops being billable when that record's goods
-value is billed; `gross_amount > billed_amount` on non-reversed records is that
+value is billed; `clearing_amount > billed_amount` on non-reversed records is that
 same fact in one aggregate, and is the payables report's GR-IR predicate.
 """
 
@@ -161,7 +161,7 @@ class WorkQueue(ProcurementBase):
         if ('vendor-bill', 'create') in held:
             billable = (self._scope(PurchasePayableRecord.objects.all(), company_ids)
                         .exclude(status=PayableStatus.REVERSED)
-                        .filter(gross_amount__gt=F('billed_amount'))
+                        .filter(clearing_amount__gt=F('billed_amount'))
                         .aggregate(count=Count('id'), oldest=Min('created_at')))
             add('receipts_to_bill', 'Receipts ready for a supplier bill', billable['count'],
                 billable['oldest'], 'bills',

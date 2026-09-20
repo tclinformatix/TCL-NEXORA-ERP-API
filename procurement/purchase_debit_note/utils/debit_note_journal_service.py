@@ -1,11 +1,16 @@
 """
 Debit Note Journal Posting Service
 ==================================
-Posts the GL journal for a supplier Debit Note (purchase return / scrap).
+Posts the GL journal for a supplier Debit Note (purchase return / price adjustment / scrap).
 
-Return / price-adjustment:
-    Dr  Accounts Payable               (supplier SubsidiaryEntity tagged)
-    Cr  Inventory (per item category)  [or purchase_returns_account override]
+Return / price adjustment (split per line by debit_note_split):
+    Dr  GR-IR clearing                 goods not yet billed      (supplier tagged)
+    Dr  Accounts Payable               goods already billed, net (supplier tagged)
+    Dr  AIT payable                    AIT released on the billed goods
+    Dr/Cr Rejected-goods loss / PPV    stock value the supplier does not refund
+        Cr  Input VAT                  VAT reclaimed on the billed goods
+        Cr  Inventory (per category)   stock value withdrawn / written down (always the
+                                       category's inventory account, matching the stock ledger)
 
 Scrap (no supplier claim):
     Dr  Rejected-goods loss account    (expense)
@@ -22,6 +27,7 @@ from django.contrib.contenttypes.models import ContentType
 
 from accounting.models import JournalEntry, JournalLine, FiscalPeriod
 from accounting.journal.posting_engine import PostingEngine
+from accounting.journal.util_funcs.system_voucher_workflow import submit_system_voucher
 
 _THREE = Decimal('0.001')
 _ZERO = Decimal('0')
@@ -30,18 +36,22 @@ _ZERO = Decimal('0')
 class DebitNoteJournalPostingService:
     """Stateless service. Call post_debit_note_journal() inside @transaction.atomic."""
 
-    def post_debit_note_journal(self, debit_note, line_values: dict):
+    def post_debit_note_journal(self, debit_note, line_values: dict, splits: dict = None):
         """
-        Build and post the Debit Note journal.
+        Build and submit the Debit Note journal.
 
         Args:
             debit_note: ProcurementDebitNote
             line_values: {str(debit_note_line.pk): Decimal value_base} — the actual
-                         base-currency value withdrawn from stock per line (keeps GL
-                         and inventory exactly in step).
+                         base-currency value moved in stock per line (keeps GL and inventory
+                         exactly in step).
+            splits: {str(debit_note_line.pk): debit_note_split.split_debit_note_line(...)} for
+                    a supplier claim; ignored for scrap.
 
         Returns: (JournalEntry, total_amount)
         """
+        from collections import defaultdict as _dd
+        from accounting.models import Account
         from procurement.purchase_debit_note.models import DebitNoteReasonType
 
         config = self._get_accounting_config(debit_note)
@@ -56,10 +66,14 @@ class DebitNoteJournalPostingService:
         currency = self._get_base_currency(debit_note)
         supplier = debit_note.supplier
         is_scrap = debit_note.reason_type == DebitNoteReasonType.SCRAP
+        splits = splits or {}
 
         # Credit side grouped by item-category inventory account
         category_amounts = defaultdict(Decimal)
         total_amount = _ZERO
+        clearing = ap = variance = _ZERO
+        vat_by_account = _dd(Decimal)
+        ait_by_account = _dd(Decimal)
         for line in debit_note.line_items.select_related(
             'item__sub_category__category',
         ).all():
@@ -73,6 +87,17 @@ class DebitNoteJournalPostingService:
             credit_account = self._credit_account(line, config)
             category_amounts[credit_account] += amount
             total_amount += amount
+
+            if not is_scrap:
+                split = splits.get(str(line.pk))
+                if split is None:
+                    raise ValidationError(f'Debit Note line {line.line_no} was not split for posting.')
+                clearing += split['clearing']
+                ap += split['ap']
+                variance += split['variance']
+                for credit in split['bill_credits']:
+                    vat_by_account[credit.get('vat_account') or config.input_vat_account_id] += Decimal(credit['vat_base'])
+                    ait_by_account[credit.get('ait_account') or config.ait_payable_account_id] += Decimal(credit['ait_base'])
 
         if total_amount <= _ZERO:
             raise ValidationError(
@@ -94,17 +119,54 @@ class DebitNoteJournalPostingService:
                 'credit': _ZERO,
             })
         else:
-            # Dr AP (supplier tagged)
-            lines_data.append({
-                'account': config.default_ap_account,
-                'description': (
-                    f'Debit Note to {getattr(supplier, "supplier_name", "Supplier")} — '
-                    f'{debit_note.purchase_order.po_no}'
-                ),
-                'debit': total_amount,
-                'credit': _ZERO,
-                'subsidiary_entity': self._get_supplier_subsidiary(supplier),
-            })
+            subsidiary = self._get_supplier_subsidiary(supplier)
+            po_no = debit_note.purchase_order.po_no
+            if clearing > _ZERO:
+                lines_data.append({
+                    'account': config.default_ap_account,
+                    'description': f'GR-IR relieved (goods not yet billed) — {debit_note.debit_note_no} | {po_no}',
+                    'debit': clearing, 'credit': _ZERO, 'subsidiary_entity': subsidiary,
+                })
+            if ap > _ZERO:
+                if not config.grni_ap_account_id:
+                    raise ValidationError('No supplier AP account (grni_ap_account) configured for billed goods.')
+                bills = ', '.join(sorted({c['bill_no'] for s in splits.values() for c in s['bill_credits']}))
+                lines_data.append({
+                    'account': config.grni_ap_account,
+                    'description': f'Supplier credit on billed goods ({bills}) — {debit_note.debit_note_no}',
+                    'debit': ap, 'credit': _ZERO, 'subsidiary_entity': subsidiary,
+                })
+            for account_id, amount in ait_by_account.items():
+                if amount > _ZERO:
+                    if not account_id:
+                        raise ValidationError('No AIT payable account configured to release withheld AIT.')
+                    lines_data.append({
+                        'account': Account.objects.get(pk=account_id),
+                        'description': f'AIT released on returned/adjusted billed goods — {debit_note.debit_note_no}',
+                        'debit': amount, 'credit': _ZERO,
+                    })
+            for account_id, amount in vat_by_account.items():
+                if amount > _ZERO:
+                    if not account_id:
+                        raise ValidationError('No input VAT account configured to reclaim VAT.')
+                    lines_data.append({
+                        'account': Account.objects.get(pk=account_id),
+                        'description': f'Input VAT reversed on returned/adjusted billed goods — {debit_note.debit_note_no}',
+                        'debit': _ZERO, 'credit': amount,
+                    })
+            if variance != _ZERO:
+                variance_account = config.rejected_goods_loss_account or config.purchase_price_variance_account
+                if not variance_account:
+                    raise ValidationError(
+                        'Part of the stock value is not recoverable from the supplier; set the '
+                        'rejected goods loss (or purchase price variance) account.'
+                    )
+                lines_data.append({
+                    'account': variance_account,
+                    'description': f'Stock value not refunded by supplier — {debit_note.debit_note_no}',
+                    'debit': variance if variance > _ZERO else _ZERO,
+                    'credit': -variance if variance < _ZERO else _ZERO,
+                })
 
         # Cr inventory / returns (one line per credit account)
         for account, amount in category_amounts.items():
@@ -132,8 +194,9 @@ class DebitNoteJournalPostingService:
     # ── Helpers ────────────────────────────────────────────────────────────────
 
     def _credit_account(self, line, config):
-        if config.purchase_returns_account_id:
-            return config.purchase_returns_account
+        # Always the inventory account the goods sit in: the stock ledger removes them at this
+        # value, so crediting any other account (the old purchase_returns_account override)
+        # left the inventory GL higher than the stock it represents.
         category = line.item.sub_category.category
         if not category.inventory_account_id:
             raise ValidationError(
@@ -155,9 +218,13 @@ class DebitNoteJournalPostingService:
             narration=narration,
             reference=reference,
             status='SUBMITTED',
+            is_system_generated=True,
+            system_source='DEBIT_NOTE',
             external_model_content_type=ct,
             external_id=str(debit_note.pk),
         )
+        # JournalLine.cost_center is NOT NULL — the same dimension the GRN voucher used.
+        cost_center = self._resolve_cost_center(debit_note)
 
         line_objs = []
         for i, ld in enumerate(lines_data, start=1):
@@ -168,6 +235,7 @@ class DebitNoteJournalPostingService:
                 description=ld.get('description', ''),
                 debit=ld.get('debit', _ZERO),
                 credit=ld.get('credit', _ZERO),
+                cost_center=cost_center,
             )
             subsidiary = ld.get('subsidiary_entity')
             if subsidiary:
@@ -178,15 +246,37 @@ class DebitNoteJournalPostingService:
             line_objs.append(line)
 
         JournalLine.objects.bulk_create(line_objs)
-        PostingEngine().post_entry(entry, create=True)
+        # Validated and sent to the voucher approval queue — Finance posts it.
+        submit_system_voucher(entry, document=debit_note)
         return entry
+
+    @staticmethod
+    def _resolve_cost_center(debit_note):
+        """The receipt's cost center (source requisition, else warehouse), else the company's first."""
+        from inventory_management.manage_material_recieve.utils.grn_journal_posting_service import (
+            GRNJournalPostingService,
+        )
+        cc = None
+        if debit_note.grn_id:
+            cc = GRNJournalPostingService()._resolve_cost_center(debit_note.grn)
+        if cc is None:
+            from cost_center.models import CostCenter
+            cc = CostCenter.objects.filter(
+                cost_center_type__company=debit_note.company).order_by('id').first()
+        if cc is None:
+            raise ValidationError(
+                'No cost center available to post the Debit Note voucher. Set a cost center on '
+                'the source requisition or the warehouse.'
+            )
+        return cc
 
     def _get_accounting_config(self, debit_note):
         from procurement.purchase_payable.models import ProcurementAccountingConfig
         try:
             return ProcurementAccountingConfig.objects.select_related(
                 'default_ap_account', 'debit_note_journal', 'default_grn_journal',
-                'purchase_returns_account', 'rejected_goods_loss_account',
+                'rejected_goods_loss_account', 'grni_ap_account',
+                'purchase_price_variance_account',
             ).get(company=debit_note.company)
         except ProcurementAccountingConfig.DoesNotExist:
             raise ValidationError(

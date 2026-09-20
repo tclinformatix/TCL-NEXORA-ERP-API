@@ -531,7 +531,7 @@ class TestVendorBillReversal(VendorBillBase):
             svc._execute_posting_cascade(bill, self.employee)
 
         bill.refresh_from_db()
-        with patch("accounting.journal.posting_engine.PostingEngine.reverse_entry",
+        with patch("accounting.journal.util_funcs.system_voucher_workflow.submit_reversal",
                    return_value=MagicMock(pk="rev-je")):
             svc.reverse(bill, self.employee, reason="Wrong invoice")
 
@@ -542,6 +542,24 @@ class TestVendorBillReversal(VendorBillBase):
         self.assertEqual(payable.billed_amount, Decimal("0.000"))
         self.po_line.refresh_from_db()
         self.assertEqual(self.po_line.billed_quantity, Decimal("0.000"))
+
+    def test_signatory_rejection_cannot_reject_a_posted_bill(self):
+        _, grn_line, _ = self._build_approved_grn("REJ1", "100.000")
+        bill = VendorBillService().create_bill(self._bill_payload(grn_line), self.employee)
+        VendorBill.objects.filter(pk=bill.pk).update(status=BillStatus.POSTED)
+        with self.assertRaises(ValidationError):
+            VendorBillService.post_rejection_logic(bill.pk)
+        bill.refresh_from_db()
+        self.assertEqual(bill.status, BillStatus.POSTED)
+
+    def test_signatory_rejection_rejects_a_pending_bill(self):
+        _, grn_line, _ = self._build_approved_grn("REJ2", "100.000")
+        bill = VendorBillService().create_bill(self._bill_payload(grn_line), self.employee)
+        VendorBill.objects.filter(pk=bill.pk).update(status=BillStatus.PENDING_APPROVAL)
+        VendorBillService.post_rejection_logic(bill.pk)
+        bill.refresh_from_db()
+        self.assertEqual(bill.status, BillStatus.REJECTED)
+        self.assertIsNotNone(bill.rejected_at)
 
     def test_cannot_reverse_non_posted(self):
         _, grn_line, _ = self._build_approved_grn("REV2", "100.000")
@@ -570,6 +588,63 @@ class TestVendorBillValidation(VendorBillBase):
         GoodsReceiptNote.objects.filter(pk=grn.pk).update(status=GoodsReceiptNoteStatus.DRAFT)
         with self.assertRaises(ValidationError):
             VendorBillService().create_bill(self._bill_payload(grn_line), self.employee)
+
+    def test_draft_edit_applies_header_and_line_changes(self):
+        """The payload the frontend edit form sends: header fields plus the per-line
+        figures the user actually changed, keyed by line id."""
+        _, grn_line, _ = self._build_approved_grn("EDITOK", "100.000")
+        bill = VendorBillService().create_bill(
+            self._bill_payload(grn_line, billed_qty="100.000", price="500.000",
+                               vat="0", ait="0"),
+            self.employee,
+        )
+        line = bill.line_items.first()
+
+        updated = VendorBillService().update_bill(bill, {
+            'supplier_invoice_no': 'INV-EDITED',
+            'remarks': 'corrected against the supplier invoice',
+            'other_charges': '250.000',
+            'line_items': [{'id': str(line.pk), 'billed_quantity': '80.000',
+                            'invoice_unit_price': '505.000'}],
+        }, self.employee)
+
+        self.assertEqual(updated.status, BillStatus.DRAFT)
+        self.assertEqual(updated.supplier_invoice_no, 'INV-EDITED')
+        self.assertEqual(updated.other_charges, Decimal("250.000"))
+        line.refresh_from_db()
+        self.assertEqual(line.billed_quantity, Decimal("80.000"))
+        self.assertEqual(line.invoice_unit_price, Decimal("505.000"))
+        # Amounts are re-derived, not carried over from the pre-edit figures.
+        self.assertEqual(updated.gross_amount, Decimal("40400.000"))
+
+    def test_draft_edit_of_one_line_leaves_the_others_alone(self):
+        """Lines the user did not touch are left out of the payload and must not move."""
+        self.po_line.received_quantity = Decimal("100.000")
+        self.po_line.save(update_fields=['received_quantity'])
+        _, line_a, _ = self._build_approved_grn("EDA", "60.000")
+        _, line_b, _ = self._build_approved_grn("EDB", "40.000")
+        bill = VendorBillService().create_bill({
+            'purchase_order': str(self.po.pk),
+            'supplier_invoice_no': "INV-EDIT-MULTI",
+            'supplier_invoice_date': TODAY.isoformat(),
+            'line_items': [
+                {'grn_line': str(line_a.pk), 'billed_quantity': "60.000",
+                 'invoice_unit_price': "500.000", 'vat_percentage': "0", 'ait_percentage': "0"},
+                {'grn_line': str(line_b.pk), 'billed_quantity': "40.000",
+                 'invoice_unit_price': "500.000", 'vat_percentage': "0", 'ait_percentage': "0"},
+            ],
+        }, self.employee)
+        first, second = list(bill.line_items.order_by('line_no'))
+
+        VendorBillService().update_bill(bill, {
+            'line_items': [{'id': str(first.pk), 'invoice_unit_price': "510.000"}],
+        }, self.employee)
+
+        first.refresh_from_db()
+        second.refresh_from_db()
+        self.assertEqual(first.invoice_unit_price, Decimal("510.000"))
+        self.assertEqual(second.invoice_unit_price, Decimal("500.000"))
+        self.assertEqual(second.billed_quantity, Decimal("40.000"))
 
     def test_cannot_edit_non_draft(self):
         _, grn_line, _ = self._build_approved_grn("EDIT", "100.000")

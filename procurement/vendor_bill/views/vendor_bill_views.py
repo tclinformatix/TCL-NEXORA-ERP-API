@@ -190,6 +190,27 @@ class VendorBillViewSet(viewsets.ViewSet):
             self._log(request, 'UPDATE', bill, 'Reversed vendor bill')
         return resp
 
+    @require_hrm_permission('vendor-bill', 'hold')
+    @action(detail=True, methods=['POST'], url_path='payment-hold',
+            permission_classes=[IsAuthenticated])
+    def payment_hold(self, request, pk=None):
+        """Put a disputed bill on payment hold (skipped by oldest-first allocation) or release it.
+        Body: {"hold": true|false, "reason": "..."} — a reason is required to hold."""
+        bill, error = self.utils.get_detail(pk)
+        if error:
+            return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
+        try:
+            from accounting.bank_management.utils.request_context import get_acting_employee
+            from procurement.vendor_bill.utils.vendor_bill_service import VendorBillService
+            hold = str(request.data.get('hold')).lower() in ('1', 'true')
+            VendorBillService.set_payment_hold(bill, hold, request.data.get('reason', ''),
+                                               get_acting_employee(request))
+            self._log(request, 'UPDATE', bill, 'Put vendor bill on payment hold' if hold else 'Released payment hold')
+            bill.refresh_from_db()
+            return Response({'id': str(bill.pk), 'payment_hold': bill.payment_hold, 'hold_reason': bill.hold_reason})
+        except Exception as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
     # ── audit history ────────────────────────────────────────────────────────
     @require_hrm_permission('vendor-bill', 'audit-view')
     @action(detail=True, methods=['GET'], url_path='get-history',

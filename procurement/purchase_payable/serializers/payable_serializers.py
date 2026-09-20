@@ -16,7 +16,8 @@ class PurchasePayableLineItemSerializer(serializers.ModelSerializer):
             'grn_line', 'po_line', 'po_line_no',
             'item', 'item_name', 'item_sku',
             'accepted_quantity', 'unit_cost',
-            'gross_amount', 'tax_amount', 'vat_amount', 'ait_amount',
+            'gross_amount', 'discount_amount', 'adjustment_amount', 'clearing_amount',
+            'tax_amount', 'vat_amount', 'ait_amount',
             'landed_cost', 'line_total',
         ]
 
@@ -63,7 +64,8 @@ class PurchasePayableDetailSerializer(serializers.ModelSerializer):
             'purchase_order', 'po_no',
             'requisition',
             'supplier', 'supplier_name',
-            'gross_amount', 'tax_amount', 'landed_cost_amount', 'total_amount',
+            'gross_amount', 'discount_amount', 'adjustment_amount', 'clearing_amount',
+            'tax_amount', 'landed_cost_amount', 'total_amount',
             'billed_amount', 'billed_landed_amount',
             'currency', 'exchange_rate', 'total_amount_base',
             'settled_amount', 'outstanding_amount',
@@ -81,8 +83,8 @@ class PurchasePayableDetailSerializer(serializers.ModelSerializer):
     def get_tax_summary(self, obj):
         from accounting.tax_management.utils.tax_summary_service import TaxSummaryService
         rows = [{
-            'vat_rate': None, 'vat_base': li.gross_amount, 'vat_amount': li.vat_amount,
-            'ait_rate': None, 'ait_base': li.gross_amount, 'ait_amount': li.ait_amount,
+            'vat_rate': None, 'vat_base': li.gross_amount - li.discount_amount, 'vat_amount': li.vat_amount,
+            'ait_rate': None, 'ait_base': li.gross_amount - li.discount_amount, 'ait_amount': li.ait_amount,
         } for li in obj.line_items.all()]
         return TaxSummaryService.summarize(rows)
 
@@ -104,6 +106,6 @@ class ProcurementAccountingConfigSerializer(serializers.ModelSerializer):
             # Vendor Bill / GRNI accounting
             'vendor_bill_journal', 'grni_ap_account', 'input_vat_account',
             'ait_payable_account', 'purchase_price_variance_account',
-            'landed_cost_clearing_account', 'price_tolerance_percentage',
+            'landed_cost_clearing_account', 'other_po_charges_account', 'price_tolerance_percentage',
             'created_at', 'updated_at',
         ]

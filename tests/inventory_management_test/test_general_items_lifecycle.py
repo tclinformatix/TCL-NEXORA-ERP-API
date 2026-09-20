@@ -16,6 +16,7 @@ below the HRM permission layer):
 """
 
 from decimal import Decimal
+from unittest.mock import patch
 
 from accounting.models import Account, JournalEntry, JournalLine
 from cost_center.models import CostCenter, CostCenterType
@@ -300,7 +301,11 @@ class TestItemLookupStockMode(GeneralItemsBase):
     def _items(self, **params):
         from inventory_management.material_issue.views.lookup_views import MaterialIssueLookupUtils
         req = _FakeLookupRequest({'company_id': str(self.company.pk), **params})
-        utils = MaterialIssueLookupUtils(req)
+        # The lookup scopes by the caller's HRM locations at construction; this test is about
+        # stock mode, not location access, so the HRM call is stubbed out.
+        with patch('system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_location',
+                   return_value=(None, [])):
+            utils = MaterialIssueLookupUtils(req)
         utils._require_company = lambda: str(self.company.pk)  # bypass user-access lookup
         return utils.items()
 

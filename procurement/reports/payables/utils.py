@@ -58,10 +58,27 @@ def _empty_buckets() -> dict:
     return {key: _ZERO for key, _ in AGING_BUCKETS}
 
 
+def bill_open_base(bill) -> Decimal:
+    """
+    What a posted bill still owes, in base currency — the balance AP carries for it.
+
+    Payments, debit notes and advance adjustments are recorded in the bill's currency and relieve
+    AP at the bill's own rate (any difference to the rate of the day is booked as realized FX),
+    so the open balance is the bill's base total less those reliefs converted at the bill rate.
+    Subtracting them unconverted from the base total would mix currencies on foreign bills.
+    """
+    rate = bill.exchange_rate or Decimal('1')
+    relieved = ((bill.settled_amount or _ZERO) + (bill.credited_amount or _ZERO)
+                + (bill.advance_adjusted_amount or _ZERO))
+    return ((bill.total_payable_base or _ZERO) - relieved * rate).quantize(Decimal('0.001'))
+
+
 def _to_date(value) -> date_cls:
     if isinstance(value, date_cls):
         return value
-    return timezone.now().date()
+    # Local day (Asia/Dhaka), not the UTC one: `timezone.now().date()` rolls over six
+    # hours early and would drop documents dated today.
+    return timezone.localdate()
 
 
 class PayablesReportUtils:
@@ -78,12 +95,13 @@ class PayablesReportUtils:
     def ap_aging(self, as_of=None, supplier_id=None):
         """
         Two-part payables aging:
-          * invoiced_ap  — real AP: POSTED VendorBills not fully paid, aged by invoice date.
-          * gr_ir        — goods received not yet invoiced, aged by GRN receive date.
-        Grouped per supplier, with grand totals and bucket totals.
+          * invoiced_ap  — real AP: bills in force at ``as_of`` with something still owed then,
+                           aged by invoice date.
+          * gr_ir        — goods received not yet invoiced at ``as_of``, aged by GRN receive date.
+        Grouped per supplier, with grand totals and bucket totals. Both are rebuilt from dated
+        documents (see ``as_of``), so a past date reports the position as it stood then.
         """
-        from procurement.vendor_bill.models import VendorBill, BillStatus, BillPaymentStatus
-        from procurement.purchase_payable.models import PurchasePayableRecord, PayableStatus
+        from .as_of import bill_open_base_as_of, bill_relief_as_of, bills_in_force, gr_ir_open_as_of
 
         company = self._company()
         as_of = _to_date(as_of)
@@ -102,14 +120,14 @@ class PayablesReportUtils:
                 }
             return suppliers[sid]
 
-        # 1) Real AP — invoiced, not fully paid
-        bill_qs = VendorBill.objects.filter(
-            company=company, status=BillStatus.POSTED,
-        ).exclude(payment_status=BillPaymentStatus.FULLY_PAID).select_related('supplier')
-        if supplier_id:
-            bill_qs = bill_qs.filter(supplier_id=supplier_id)
-        for bill in bill_qs:
-            open_amt = (bill.total_payable_base or _ZERO) - (bill.settled_amount or _ZERO)
+        # Rebuilt from dated documents, so a past "as at" date shows the position as it was then:
+        # bills and GRNs that came later are left out, and so are payments, credits and billing
+        # dated after it — while a bill paid in full or reversed since still shows (see as_of).
+        # 1) Real AP — posted bills with something still owed at the date
+        bills = bills_in_force(company, as_of, supplier_id)
+        relief = bill_relief_as_of(bills, as_of)
+        for bill in bills:
+            open_amt = bill_open_base_as_of(bill, relief[bill.pk])
             if open_amt <= _ZERO:
                 continue
             age = (as_of - _to_date(bill.supplier_invoice_date)).days
@@ -117,19 +135,8 @@ class PayablesReportUtils:
             row['invoiced_ap'][_bucket_for_age(age)] += open_amt
             row['invoiced_ap_total'] += open_amt
 
-        # 2) GR-IR — received not yet (fully) invoiced
-        payable_qs = PurchasePayableRecord.objects.filter(
-            company=company,
-        ).exclude(status=PayableStatus.REVERSED).select_related('supplier', 'grn')
-        if supplier_id:
-            payable_qs = payable_qs.filter(supplier_id=supplier_id)
-        for rec in payable_qs:
-            goods_open = (rec.gross_amount or _ZERO) - (rec.billed_amount or _ZERO)
-            landed_open = (rec.landed_cost_amount or _ZERO) - (rec.billed_landed_amount or _ZERO)
-            gr_ir_open = goods_open + landed_open
-            if gr_ir_open <= _ZERO:
-                continue
-            receive_date = getattr(rec.grn, 'receive_date', None)
+        # 2) GR-IR — received, not yet (fully) invoiced at the date
+        for rec, gr_ir_open, receive_date in gr_ir_open_as_of(company, as_of, supplier_id):
             age = (as_of - _to_date(receive_date)).days
             row = _row(rec.supplier_id, getattr(rec.supplier, 'supplier_name', ''))
             row['gr_ir'][_bucket_for_age(age)] += gr_ir_open
@@ -179,7 +186,7 @@ class PayablesReportUtils:
         rows = []
         totals = {'received': _ZERO, 'billed': _ZERO, 'outstanding': _ZERO}
         for rec in qs:
-            received = (rec.gross_amount or _ZERO) + (rec.landed_cost_amount or _ZERO)
+            received = (rec.clearing_amount or _ZERO) + (rec.landed_cost_amount or _ZERO)
             billed = (rec.billed_amount or _ZERO) + (rec.billed_landed_amount or _ZERO)
             outstanding = received - billed
             if received <= _ZERO and outstanding <= _ZERO:

@@ -210,16 +210,24 @@ class ExportPurchaseOrderUtils:
             'remarks': po.remarks or '',
         }
 
-        others_label = po.others_additional_particulars or 'Other Charges'
-        others_amount = _dec(po.others_additional_particulars_amount)
+        # PO-level adjustments, each applied once after tax. (label, signed amount)
+        adjustments = [
+            (f"{'Add' if a.direction == 'ADD' else 'Less'}: {a.name}",
+             a.amount if a.direction == 'ADD' else -a.amount)
+            for a in po.adjustments.all()
+        ]
 
-        # Mirrors recalculate_po_totals: AIT is withheld, so it is subtracted.
+        # Mirrors recalculate_po_totals: AIT is withheld, so it is subtracted, and every
+        # addition or deduction appears exactly once.
         totals_rows = [
             ('Subtotal', f'{currency_code} {_fmt_amount(po.subtotal)}', False),
+            ('Less: Line Discounts', f'{currency_code} {_fmt_amount(po.discount_amount)}', False),
             ('Add: VAT', f'{currency_code} {_fmt_amount(po.value_added_tax_amount)}', False),
             ('Less: AIT (Withheld)', f'{currency_code} {_fmt_amount(po.advance_income_tax_amount)}', False),
-            ('Less: Discount', f'{currency_code} {_fmt_amount(po.discount_amount)}', False),
-            (f'Add: {others_label}', f'{currency_code} {_fmt_amount(others_amount)}', False),
+        ] + [
+            (label, f'{currency_code} {_fmt_amount(abs(signed))}', False)
+            for label, signed in adjustments
+        ] + [
             ('GRAND TOTAL', f'{currency_code} {_fmt_amount(po.grand_total)}', True),
         ]
 
@@ -266,8 +274,7 @@ class ExportPurchaseOrderUtils:
             'line_totals': line_totals,
             'totals_rows': totals_rows,
             'terms_html': po.terms_and_conditions_text or '',
-            'others_label': others_label,
-            'others_amount': float(others_amount),
+            'adjustments': [(label, float(signed)) for label, signed in adjustments],
             'uom_uniform': uom_uniform,
             'signatory_data': signatory_data,
             'file_name': f'Purchase-Order-{po.po_no}' if po.po_no else f'Purchase-Order-{purchase_order_id}',
@@ -307,8 +314,7 @@ class ExportPurchaseOrderUtils:
             info_table_header=self.info_table_header,
             line_items=context['excel_rows'],
             line_items_table_header=self.line_items_table_header,
-            others_label=context['others_label'],
-            others_amount=context['others_amount'],
+            adjustments=context['adjustments'],
             terms_text=_strip_tags(context['terms_html']),
             sum_quantity=context['uom_uniform'],
         )

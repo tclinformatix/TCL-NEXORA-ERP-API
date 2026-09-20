@@ -21,6 +21,8 @@ from procurement.purchase_order.models import (  # noqa: F401
     PurchaseOrderStatusChoices,
     PurchaseOrder,
     PurchaseOrderLineItems,
+    PurchaseOrderAdjustmentDirection,
+    PurchaseOrderAdjustment,
 )
 
 from procurement.quotation.models import (  # noqa: F401
@@ -57,9 +59,21 @@ from procurement.purchase_debit_note.models import (  # noqa: F401
 from procurement.vendor_bill.models import (  # noqa: F401
     VendorBill,
     VendorBillLineItem,
+    VendorBillAdjustment,
     BillStatus,
     BillPaymentStatus,
     MatchStatus,
     BillType,
     ChargeType,
+)
+
+from procurement.vendor_advance.models import (  # noqa: F401
+    VendorCreditKind,
+    VendorCreditSource,
+    VendorCreditStatus,
+    VendorAdvance,
+    AdjustmentStatus,
+    VendorAdjustment,
+    VendorAdjustmentLine,
+    VendorAdjustmentStatusHistory,
 )

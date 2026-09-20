@@ -130,4 +130,4 @@ class CatalogueTests(SimpleTestCase):
                              f"{report['slug']}: catalogue says {declared}, class says {actual}")
 
     def test_catalogue_report_count_matches_registry(self):
-        self.assertEqual(len(REPORTS), 16, 'Update this test deliberately when adding/removing a report.')
+        self.assertEqual(len(REPORTS), 20, 'Update this test deliberately when adding/removing a report.')

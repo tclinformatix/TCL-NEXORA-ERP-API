@@ -15,6 +15,11 @@ It also rolls up a summary used by:
 
 Tolerance: a non-zero unit-price variance within ``price_tolerance_percentage``
 is a VARIANCE (posts to PPV); beyond tolerance it is an EXCEPTION.
+
+PO match: the bill is also compared with what the PO says the billed quantities should cost
+(PO price − PO discount share + VAT − AIT ± PO adjustment shares). A difference — a discount
+or adjustment typed differently from the PO — makes the bill at least VARIANCE so a reviewer
+sees it before it posts; it never blocks on its own (the unit-price tolerance does that).
 """
 
 from decimal import Decimal, ROUND_HALF_UP
@@ -120,6 +125,14 @@ class ThreeWayMatchService:
             'gross': _ZERO, 'discount': _ZERO, 'vat': _ZERO, 'ait': _ZERO,
             'price_variance': _ZERO, 'po_value': _ZERO, 'invoice_value': _ZERO,
             'received_value': _ZERO,
+            # What the PO says the billed goods lines should come to.
+            'expected_discount': _ZERO, 'expected_vat': _ZERO, 'expected_ait': _ZERO,
+            'clearing_base': _ZERO,
+            # Discount billed beyond the PO share (goods) or on freight lines, which clear at
+            # invoice gross. More discount than planned is a favourable variance.
+            'discount_variance': _ZERO,
+            # Base-currency figures the vendor bill journal posts, to reproduce its PPV plug.
+            'landed_base': _ZERO, 'vat_base': _ZERO, 'ait_base': _ZERO,
         }
         counts = {MatchStatus.MATCHED: 0, MatchStatus.VARIANCE: 0, MatchStatus.EXCEPTION: 0}
 
@@ -150,8 +163,23 @@ class ThreeWayMatchService:
             totals['ait'] += computed['ait_amount']
             totals['price_variance'] += computed['price_variance']
             if is_goods:
-                totals['po_value'] += _q(Decimal(line.billed_quantity or _ZERO) * Decimal(line.po_unit_price or _ZERO))
+                po_value = _q(Decimal(line.billed_quantity or _ZERO) * Decimal(line.po_unit_price or _ZERO))
+                expected_discount = _q(Decimal(str((line.expected_breakdown or {}).get('discount') or 0)))
+                expected_taxable = po_value - expected_discount
+                totals['po_value'] += po_value
+                totals['expected_discount'] += expected_discount
+                totals['expected_vat'] += _q(expected_taxable * Decimal(line.vat_percentage or _ZERO) / _HUNDRED)
+                totals['expected_ait'] += _q(expected_taxable * Decimal(line.ait_percentage or _ZERO) / _HUNDRED)
                 totals['received_value'] += _q(Decimal(line.received_quantity or _ZERO) * Decimal(line.po_unit_price or _ZERO))
+                from procurement.vendor_bill.utils.vendor_bill_service import VendorBillService
+                totals['clearing_base'] += VendorBillService.line_clearing_base(line, exchange_rate)
+                totals['discount_variance'] -= _q(line.discount_amount) - expected_discount
+            else:
+                totals['landed_base'] += _q(Decimal(line.billed_quantity or _ZERO)
+                                            * Decimal(line.invoice_unit_price or _ZERO) * exchange_rate)
+                totals['discount_variance'] -= _q(line.discount_amount)
+            totals['vat_base'] += _q(computed['vat_amount'] * exchange_rate)
+            totals['ait_base'] += _q(computed['ait_amount'] * exchange_rate)
             totals['invoice_value'] += computed['gross']
             counts[computed['match_status']] += 1
 
@@ -168,6 +196,10 @@ class ThreeWayMatchService:
                 'billed_quantity': str(_q(line.billed_quantity)),
                 'gross': str(computed['gross']),
                 'discount_amount': str(_q(line.discount_amount)),
+                'expected_discount_amount': (
+                    str(_q(Decimal(str((line.expected_breakdown or {}).get('discount') or 0))))
+                    if is_goods else None
+                ),
                 'vat_amount': str(computed['vat_amount']),
                 'ait_amount': str(computed['ait_amount']),
                 'line_total': str(computed['line_total']),
@@ -186,22 +218,65 @@ class ThreeWayMatchService:
                     line_match_status=computed['match_status'],
                 )
 
-        # Overall match status = worst line status
-        if counts[MatchStatus.EXCEPTION] > 0:
-            overall = MatchStatus.EXCEPTION
-        elif counts[MatchStatus.VARIANCE] > 0:
-            overall = MatchStatus.VARIANCE
-        else:
-            overall = MatchStatus.MATCHED
+        adjustments = list(bill.adjustments.all())
+        added = _q(sum((a.amount for a in adjustments if a.direction == 'ADD'), _ZERO))
+        deducted = _q(sum((a.amount for a in adjustments if a.direction != 'ADD'), _ZERO))
+        expected_added = _q(sum((a.expected_amount for a in adjustments if a.direction == 'ADD'), _ZERO))
+        expected_deducted = _q(sum((a.expected_amount for a in adjustments if a.direction != 'ADD'), _ZERO))
+        other_po_charges = _q(sum((a.signed_amount for a in adjustments if not a.in_item_cost), _ZERO))
 
         gross = _q(totals['gross'])
         discount = _q(totals['discount'])
         vat = _q(totals['vat'])
         ait = _q(totals['ait'])
         other = _q(bill.other_charges)
-        total_payable = _q(gross - discount + vat - ait + other)
+        total_payable = _q(gross - discount + vat - ait + added - deducted + other)
         total_payable_base = _q(total_payable * exchange_rate)
-        price_variance = _q(totals['price_variance'])
+
+        # Everything the invoice says differently from the PO lands in PPV, not just the unit
+        # price: the discount, item-cost adjustments typed differently from their PO share and
+        # unplanned other charges. Adjustments outside item cost post in full to their own
+        # account, so they are no variance.
+        unit_price_variance = _q(totals['price_variance'])
+        discount_variance = _q(totals['discount_variance'])
+        adjustment_variance = _q(sum(
+            ((a.amount - a.expected_amount) * (1 if a.direction == 'ADD' else -1)
+             for a in adjustments if a.in_item_cost), _ZERO))
+        price_variance = _q(unit_price_variance + discount_variance + adjustment_variance + other)
+        # The PPV the journal will post (base currency) — the same plug as
+        # VendorBillJournalPostingService: Cr (AP + AIT) − Dr (clearing + landed + VAT + PO charges).
+        ppv_base = _q(
+            (total_payable_base + _q(totals['ait_base']))
+            - (_q(totals['clearing_base']) + _q(totals['landed_base']) + _q(totals['vat_base'])
+               + _q(other_po_charges * exchange_rate))
+        )
+        # What is left is the GRN-vs-bill exchange rate difference and unit-cost rounding.
+        fx_and_rounding_base = _q(ppv_base - _q(price_variance * exchange_rate))
+
+        # Freight bills and lines have no PO expectation; only goods bills are compared.
+        has_goods = any(l.charge_type == ChargeType.GOODS for l in lines)
+        po_expected_payable = None
+        difference_from_po = _ZERO
+        if has_goods:
+            freight_value = _q(sum(
+                (_q(Decimal(l.billed_quantity or _ZERO) * Decimal(l.invoice_unit_price or _ZERO))
+                 for l in lines if l.charge_type != ChargeType.GOODS), _ZERO))
+            po_expected_payable = _q(
+                totals['po_value'] - totals['expected_discount'] + totals['expected_vat']
+                - totals['expected_ait'] + expected_added - expected_deducted
+            )
+            # Compare like with like: the bill's goods part (freight lines have no PO figure).
+            goods_payable = total_payable - freight_value
+            difference_from_po = _q(goods_payable - po_expected_payable)
+
+        # Overall match status = worst line status, raised to VARIANCE when the bill differs
+        # from what the PO says.
+        if counts[MatchStatus.EXCEPTION] > 0:
+            overall = MatchStatus.EXCEPTION
+        elif counts[MatchStatus.VARIANCE] > 0 or abs(difference_from_po) > _EPS:
+            overall = MatchStatus.VARIANCE
+        else:
+            overall = MatchStatus.MATCHED
 
         if persist:
             VendorBill.objects.filter(pk=bill.pk).update(
@@ -209,6 +284,8 @@ class ThreeWayMatchService:
                 discount_amount=discount,
                 vat_amount=vat,
                 ait_amount=ait,
+                adjustment_added_amount=added,
+                adjustment_deducted_amount=deducted,
                 total_payable=total_payable,
                 total_payable_base=total_payable_base,
                 price_variance_amount=price_variance,
@@ -242,16 +319,41 @@ class ThreeWayMatchService:
                 'discount_amount': str(discount),
                 'vat_amount': str(vat),
                 'ait_amount': str(ait),
+                'adjustment_added_amount': str(added),
+                'adjustment_deducted_amount': str(deducted),
+                'other_po_charges_amount': str(other_po_charges),
                 'other_charges': str(other),
                 'total_payable': str(total_payable),
                 'total_payable_base': str(total_payable_base),
                 'price_variance_amount': str(price_variance),
+                'variance_breakdown': {
+                    'unit_price': str(unit_price_variance),
+                    'discount': str(discount_variance),
+                    'adjustments': str(adjustment_variance),
+                    'other_charges': str(other),
+                    'total': str(price_variance),
+                    'fx_and_rounding_base': str(fx_and_rounding_base),
+                    'ppv_base': str(ppv_base),
+                },
+                'expected_discount_amount': str(_q(totals['expected_discount'])),
+                'po_expected_payable': str(po_expected_payable) if po_expected_payable is not None else None,
+                'difference_from_po': str(difference_from_po),
+                'clearing_amount_base': str(_q(totals['clearing_base'])),
                 'matched_lines': counts[MatchStatus.MATCHED],
                 'variance_lines': counts[MatchStatus.VARIANCE],
                 'exception_lines': counts[MatchStatus.EXCEPTION],
                 'total_lines': len(lines),
             },
             'tax_summary': tax_summary,
+            'adjustments': [
+                {
+                    'id': a.pk, 'po_adjustment': a.po_adjustment_id, 'name': a.name,
+                    'direction': a.direction, 'in_item_cost': a.in_item_cost,
+                    'expected_amount': str(_q(a.expected_amount)), 'amount': str(_q(a.amount)),
+                    'amount_overridden': a.amount_overridden,
+                }
+                for a in adjustments
+            ],
             'lines': line_results,
         }
 
@@ -261,8 +363,10 @@ class ThreeWayMatchService:
     def available_to_bill(grn_line, exclude_bill_id=None):
         """
         Quantity of a GRN line still available to bill:
-            received_quantity − Σ billed_quantity on other live (non-rejected/reversed) bills.
+            received_quantity − goods on live supplier returns
+            − Σ billed_quantity on other live (non-rejected/reversed) bills.
         """
+        from procurement.purchase_order.utils.po_costing import debit_note_relief
         from django.db.models import Sum
         from procurement.vendor_bill.models import VendorBillLineItem, BillStatus
 
@@ -277,4 +381,5 @@ class ThreeWayMatchService:
             qs = qs.exclude(vendor_bill_id=exclude_bill_id)
 
         already = qs.aggregate(total=Sum('billed_quantity'))['total'] or _ZERO
-        return received - Decimal(already)
+        returned = debit_note_relief(grn_line)['returned_qty'] if getattr(grn_line, 'pk', None) else _ZERO
+        return received - returned - Decimal(already)

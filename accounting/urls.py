@@ -6,6 +6,7 @@ from .payment_management.urls import router as payment_router
 from .receipt_management.urls import router as receipt_router
 from .bank_reconciliation.urls import router as reconciliation_router
 from .cheque_management.urls import router as cheque_router
+from .voucher_attachments.urls import router as voucher_attachment_router
 from .electronic_banking.urls import router as eft_router
 from .cash_management.urls import router as cash_mgmt_router
 from .treasury_management.urls import router as treasury_router
@@ -203,6 +204,7 @@ urlpatterns = [
     path('', include(receipt_router.urls)),
     path('', include(reconciliation_router.urls)),
     path('', include(cheque_router.urls)),
+    path('', include(voucher_attachment_router.urls)),
     path('', include(eft_router.urls)),
     path('', include(cash_mgmt_router.urls)),
     path('', include(treasury_router.urls)),

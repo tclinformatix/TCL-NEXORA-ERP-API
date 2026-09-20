@@ -64,10 +64,22 @@ class ReceiptService:
         self._history(receipt, ReceiptStatus.DRAFT, ReceiptStatus.DRAFT, "Created", employee)
         return receipt
 
-    def _validate_allocations(self, receipt):
+    def _validate_allocations(self, receipt, at_posting=False):
         if receipt.allocated_total > receipt.amount:
             raise ValidationError(
                 f"Allocations ({receipt.allocated_total}) exceed receipt amount ({receipt.amount}).")
+        if receipt.receipt_type == ReceiptType.SUPPLIER_REFUND:
+            from procurement.vendor_advance.utils.vendor_advance_service import VendorAdvanceService
+            targets = VendorAdvanceService().validate_refund(receipt, at_posting=at_posting)
+            if not receipt.payer_subsidiary_entity_id:
+                # The refund credits the supplier's own sub-ledger: tag it with their entity.
+                from accounting.subsidiary_ledger_management.utils.sub_ledger_resolvers import ResolversAndValidators
+                from accounting.subsidiary_ledger_management.models import SubsidiaryEntityType
+                supplier = targets[0][1].supplier
+                receipt.payer_subsidiary_entity = ResolversAndValidators().resolve_subsidiary_entity(
+                    company=receipt.company, entity_type=SubsidiaryEntityType.SUPPLIER, obj=supplier)
+                receipt.payer_name = receipt.payer_name or supplier.supplier_name
+                receipt.save(update_fields=['payer_subsidiary_entity', 'payer_name'])
 
     @transaction.atomic
     def add_allocation(self, receipt, payload, employee=None):
@@ -88,6 +100,7 @@ class ReceiptService:
     def submit(self, receipt, employee=None):
         if receipt.status != ReceiptStatus.DRAFT:
             raise ValidationError("Only DRAFT receipts can be submitted.")
+        self._validate_allocations(receipt)
         receipt.status = ReceiptStatus.SUBMITTED
         receipt.submitted_by = employee
         receipt.save(update_fields=['status', 'submitted_by'])
@@ -121,12 +134,20 @@ class ReceiptService:
 
     @transaction.atomic
     def post(self, receipt, employee=None):
+        if receipt.receipt_type == ReceiptType.SUPPLIER_REFUND:
+            self._validate_allocations(receipt, at_posting=True)
         self._poster.post(receipt)
+        if receipt.receipt_type == ReceiptType.SUPPLIER_REFUND:
+            from procurement.vendor_advance.utils.vendor_advance_service import VendorAdvanceService
+            VendorAdvanceService.apply_refund(receipt, +1)
         self._history(receipt, ReceiptStatus.APPROVED, ReceiptStatus.POSTED, "Posted", employee)
         return receipt
 
     @transaction.atomic
     def reverse(self, receipt, reversal_date, reason="", employee=None):
+        if receipt.receipt_type == ReceiptType.SUPPLIER_REFUND and receipt.status == ReceiptStatus.POSTED:
+            from procurement.vendor_advance.utils.vendor_advance_service import VendorAdvanceService
+            VendorAdvanceService.apply_refund(receipt, -1)
         self._poster.reverse(receipt, reversal_date, reason)
         # Keep the cheque register honest (see PaymentService.reverse).
         if receipt.incoming_cheque_id:

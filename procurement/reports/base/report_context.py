@@ -15,7 +15,9 @@ Domain-neutral formatting (numbers, dates, filenames) lives in
 
 from datetime import date, timedelta
 
+from django.utils import timezone
 from django.core.exceptions import ValidationError
+from django.db.models import Q
 
 from cost_center.models import CostCenter
 from inventory_management.models import Item, ItemCategory, ItemSubCategory
@@ -126,10 +128,75 @@ class ProcurementReportContext:
             raise ValidationError('Vendor not found for the selected company.')
         return vendor
 
-    # ── project / cost centre / warehouse ─────────────────────────────────
+    # ── multi-value filters (comma-separated ids, as the hub's multiselect sends them) ──
     @staticmethod
-    def company_projects(company):
-        return scope_to_company(Project.objects.all(), company)
+    def _id_list(params, *keys):
+        for key in keys:
+            raw = params.get(key)
+            if raw:
+                return [part.strip() for part in str(raw).split(',') if part.strip()]
+        return []
+
+    def resolve_vendors(self, params, company):
+        """``vendors`` (multi) — falls back to the single ``vendor`` filter. Unknown ids 400."""
+        ids = self._id_list(params, 'vendors', 'vendor', 'vendor_id', 'supplier')
+        if not ids:
+            return []
+        vendors = list(self.company_vendors(company).filter(pk__in=ids).order_by('supplier_name'))
+        if len(vendors) != len(set(ids)):
+            raise ValidationError('One or more vendors were not found for the selected company.')
+        return vendors
+
+    def resolve_projects(self, params, company):
+        """``projects`` (multi) — falls back to the single ``project`` filter. Unknown ids 400."""
+        ids = self._id_list(params, 'projects', 'project', 'project_id', 'project_code')
+        if not ids:
+            return []
+        projects = list(self.company_projects(company).filter(pk__in=ids))
+        if len(projects) != len(set(ids)):
+            raise ValidationError('One or more projects were not found for the selected company.')
+        return projects
+
+    def resolve_item_categories(self, params, company):
+        ids = self._id_list(params, 'item_categories', 'item_category', 'category')
+        if not ids:
+            return []
+        categories = list(ItemCategory.objects.filter(pk__in=ids, company=company))
+        if len(categories) != len(set(ids)):
+            raise ValidationError('One or more item categories were not found for the selected company.')
+        return categories
+
+    # ── project / cost centre / warehouse ─────────────────────────────────
+    def granted_location_ids(self):
+        """
+        The locations this caller may read, or ``None`` when they are unrestricted
+        (an ERP superuser, or a non-HRM user — the branches ``get_user_location``
+        itself returns every location for).
+        """
+        from inventory_management.warehouse_management.utils.warehouse_scope import locations_unrestricted
+        if locations_unrestricted(getattr(self.request, 'user', None)):
+            return None
+        _, locations = UserAccessServiceUtils(self.request).get_user_location()
+        return [location.pk for location in (locations or [])]
+
+    def company_projects(self, company):
+        """
+        The company's projects this caller may see — every project filter and the
+        hub's project list go through here.
+
+        A project carries a location, so a caller granted only some locations sees
+        only those projects. A project with NO location cannot be tested against the
+        grant; dropping it would hide company-wide work from everyone (the same trap
+        ``WarehouseScope`` documents for a project-less central store), so it stays
+        visible. Money reports (vendor statement, AP ageing) are deliberately not
+        location-scoped: they must tie to the supplier's ledger.
+        """
+        queryset = scope_to_company(Project.objects.all(), company)
+        locations = self.granted_location_ids()
+        if locations is None:
+            return queryset
+        return queryset.filter(
+            Q(project_location__in=locations) | Q(project_location__isnull=True))
 
     def resolve_project(self, params, company):
         project_id = params.get('project') or params.get('project_id') or params.get('project_code')
@@ -213,7 +280,7 @@ class ProcurementReportContext:
     # ── dates ───────────────────────────────────────────────────────────────
     @staticmethod
     def as_of(params, field='as_of_date'):
-        return parse_date(params.get(field), field) or date.today()
+        return parse_date(params.get(field), field) or timezone.localdate()
 
     @staticmethod
     def date_range(params, default_days=90):
@@ -221,7 +288,7 @@ class ProcurementReportContext:
         ``date_from`` / ``date_to`` with a sensible default window so a report
         is never accidentally run over the entire history.
         """
-        date_to = parse_date(params.get('date_to'), 'date_to') or date.today()
+        date_to = parse_date(params.get('date_to'), 'date_to') or timezone.localdate()
         date_from = parse_date(params.get('date_from'), 'date_from')
         if date_from is None:
             date_from = date_to - timedelta(days=default_days)

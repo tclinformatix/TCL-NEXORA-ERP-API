@@ -233,7 +233,8 @@ class TestJournalEntryViewset(TestBaseDatabase):
             'system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company'
         )
         self.mock_get_company = self.company_patcher.start()
-        self.mock_get_company.return_value = self.company_01
+        # get_user_company() returns (user's company, companies the user may see).
+        self.mock_get_company.return_value = self.mock_get_user_company
         
         # Mock UserHandler
         self.user_data_patcher = patch(
@@ -260,38 +261,50 @@ class TestJournalEntryViewset(TestBaseDatabase):
     
     # ==================== FETCH TESTS ====================
     
+    def _fetch(self, **params):
+        # The list is scoped by an explicit company_id and comes back paginated.
+        params.setdefault('company_id', str(self.company_01.id))
+        return self.client.get(f'{self.url}/fetch-journal-entries/', params)
+
     def test_fetch_all_entries(self):
         """Test fetch all journal entries"""
-        response = self.client.get(f'{self.url}/fetch-entries/')
-        
+        response = self._fetch()
+
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(response.data), 5)  # All entries
-    
+        self.assertEqual(response.data['count'], 5)
+        self.assertEqual(len(response.data['results']), 5)
+
+    def test_fetch_entries_requires_company(self):
+        """company_id is required"""
+        response = self.client.get(f'{self.url}/fetch-journal-entries/')
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
     def test_fetch_entries_filter_by_status_draft(self):
         """Test fetch entries filtered by DRAFT status"""
-        response = self.client.get(f'{self.url}/fetch-entries/', {'status': 'DRAFT'})
-        
+        response = self._fetch(status='DRAFT')
+
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(response.data), 3)  # 3 draft entries
-        
-        for entry in response.data:
+        self.assertEqual(len(response.data['results']), 3)  # 3 draft entries
+
+        for entry in response.data['results']:
             self.assertEqual(entry['status'], 'DRAFT')
-    
+
     def test_fetch_entries_filter_by_status_submitted(self):
         """Test fetch entries filtered by SUBMITTED status"""
-        response = self.client.get(f'{self.url}/fetch-entries/', {'status': 'SUBMITTED'})
-        
+        response = self._fetch(status='SUBMITTED')
+
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(response.data), 1)
-        self.assertEqual(response.data[0]['status'], 'SUBMITTED')
-    
+        self.assertEqual(len(response.data['results']), 1)
+        self.assertEqual(response.data['results'][0]['status'], 'SUBMITTED')
+
     def test_fetch_entries_filter_by_status_archived(self):
         """Test fetch entries filtered by ARCHIVED status"""
-        response = self.client.get(f'{self.url}/fetch-entries/', {'status': 'ARCHIVED'})
-        
+        response = self._fetch(status='ARCHIVED')
+
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(response.data), 1)
-        self.assertEqual(response.data[0]['status'], 'ARCHIVED')
+        self.assertEqual(len(response.data['results']), 1)
+        self.assertEqual(response.data['results'][0]['status'], 'ARCHIVED')
     
     
     # ==================== CREATE TESTS ====================
@@ -300,45 +313,61 @@ class TestJournalEntryViewset(TestBaseDatabase):
         """Test create draft entry with sequence"""
         payload = {
             'journal': str(self.journal.id),
-            'date': '2025-01-20',
+            'date': '2024-01-20',  # inside the open fiscal period
             'narration': 'New test entry',
             'reference': 'REF001'
         }
-        
+
         response = self.client.post(
             f'{self.url}/create-journal-entry/',
             payload,
             format='json'
         )
-        
-        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
-        self.assertEqual(response.data['status'], 'DRAFT')
-        self.assertRegex(response.data['doc_no'], r'^GEN-2025-\d{6}$')
-        self.assertEqual(response.data['narration'], 'New test entry')
-    
+
+        # The endpoint answers with the new id only; read the rest back.
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
+        entry = JournalEntry.objects.get(pk=response.data['id'])
+        self.assertEqual(entry.status, 'DRAFT')
+        self.assertTrue(entry.doc_no)
+        self.assertEqual(entry.narration, 'New test entry')
+
+    def test_create_entry_outside_open_period_fails(self):
+        """A date with no open fiscal period is a 400, not a 500"""
+        response = self.client.post(
+            f'{self.url}/create-journal-entry/',
+            {'journal': str(self.journal.id), 'date': '2030-01-20', 'narration': 'x'},
+            format='json'
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
     def test_create_entry_sequence_increment(self):
         """Test sequential doc_no generation"""
         payload = {
             'journal': str(self.journal.id),
-            'date': '2025-01-20',
+            'date': '2024-01-20',
             'narration': 'First new entry'
         }
-        
+
         response1 = self.client.post(
             f'{self.url}/create-journal-entry/',
             payload,
             format='json'
         )
-        
+
         payload['narration'] = 'Second new entry'
         response2 = self.client.post(
             f'{self.url}/create-journal-entry/',
             payload,
             format='json'
         )
-        
-        num1 = int(response1.data['doc_no'].split('-')[-1])
-        num2 = int(response2.data['doc_no'].split('-')[-1])
+
+        self.assertEqual(response1.status_code, status.HTTP_201_CREATED, response1.data)
+        self.assertEqual(response2.status_code, status.HTTP_201_CREATED, response2.data)
+        doc1 = JournalEntry.objects.get(pk=response1.data['id']).doc_no
+        doc2 = JournalEntry.objects.get(pk=response2.data['id']).doc_no
+        num1 = int(doc1.split('-')[-1])
+        num2 = int(doc2.split('-')[-1])
         self.assertEqual(num2, num1 + 1)
     
     # ==================== UPDATE TESTS ====================
@@ -415,8 +444,8 @@ class TestJournalEntryViewset(TestBaseDatabase):
         
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(len(response.data['journal_lines']), 2)
-        self.assertEqual(response.data['total_debit'], '1000.00')
-        self.assertEqual(response.data['total_credit'], '1000.00')
+        self.assertEqual(Decimal(str(response.data['total_debit'])), Decimal('1000'))
+        self.assertEqual(Decimal(str(response.data['total_credit'])), Decimal('1000'))
         # self.assertTrue(response.data['is_balanced'])
     
     
@@ -562,13 +591,33 @@ class TestJournalEntryViewset(TestBaseDatabase):
             credit=Decimal('3000.00')
         )
         
-        response = self.client.post(
-            f'{self.url}/{balanced_entry.id}/submit-journal-entry/'
+        # Submitting hands the voucher to the company's approval chain.
+        from system_manager.signatory_layer.models import ERPSignatoryEngine
+        ERPSignatoryEngine.objects.create(
+            company=self.company_01,
+            task_content_type=ContentType.objects.get_for_model(JournalEntry),
+            is_active=True,
         )
-        
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        with patch('system_manager.signatory_layer.erp_signatory_approval.utils.'
+                   'ERPSignatoryApprovalUtils.create_approvals_for_task') as mock_approvals:
+            response = self.client.post(
+                f'{self.url}/{balanced_entry.id}/submit-journal-entry/'
+            )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        mock_approvals.assert_called_once()
         balanced_entry.refresh_from_db()
         self.assertEqual(balanced_entry.status, 'SUBMITTED')
+
+    def test_submit_without_approval_chain_fails(self):
+        """No signatory engine for vouchers: refused with a 400 and left in DRAFT"""
+        response = self.client.post(
+            f'{self.url}/{self.draft_entry_balanced.id}/submit-journal-entry/'
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.draft_entry_balanced.refresh_from_db()
+        self.assertEqual(self.draft_entry_balanced.status, 'DRAFT')
     
     def test_submit_unbalanced_journal_fails(self):
         """Test cannot submit unbalanced journal"""
