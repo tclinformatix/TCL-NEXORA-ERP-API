@@ -12,10 +12,12 @@ No mutating endpoint lives here. Approving still goes through
 the engine decides what may be *done*, and it does not trust this module's
 opinion.
 """
+from collections import defaultdict
+
 from django.contrib.contenttypes.models import ContentType
 from django.utils import timezone
 
-from . import links
+from . import hrm_tasks, links
 from .query import PendingApprovalQuery
 
 SERVICE = 'erp'
@@ -54,6 +56,9 @@ MODULE_BY_MODEL = {
     'interimpaymentcertificate': 'Project Management',
     'subcontractorrabill': 'Project Management',
     'wipreliefdocument': 'Project Management',
+    # Every bridged HRM workflow shares this one content type. It is kept here
+    # for the rows that arrive before their snapshot can be read; `hrm_tasks`
+    # is what actually names and groups them.
     'hrmtasksnapshot': 'HR',
 }
 
@@ -73,22 +78,26 @@ class ApprovalCenterService:
     # ------------------------------------------------------------------
 
     def summary(self):
-        """Counts and aging per module. The number on the tab badge."""
+        """Counts and aging per workflow. The number on the tab badge."""
         rows = self.query.actionable()
-        by_content_type = self.query.counts_by_content_type(rows)
+        snapshots = hrm_tasks.snapshots_for(rows)
+
+        grouped = defaultdict(list)
+        for row in rows:
+            grouped[self._group_of(row, snapshots)].append(row)
 
         groups = []
-        for entry in by_content_type:
-            content_type = ContentType.objects.get_for_id(entry['content_type_id'])
+        for (content_type_id, task_type_key), group in grouped.items():
+            content_type = ContentType.objects.get_for_id(content_type_id)
+            ages = [self.query.age_days(row) for row in group]
             groups.append({
-                'key': content_type.model,
-                'label': links.label_for(content_type),
-                'module': MODULE_BY_MODEL.get(content_type.model, 'Other'),
-                'count': entry['count'],
-                'oldest_days': entry['oldest_days'],
-                'aging': entry['aging'],
-                'queue_url': f"{QUEUE_PATH}?content_type={content_type.id}",
+                **self._identity(content_type, task_type_key, group, snapshots),
+                'count': len(group),
+                'oldest_days': max(ages) if ages else 0,
+                'aging': self.query._aging(ages),
             })
+
+        groups.sort(key=lambda entry: (-entry['count'], entry['label']))
 
         return self._envelope({
             'total': len(rows),
@@ -96,11 +105,69 @@ class ApprovalCenterService:
             'override_available': self.query.override_candidates().count(),
         })
 
-    def queue(self, content_type_id=None, limit=25, offset=0, sort='age'):
+    def _group_of(self, row, snapshots):
+        """
+        What a row is grouped and labelled BY.
+
+        A content type, except for the bridge: every HRM workflow shares one
+        `HRMTaskSnapshot` content type, so grouping on that alone collapsed five
+        distinct queues -- payroll runs, loans, salary advances, attendance
+        regularizations, payment collections -- into a single chip reading
+        "Hrm task snapshot". The task type is the real distinction and the
+        snapshot already carries it.
+        """
+        if row.task_content_type.model != hrm_tasks.SNAPSHOT_MODEL:
+            return (row.task_content_type_id, None)
+        snapshot = snapshots.get(row.task_object_id)
+        task_type = getattr(snapshot, 'task_type', None) if snapshot else None
+        return (row.task_content_type_id, getattr(task_type, 'key', None))
+
+    @staticmethod
+    def _identity(content_type, task_type_key, group, snapshots):
+        """A group's key, label, module and queue URL, for either kind of row."""
+        if task_type_key is None:
+            return {
+                'key': content_type.model,
+                'label': links.label_for(content_type),
+                'module': MODULE_BY_MODEL.get(content_type.model, 'Other'),
+                'queue_url': f"{QUEUE_PATH}?content_type={content_type.id}",
+            }
+
+        # Any row in the group names the same task type, so the first one that
+        # resolved is enough to read its configured label from.
+        snapshot = next(
+            (snapshots.get(row.task_object_id) for row in group
+             if snapshots.get(row.task_object_id) is not None),
+            None,
+        )
+        return {
+            'key': hrm_tasks.group_key(task_type_key),
+            'label': hrm_tasks.label_of(snapshot) if snapshot else (
+                task_type_key.replace('_', ' ').title()
+            ),
+            'module': hrm_tasks.MODULE,
+            'queue_url': (
+                f"{QUEUE_PATH}?content_type={content_type.id}"
+                f"&task_type={task_type_key}"
+            ),
+        }
+
+    def queue(self, content_type_id=None, task_type=None, limit=25, offset=0, sort='age'):
         """One page of actionable approvals, newest-problem-first by default."""
         rows = self.query.actionable()
         if content_type_id is not None:
             rows = [row for row in rows if row.task_content_type_id == content_type_id]
+
+        snapshots = hrm_tasks.snapshots_for(rows)
+
+        # `task_type` narrows a bridge group to its own workflow. Without it the
+        # five bridged queues shared one `content_type`, so clicking "Salary
+        # Advance" listed payroll runs and loans underneath it.
+        if task_type is not None:
+            rows = [
+                row for row in rows
+                if self._group_of(row, snapshots)[1] == task_type
+            ]
 
         if sort == 'age':
             rows.sort(key=lambda row: row.created_at)
@@ -114,32 +181,63 @@ class ApprovalCenterService:
             'total': total,
             'limit': limit,
             'offset': offset,
-            'rows': self._serialise(page),
+            'rows': self._serialise(page, snapshots),
         })
 
     # ------------------------------------------------------------------
 
-    def _serialise(self, rows):
+    def _serialise(self, rows, snapshots=None):
         titles = self._titles_for(rows)
+        snapshots = hrm_tasks.snapshots_for(rows) if snapshots is None else snapshots
         company_id = self.context.company_id
 
         serialised = []
         for row in rows:
             content_type = row.task_content_type
             key = (row.task_content_type_id, row.task_object_id)
+            snapshot = (
+                snapshots.get(row.task_object_id)
+                if content_type.model == hrm_tasks.SNAPSHOT_MODEL else None
+            )
+
+            # The layer's name is the right subtitle for an ERP entity -- it
+            # says which approval step this is. A bridged row's payload says
+            # something the approver cannot get anywhere else on the panel: the
+            # amount, the period, the reason.
+            layer_name = row.layer.name if row.layer else (row.role_type or '')
+
+            if snapshot is not None:
+                label = hrm_tasks.label_of(snapshot)
+                title = hrm_tasks.title_of(snapshot)
+                subtitle = hrm_tasks.subtitle_of(snapshot) or layer_name
+                workflow = hrm_tasks.group_key(snapshot.task_type.key)
+                module = hrm_tasks.MODULE
+                record_id = snapshot.hrm_object_id
+                deep_link = links.render(
+                    hrm_tasks.link_template(snapshot), hrm_tasks.link_values(snapshot),
+                )
+            else:
+                label = links.label_for(content_type)
+                title = titles.get(key) or f"{label} {row.task_object_id}"
+                subtitle = layer_name
+                workflow = content_type.model
+                module = MODULE_BY_MODEL.get(content_type.model, 'Other')
+                record_id = row.task_object_id
+                deep_link = links.deep_link(content_type, row.task_object_id, company_id)
+
             serialised.append({
                 'source': SERVICE,
-                'module': MODULE_BY_MODEL.get(content_type.model, 'Other'),
-                'workflow': content_type.model,
-                'label': links.label_for(content_type),
+                'module': module,
+                'workflow': workflow,
+                'label': label,
                 'approval_id': row.pk,
-                'record_id': row.task_object_id,
-                'title': titles.get(key) or f"{links.label_for(content_type)} {row.task_object_id}",
-                'subtitle': row.layer.name if row.layer else (row.role_type or ''),
+                'record_id': record_id,
+                'title': title,
+                'subtitle': subtitle,
                 'sequence': row.sequence,
                 'requested_at': row.created_at.isoformat() if row.created_at else None,
                 'age_days': self.query.age_days(row),
-                'deep_link': links.deep_link(content_type, row.task_object_id, company_id),
+                'deep_link': deep_link,
                 'actions': {
                     # Advisory only. The engine re-authorises on POST.
                     'approve': f"/api/system-manager/signatory-layer-approval/{row.pk}/approve/",
@@ -161,6 +259,11 @@ class ApprovalCenterService:
         """
         by_content_type = {}
         for row in rows:
+            # Bridged rows are named by `hrm_tasks` from a snapshot that is
+            # already loaded; `str(snapshot)` here would only produce
+            # "salary_advance:412 (pending)" for it to discard.
+            if row.task_content_type.model == hrm_tasks.SNAPSHOT_MODEL:
+                continue
             by_content_type.setdefault(row.task_content_type, set()).add(row.task_object_id)
 
         titles = {}
