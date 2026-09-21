@@ -12,8 +12,8 @@ than one derived at approval.
 What "remaining issuable" means
 -------------------------------
 A GRN line's received quantity is NOT what can be issued. Three things reduce it:
-  1. QC — only the accepted portion is ever released into AVAILABLE; the rest is
-     rejected/scrapped or still sitting in QUARANTINE.
+  1. Release — only the portion this receipt actually put into the AVAILABLE bucket is
+     issuable; the rest was rejected/scrapped or is still sitting in QUARANTINE.
   2. Prior issues — quantity already drawn against this GRN line by approved issues.
   3. Reality — the stock may since have been transferred, adjusted or consumed by a
      free-form issue, so the bucket can hold less than (1) − (2) suggests.
@@ -21,6 +21,20 @@ A GRN line's received quantity is NOT what can be issued. Three things reduce it
 We therefore clamp to the live AVAILABLE balance. Even so this figure is a UI
 affordance, not a lock: the authoritative guards remain the reservation soft-commit at
 submit and the hard availability check in StockMovementService.apply_out.
+
+Why (1) is read off the stock ledger and not off QC accepted quantities
+-----------------------------------------------------------------------
+Stock reaches AVAILABLE by three routes, and only one of them writes a QC line:
+  - QC_RELEASE_IN       — the receive-to-quarantine PO flow (QC lines exist)
+  - REQUISITION_RECEIPT — general items from a requisition: straight into AVAILABLE,
+                          no PO, no QC inspection, by design
+  - PURCHASE_RECEIPT into AVAILABLE — receipts booked directly available (migrated
+                          history), which is the bulk of the existing data
+Deriving the released quantity from ``qc_inspection_lines__accepted_quantity`` only ever
+saw the first route, so every receipt on the other two reported 0 issuable and was
+unusable. The ledger is where all three agree: the net quantity this GRN line moved
+into the AVAILABLE bucket (``quantity_in − quantity_out`` over its AVAILABLE rows,
+which also nets out a receipt reversal).
 """
 
 import logging
@@ -44,6 +58,14 @@ _ZERO = Decimal('0')
 _CONSUMED_STATUSES = [MaterialIssueStatus.APPROVED]
 
 
+def _line_item(grn_line):
+    """
+    The Item a GRN line received. A purchase receipt reaches it through the PO line; a
+    requisition-general receipt has no PO line and carries the item directly.
+    """
+    return grn_line.item or getattr(grn_line.po_line_item, 'item', None)
+
+
 def issuable_grn_lines(grn):
     """
     Per-line issuable feed for a GRN, computed in a bounded number of queries
@@ -51,21 +73,33 @@ def issuable_grn_lines(grn):
 
     Returns a list of dicts for the picker.
     """
-    from inventory_management.stock_management.models import WarehouseStockBalance
+    from inventory_management.stock_management.models import (
+        InventoryStockLedger, WarehouseStockBalance,
+    )
 
     lines = list(
         grn.line_items
         .select_related(
-            'po_line_item__item__base_uom', 'po_line_item__order_unit', 'batch', 'bin',
-        )
-        .annotate(
-            # QC-accepted total for this line (what was ever released to AVAILABLE).
-            qc_accepted=Sum('qc_inspection_lines__accepted_quantity', distinct=False),
+            'po_line_item__item__base_uom', 'po_line_item__order_unit',
+            'item__base_uom', 'batch', 'bin',
         )
         .order_by('line_no')
     )
     if not lines:
         return []
+
+    # What each line actually released into AVAILABLE, in one grouped query over the
+    # ledger. quantity_out nets out a reversal of the receipt; the value-only
+    # VALUE_ADJUSTMENT_OUT rows carry zero on both sides and so cannot distort this.
+    released_by_line = {
+        r['grn_line_id']: (r['qty_in'] or _ZERO) - (r['qty_out'] or _ZERO)
+        for r in (
+            InventoryStockLedger.objects
+            .filter(grn=grn, grn_line__in=lines, stock_status='AVAILABLE')
+            .values('grn_line_id')
+            .annotate(qty_in=Sum('quantity_in'), qty_out=Sum('quantity_out'))
+        )
+    }
 
     # Already issued against these GRN lines, in one grouped query.
     from inventory_management.material_issue.models import MaterialIssueLineSource
@@ -81,12 +115,15 @@ def issuable_grn_lines(grn):
     )
     issued_by_line = {r['grn_line_id']: r['total'] or _ZERO for r in issued_rows}
 
+    # The items this receipt touched. Item lives on the PO line for a purchase receipt and
+    # directly on the GRN line for a requisition-general receipt (which has no PO line).
+    item_ids = {i.pk for i in (_line_item(l) for l in lines) if i is not None}
+
     # Live on-hand per (item, batch, status) in this GRN's warehouse, in one query.
     # QUARANTINE is fetched alongside AVAILABLE purely so we can tell the user WHY a line
     # is not issuable — "still awaiting QC release" and "the stock is gone" look identical
     # from the AVAILABLE bucket alone, and conflating them sends people hunting the wrong
     # problem.
-    item_ids = {l.po_line_item.item_id for l in lines if l.po_line_item_id}
     balance_rows = (
         WarehouseStockBalance.objects
         .filter(
@@ -118,12 +155,12 @@ def issuable_grn_lines(grn):
     out = []
     for line in lines:
         po_line = line.po_line_item
-        item = getattr(po_line, 'item', None)
+        item = _line_item(line)
         if item is None:
             continue
 
         received = line.received_quantity or _ZERO
-        accepted = line.qc_accepted or _ZERO
+        released = released_by_line.get(line.pk, _ZERO)
         already_issued = issued_by_line.get(line.pk, _ZERO)
 
         atp = atp_by_key.get((item.pk, line.batch_id))
@@ -134,7 +171,7 @@ def issuable_grn_lines(grn):
                 (v for (i, _b), v in atp_by_key.items() if i == item.pk), _ZERO,
             )
 
-        remaining = max(_ZERO, accepted - already_issued)
+        remaining = max(_ZERO, released - already_issued)
         remaining_issuable = min(remaining, max(_ZERO, atp))
 
         # Live moving-average unit cost of this item's AVAILABLE stock (what approval will
@@ -152,14 +189,16 @@ def issuable_grn_lines(grn):
         # Tell the UI *why* a line cannot be issued, so it can explain rather than
         # silently disable the row. Each branch names a different thing to go fix.
         quarantined = quarantine_by_item.get(item.pk, _ZERO)
-        if accepted <= _ZERO:
-            reason = 'Not yet inspected by QC'
+        if released <= _ZERO:
+            # Nothing from this line ever reached AVAILABLE. Quarantine tells the user
+            # which of the two very different problems this is.
+            reason = (
+                'Awaiting QC release — stock is still in quarantine'
+                if quarantined > _ZERO else
+                'Not released into available stock'
+            )
         elif remaining <= _ZERO:
             reason = 'Fully issued'
-        elif remaining_issuable <= _ZERO and quarantined > _ZERO:
-            # Accepted on paper but the release cascade has not run — the QC inspection
-            # is still awaiting approval.
-            reason = 'Awaiting QC approval — stock is still in quarantine'
         elif remaining_issuable <= _ZERO:
             reason = 'No stock on hand (moved, adjusted or consumed elsewhere)'
         else:
@@ -176,7 +215,9 @@ def issuable_grn_lines(grn):
             'bin_id': str(line.bin_id) if line.bin_id else None,
             'bin_code': getattr(line.bin, 'code', None),
             'received_quantity': received,
-            'qc_accepted_quantity': accepted,
+            # Net quantity this line put into AVAILABLE — QC release, requisition receipt
+            # or direct purchase receipt, whichever route the receipt took.
+            'released_quantity': released,
             'already_issued': already_issued,
             'remaining_issuable': remaining_issuable,
             'on_hand_atp': max(_ZERO, atp),
@@ -265,7 +306,8 @@ def resolve_grn_sourced_line(issue, *, item_id=None, grn_line_id=None, qty, excl
     from inventory_management.manage_material_recieve.models import GoodsReceiptNoteLineItem
     grn_line = (
         GoodsReceiptNoteLineItem.objects
-        .select_related('po_line_item__item', 'po_line_item__tagged_requisition_line')
+        .select_related('po_line_item__item', 'po_line_item__tagged_requisition_line',
+                        'item', 'requisition_line')
         .get(pk=grn_line_id)
     )
     return grn_line, row
@@ -331,7 +373,8 @@ class MaterialIssueGrnService:
         grn_lines = {
             str(l.pk): l for l in GoodsReceiptNoteLineItem.objects
             .filter(pk__in=[row['grn_line_id'] for row, _r, _q in validated])
-            .select_related('po_line_item__item', 'po_line_item__tagged_requisition_line')
+            .select_related('po_line_item__item', 'po_line_item__tagged_requisition_line',
+                            'item', 'requisition_line')
         }
 
         # Resolve the requisition line each GRN-sourced line ultimately fulfils
@@ -342,8 +385,11 @@ class MaterialIssueGrnService:
         req_line_by_grn_line = {}
         distinct_requisition_ids = set()
         for row, _raw, _qty in validated:
-            po_line = grn_lines[row['grn_line_id']].po_line_item
-            req_line = getattr(po_line, 'tagged_requisition_line', None)
+            grn_line = grn_lines[row['grn_line_id']]
+            # A requisition-general line names its requisition line directly; a purchase
+            # line backtracks GRN ← PO line ← tagged requisition line.
+            req_line = grn_line.requisition_line or getattr(
+                grn_line.po_line_item, 'tagged_requisition_line', None)
             req_line_by_grn_line[row['grn_line_id']] = req_line
             if req_line is not None:
                 distinct_requisition_ids.add(req_line.requisition_id)
@@ -360,8 +406,9 @@ class MaterialIssueGrnService:
             # whose lines span multiple requisitions keeps the header null; the per-line
             # requisition_line below still drives fulfilment correctly in either case.
             requisition_id=(
-                next(iter(distinct_requisition_ids))
-                if len(distinct_requisition_ids) == 1 else None
+                grn.requisition_id
+                or (next(iter(distinct_requisition_ids))
+                    if len(distinct_requisition_ids) == 1 else None)
             ),
             status=MaterialIssueStatus.DRAFT,
             issue_date=issue_date or timezone.now().date(),
@@ -378,7 +425,7 @@ class MaterialIssueGrnService:
             MaterialIssueLineItem(
                 material_issue=issue,
                 line_no=idx,
-                item=grn_line.po_line_item.item,
+                item=_line_item(grn_line),
                 quantity=qty,
                 entered_quantity=qty,
                 bin_id=raw.get('bin_id') or row['bin_id'],
@@ -387,7 +434,7 @@ class MaterialIssueGrnService:
                 # The provenance IS the reason this document exists — record it up front
                 # rather than deriving it at approval.
                 grn_line=grn_line,
-                purchase_order_line=grn_line.po_line_item,
+                purchase_order_line=grn_line.po_line_item,  # NULL on a requisition-general line
                 # GRN ← PO ← requisition backtrack, so approval updates the requisition's
                 # issued_quantity / issue_status (and budget/BOQ consumption, which also
                 # reads requisition_line).
