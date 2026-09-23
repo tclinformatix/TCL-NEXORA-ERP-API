@@ -112,7 +112,7 @@ class RiskAnalyticsAPITestCase(PlanningAPITestBase):
         self._make_risk(ref='RISK-A')
         self._make_risk(prob=1, impact=1, cost='0', ref='RISK-B')
         url = reverse('project_management:risk-analytics-matrix')
-        resp = self.client.get(url, {'company_id': self.company_01.id})
+        resp = self.client.get(url, {'company_id': self.company_01.id, 'project': self.project.project_code})
         self.assertEqual(resp.status_code, status.HTTP_200_OK, resp.data)
         self.assertEqual(resp.data['total'], 2)
         self.assertEqual(len(resp.data['cells']), 25)  # full 5×5 grid
@@ -120,7 +120,7 @@ class RiskAnalyticsAPITestCase(PlanningAPITestBase):
     def test_exposure_endpoint(self):
         self._make_risk(cost='1000', ref='RISK-A')
         url = reverse('project_management:risk-analytics-exposure')
-        resp = self.client.get(url, {'company_id': self.company_01.id})
+        resp = self.client.get(url, {'company_id': self.company_01.id, 'project': self.project.project_code})
         self.assertEqual(resp.status_code, status.HTTP_200_OK, resp.data)
         self.assertIn('score_exposure', resp.data)
         self.assertIn('top_risks', resp.data)

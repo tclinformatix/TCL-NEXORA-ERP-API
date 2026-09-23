@@ -101,7 +101,9 @@ class HRMLeaveSyncTestCase(PlanningAPITestBase):
         svc.client.get.return_value = resp
 
         stats = svc.sync_leave(triggered_by='manual')
-        self.assertEqual(stats['created'], 2)  # 2-day window
+        # one leave RECORD was pulled; the 2-day window it materialises is
+        # asserted on the rows below (stats counts records, not days).
+        self.assertEqual(stats['created'], 1)
         rows = ResourceAvailability.objects.filter(resource=self.resource, source='hrm_leave')
         self.assertEqual(rows.count(), 2)
         self.assertTrue(all(r.reason == 'leave' for r in rows))

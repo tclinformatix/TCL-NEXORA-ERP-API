@@ -19,11 +19,16 @@ logger = logging.getLogger(__name__)
 
 
 def _vmsg(e):
-    if hasattr(e, "message_dict") and e.message_dict:
-        return " | ".join(f"{f}: {'; '.join(str(m) for m in msgs)}" for f, msgs in e.message_dict.items())
-    if hasattr(e, "messages"):
-        return " ".join(str(m) for m in e.messages)
-    return str(e)
+    """
+    Human-readable text for a validation error.
+
+    Django's ValidationError carries `message_dict`/`messages`; DRF's carries
+    `.detail` and neither of those, so this used to fall through to `str(e)` and
+    put a raw repr in front of the user -- a create with a missing field showed
+    "{'manager': [ErrorDetail(string='This field may not be null.', code='null')]}".
+    `flatten_error` already understands both shapes.
+    """
+    return flatten_error(e)
 
 
 class SkillViewSet(viewsets.ViewSet):
@@ -33,7 +38,7 @@ class SkillViewSet(viewsets.ViewSet):
     def utils(self):
         return SkillUtils(self.request)
     
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
     def utility_information(self, request):
         try:
@@ -44,7 +49,7 @@ class SkillViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching utils. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error fetching utils. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-skills', permission_classes=[IsAuthenticated])
     def fetch_skills(self, request):
         try:
@@ -55,7 +60,7 @@ class SkillViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching skills. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error fetching skills. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='get-skill', permission_classes=[IsAuthenticated])
     def get_skill(self, request, pk=None):
         try:
@@ -66,7 +71,7 @@ class SkillViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching skill {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error fetching skill. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'create')
+    @require_hrm_permission(FEATURE, 'create')
     @action(detail=False, methods=['POST'], url_path='create-skill', permission_classes=[IsAuthenticated])
     def create_skill(self, request):
         try:
@@ -77,7 +82,7 @@ class SkillViewSet(viewsets.ViewSet):
             logger.error(f"Error creating skill. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error creating skill. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'update')
+    @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-skill', permission_classes=[IsAuthenticated])
     def update_skill(self, request, pk=None):
         try:
@@ -90,7 +95,7 @@ class SkillViewSet(viewsets.ViewSet):
             logger.error(f"Error updating skill {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error updating skill. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'delete')
+    @require_hrm_permission(FEATURE, 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-skill', permission_classes=[IsAuthenticated])
     def delete_skill(self, request, pk=None):
         try:
@@ -105,7 +110,7 @@ class SkillViewSet(viewsets.ViewSet):
             logger.error(f"Error deleting skill {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error deleting skill. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'audit-view')
     @action(detail=True, methods=['GET'], url_path='get-skill-history', permission_classes=[IsAuthenticated])
     def get_skill_history(self, request, pk=None):
         try:
@@ -116,7 +121,7 @@ class SkillViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching skill history {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error fetching skill history. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'audit-view-model')
     @action(detail=False, methods=['GET'], url_path='get-skill-model-history', permission_classes=[IsAuthenticated])
     def get_skill_model_history(self, request):
         try:

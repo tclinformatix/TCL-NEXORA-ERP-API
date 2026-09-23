@@ -31,11 +31,16 @@ FEATURE = 'pf-reports'
 
 
 def _vmsg(e):
-    if hasattr(e, "message_dict") and e.message_dict:
-        return " | ".join(f"{f}: {'; '.join(str(m) for m in msgs)}" for f, msgs in e.message_dict.items())
-    if hasattr(e, "messages"):
-        return " ".join(str(m) for m in e.messages)
-    return str(e)
+    """
+    Human-readable text for a validation error.
+
+    Django's ValidationError carries `message_dict`/`messages`; DRF's carries
+    `.detail` and neither of those, so this used to fall through to `str(e)` and
+    put a raw repr in front of the user -- a create with a missing field showed
+    "{'manager': [ErrorDetail(string='This field may not be null.', code='null')]}".
+    `flatten_error` already understands both shapes.
+    """
+    return flatten_error(e)
 
 
 class ReportViewSet(viewsets.ViewSet):
@@ -46,7 +51,7 @@ class ReportViewSet(viewsets.ViewSet):
     def utils(self):
         return ReportUtils(self.request)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='catalogue', permission_classes=[IsAuthenticated])
     def catalogue(self, request):
         """Permission-filtered report list: ``?category=&company_id=&search=``."""
@@ -58,7 +63,7 @@ class ReportViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching report catalogue. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='schema', permission_classes=[IsAuthenticated])
     def schema(self, request, pk=None):
         """Params schema for a report (``pk`` = report code)."""
@@ -70,7 +75,7 @@ class ReportViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching report schema {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'generate')
+    @require_hrm_permission(FEATURE, 'generate')
     @action(detail=False, methods=['POST'], url_path='run', permission_classes=[IsAuthenticated])
     def run(self, request):
         """Run a report: body ``{code, params}`` → snapshot (sync ``done``, or ``queued`` → 202)."""
@@ -88,7 +93,7 @@ class ReportViewSet(viewsets.ViewSet):
             logger.error(f"Error running report. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='snapshots', permission_classes=[IsAuthenticated])
     def fetch_snapshots(self, request):
         """Snapshot history: ``?code=&scope=&status=``."""
@@ -100,7 +105,7 @@ class ReportViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching report snapshots. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='get-snapshot', permission_classes=[IsAuthenticated])
     def get_snapshot(self, request, pk=None):
         """Poll a single snapshot by id (result_json + status)."""
@@ -112,7 +117,7 @@ class ReportViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching snapshot {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'export')
+    @require_hrm_permission(FEATURE, 'export')
     @action(detail=True, methods=['GET'], url_path='export', permission_classes=[IsAuthenticated])
     def export(self, request, pk=None):
         """Export a done snapshot: ``?export_format=json|csv|xlsx|pdf`` (NB: not ``format``)."""
@@ -141,7 +146,7 @@ class ReportDefinitionViewSet(viewsets.ViewSet):
     def utils(self):
         return ReportDefinitionUtils(self.request)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-definitions', permission_classes=[IsAuthenticated])
     def fetch_definitions(self, request):
         try:
@@ -152,7 +157,7 @@ class ReportDefinitionViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching report definitions. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='get-definition', permission_classes=[IsAuthenticated])
     def get_definition(self, request, pk=None):
         try:
@@ -163,7 +168,7 @@ class ReportDefinitionViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching report definition {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'manage-definitions')
+    @require_hrm_permission(FEATURE, 'manage-definitions')
     @action(detail=False, methods=['POST'], url_path='create-definition', permission_classes=[IsAuthenticated])
     def create_definition(self, request):
         try:
@@ -174,7 +179,7 @@ class ReportDefinitionViewSet(viewsets.ViewSet):
             logger.error(f"Error creating report definition. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'manage-definitions')
+    @require_hrm_permission(FEATURE, 'manage-definitions')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-definition', permission_classes=[IsAuthenticated])
     def update_definition(self, request, pk=None):
         try:
@@ -187,7 +192,7 @@ class ReportDefinitionViewSet(viewsets.ViewSet):
             logger.error(f"Error updating report definition {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'manage-definitions')
+    @require_hrm_permission(FEATURE, 'manage-definitions')
     @action(detail=True, methods=['DELETE'], url_path='delete-definition', permission_classes=[IsAuthenticated])
     def delete_definition(self, request, pk=None):
         try:
@@ -201,7 +206,7 @@ class ReportDefinitionViewSet(viewsets.ViewSet):
             logger.error(f"Error deleting report definition {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'audit-view')
     @action(detail=True, methods=['GET'], url_path='get-definition-history', permission_classes=[IsAuthenticated])
     def get_definition_history(self, request, pk=None):
         try:
@@ -212,7 +217,7 @@ class ReportDefinitionViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching report definition history {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'audit-view-model')
     @action(detail=False, methods=['GET'], url_path='get-definition-model-history', permission_classes=[IsAuthenticated])
     def get_definition_model_history(self, request):
         try:
@@ -230,7 +235,7 @@ class ReportScheduleViewSet(viewsets.ViewSet):
     def utils(self):
         return ReportScheduleUtils(self.request)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-schedules', permission_classes=[IsAuthenticated])
     def fetch_schedules(self, request):
         try:
@@ -241,7 +246,7 @@ class ReportScheduleViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching report schedules. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='get-schedule', permission_classes=[IsAuthenticated])
     def get_schedule(self, request, pk=None):
         try:
@@ -252,7 +257,7 @@ class ReportScheduleViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching report schedule {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'schedule')
+    @require_hrm_permission(FEATURE, 'schedule')
     @action(detail=False, methods=['POST'], url_path='create-schedule', permission_classes=[IsAuthenticated])
     def create_schedule(self, request):
         try:
@@ -263,7 +268,7 @@ class ReportScheduleViewSet(viewsets.ViewSet):
             logger.error(f"Error creating report schedule. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'schedule')
+    @require_hrm_permission(FEATURE, 'schedule')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-schedule', permission_classes=[IsAuthenticated])
     def update_schedule(self, request, pk=None):
         try:
@@ -276,7 +281,7 @@ class ReportScheduleViewSet(viewsets.ViewSet):
             logger.error(f"Error updating report schedule {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'schedule')
+    @require_hrm_permission(FEATURE, 'schedule')
     @action(detail=True, methods=['DELETE'], url_path='delete-schedule', permission_classes=[IsAuthenticated])
     def delete_schedule(self, request, pk=None):
         try:
@@ -287,7 +292,7 @@ class ReportScheduleViewSet(viewsets.ViewSet):
             logger.error(f"Error deleting report schedule {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'schedule')
+    @require_hrm_permission(FEATURE, 'schedule')
     @action(detail=True, methods=['POST'], url_path='run-now', permission_classes=[IsAuthenticated])
     def run_now(self, request, pk=None):
         try:
@@ -298,7 +303,7 @@ class ReportScheduleViewSet(viewsets.ViewSet):
             logger.error(f"Error triggering report schedule {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'audit-view')
     @action(detail=True, methods=['GET'], url_path='get-schedule-history', permission_classes=[IsAuthenticated])
     def get_schedule_history(self, request, pk=None):
         try:
@@ -309,7 +314,7 @@ class ReportScheduleViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching report schedule history {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'audit-view-model')
     @action(detail=False, methods=['GET'], url_path='get-schedule-model-history', permission_classes=[IsAuthenticated])
     def get_schedule_model_history(self, request):
         try:

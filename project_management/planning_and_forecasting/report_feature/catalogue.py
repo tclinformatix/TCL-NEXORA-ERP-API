@@ -28,48 +28,9 @@ _CATEGORY_PERMISSION = {
 # Declared-but-not-yet-implemented reports (code, title, category). Providers for
 # these arrive incrementally; until then they are seeded is_active=False.
 PROVIDERLESS = [
-    # Executive
-    ('executive_dashboard', 'Executive Dashboard', 'executive'),
-    # Planning
-    ('calendar_utilisation_report', 'Calendar Utilisation Report', 'planning'),
-    # Progress
-    ('daily_progress_report', 'Daily Progress Report', 'progress'),
-    ('weekly_progress_report', 'Weekly Progress Report', 'progress'),
-    ('monthly_progress_report', 'Monthly Progress Report', 'progress'),
-    ('time_tracking_report', 'Time Tracking Report', 'progress'),
-    ('timesheet_analysis', 'Timesheet Analysis', 'progress'),
-    # Financial
-    ('cpi_report', 'CPI Report', 'financial'),
-    ('spi_report', 'SPI Report', 'financial'),
-    ('eac_report', 'Estimate at Completion (EAC)', 'financial'),
-    ('etc_report', 'Estimate to Complete (ETC)', 'financial'),
-    ('vac_report', 'Variance at Completion (VAC)', 'financial'),
-    ('procurement_cost_report', 'Procurement Cost Report', 'financial'),
-    ('labor_cost_analysis', 'Labor Cost Analysis', 'financial'),
-    ('profitability_analysis', 'Profitability Analysis', 'financial'),
-    # Resource
-    ('team_workload', 'Team Workload', 'resource'),
-    ('department_workload', 'Department Workload', 'resource'),
-    ('skill_utilisation', 'Skill Utilisation', 'resource'),
-    ('equipment_utilisation', 'Equipment Utilisation', 'resource'),
-    ('asset_usage', 'Asset Usage', 'resource'),
-    # Risk
-    ('risk_trend', 'Risk Trend', 'risk'),
-    # Quality
-    ('qa_dashboard', 'QA Dashboard', 'quality'),
-    ('qc_dashboard', 'QC Dashboard', 'quality'),
-    # Forecast
-    ('resource_forecast', 'Resource Forecast', 'forecast'),
-    ('cashflow_forecast', 'Cash Flow Forecast', 'forecast'),
-    ('schedule_variance_forecast', 'Schedule Variance Forecast', 'forecast'),
-    ('productivity_forecast', 'Productivity Forecast', 'forecast'),
-    # Executive KPI
-    ('department_kpi_dashboard', 'Department KPI Dashboard', 'kpi'),
-    ('team_kpi_dashboard', 'Team KPI Dashboard', 'kpi'),
-    ('individual_kpi_dashboard', 'Individual KPI Dashboard', 'kpi'),
-    ('sla_dashboard', 'SLA Dashboard', 'kpi'),
-    ('productivity_dashboard', 'Productivity Dashboard', 'kpi'),
-    ('efficiency_dashboard', 'Efficiency Dashboard', 'kpi'),
+    # Every catalogue code now has a provider. Codes listed here are seeded with
+    # is_active=False; keep the list in step when a new code is declared ahead of
+    # the provider that will serve it.
 ]
 
 _DEFAULT_PARAMS = {'company_id': {'type': 'string', 'required': True, 'label': 'Company'},

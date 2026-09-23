@@ -38,11 +38,16 @@ FEATURE = 'quality-planning'
 
 
 def _vmsg(e):
-    if hasattr(e, "message_dict") and e.message_dict:
-        return " | ".join(f"{f}: {'; '.join(str(m) for m in msgs)}" for f, msgs in e.message_dict.items())
-    if hasattr(e, "messages"):
-        return " ".join(str(m) for m in e.messages)
-    return str(e)
+    """
+    Human-readable text for a validation error.
+
+    Django's ValidationError carries `message_dict`/`messages`; DRF's carries
+    `.detail` and neither of those, so this used to fall through to `str(e)` and
+    put a raw repr in front of the user -- a create with a missing field showed
+    "{'manager': [ErrorDetail(string='This field may not be null.', code='null')]}".
+    `flatten_error` already understands both shapes.
+    """
+    return flatten_error(e)
 
 
 class QualityStandardViewSet(viewsets.ViewSet):
@@ -52,7 +57,7 @@ class QualityStandardViewSet(viewsets.ViewSet):
     def utils(self):
         return QualityStandardUtils(self.request)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-standards', permission_classes=[IsAuthenticated])
     def fetch_standards(self, request):
         try:
@@ -63,7 +68,7 @@ class QualityStandardViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching quality standards. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='get-standard', permission_classes=[IsAuthenticated])
     def get_standard(self, request, pk=None):
         try:
@@ -74,7 +79,7 @@ class QualityStandardViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching standard {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error fetching standard. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'create')
+    @require_hrm_permission(FEATURE, 'create')
     @action(detail=False, methods=['POST'], url_path='create-standard', permission_classes=[IsAuthenticated])
     def create_standard(self, request):
         try:
@@ -85,7 +90,7 @@ class QualityStandardViewSet(viewsets.ViewSet):
             logger.error(f"Error creating standard. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'update')
+    @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-standard', permission_classes=[IsAuthenticated])
     def update_standard(self, request, pk=None):
         try:
@@ -98,7 +103,7 @@ class QualityStandardViewSet(viewsets.ViewSet):
             logger.error(f"Error updating standard {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'delete')
+    @require_hrm_permission(FEATURE, 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-standard', permission_classes=[IsAuthenticated])
     def delete_standard(self, request, pk=None):
         try:
@@ -111,7 +116,7 @@ class QualityStandardViewSet(viewsets.ViewSet):
             logger.error(f"Error deleting standard {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error deleting standard. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'audit-view')
     @action(detail=True, methods=['GET'], url_path='get-standard-history', permission_classes=[IsAuthenticated])
     def get_standard_history(self, request, pk=None):
         try:
@@ -122,7 +127,7 @@ class QualityStandardViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching standard history {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error fetching standard history. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'audit-view-model')
     @action(detail=False, methods=['GET'], url_path='get-standard-model-history', permission_classes=[IsAuthenticated])
     def get_standard_model_history(self, request):
         try:
@@ -139,7 +144,7 @@ class QualityPlanViewSet(viewsets.ViewSet):
     def utils(self):
         return QualityPlanUtils(self.request)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-plans', permission_classes=[IsAuthenticated])
     def fetch_plans(self, request):
         try:
@@ -150,7 +155,7 @@ class QualityPlanViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching quality plans. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='get-plan', permission_classes=[IsAuthenticated])
     def get_plan(self, request, pk=None):
         try:
@@ -161,7 +166,7 @@ class QualityPlanViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching plan {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error fetching plan. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'create')
+    @require_hrm_permission(FEATURE, 'create')
     @action(detail=False, methods=['POST'], url_path='create-plan', permission_classes=[IsAuthenticated])
     def create_plan(self, request):
         try:
@@ -172,7 +177,7 @@ class QualityPlanViewSet(viewsets.ViewSet):
             logger.error(f"Error creating plan. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'update')
+    @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-plan', permission_classes=[IsAuthenticated])
     def update_plan(self, request, pk=None):
         try:
@@ -185,7 +190,7 @@ class QualityPlanViewSet(viewsets.ViewSet):
             logger.error(f"Error updating plan {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'delete')
+    @require_hrm_permission(FEATURE, 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-plan', permission_classes=[IsAuthenticated])
     def delete_plan(self, request, pk=None):
         try:
@@ -198,7 +203,7 @@ class QualityPlanViewSet(viewsets.ViewSet):
             logger.error(f"Error deleting plan {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error deleting plan. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'audit-view')
     @action(detail=True, methods=['GET'], url_path='get-plan-history', permission_classes=[IsAuthenticated])
     def get_plan_history(self, request, pk=None):
         try:
@@ -209,7 +214,7 @@ class QualityPlanViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching plan history {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error fetching plan history. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'audit-view-model')
     @action(detail=False, methods=['GET'], url_path='get-plan-model-history', permission_classes=[IsAuthenticated])
     def get_plan_model_history(self, request):
         try:
@@ -226,7 +231,7 @@ class AcceptanceCriterionViewSet(viewsets.ViewSet):
     def utils(self):
         return AcceptanceCriterionUtils(self.request)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-criteria', permission_classes=[IsAuthenticated])
     def fetch_criteria(self, request):
         try:
@@ -237,7 +242,7 @@ class AcceptanceCriterionViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching acceptance criteria. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='gate', permission_classes=[IsAuthenticated])
     def gate(self, request):
         try:
@@ -248,7 +253,7 @@ class AcceptanceCriterionViewSet(viewsets.ViewSet):
             logger.error(f"Error evaluating acceptance gate. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='get-criterion', permission_classes=[IsAuthenticated])
     def get_criterion(self, request, pk=None):
         try:
@@ -261,7 +266,7 @@ class AcceptanceCriterionViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching criterion {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error fetching criterion. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'create')
+    @require_hrm_permission(FEATURE, 'create')
     @action(detail=False, methods=['POST'], url_path='create-criterion', permission_classes=[IsAuthenticated])
     def create_criterion(self, request):
         try:
@@ -272,7 +277,7 @@ class AcceptanceCriterionViewSet(viewsets.ViewSet):
             logger.error(f"Error creating criterion. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'update')
+    @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-criterion', permission_classes=[IsAuthenticated])
     def update_criterion(self, request, pk=None):
         try:
@@ -285,7 +290,7 @@ class AcceptanceCriterionViewSet(viewsets.ViewSet):
             logger.error(f"Error updating criterion {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'update')
+    @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['POST'], url_path='verify', permission_classes=[IsAuthenticated])
     def verify(self, request, pk=None):
         try:
@@ -298,7 +303,7 @@ class AcceptanceCriterionViewSet(viewsets.ViewSet):
             logger.error(f"Error verifying criterion {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'update')
+    @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['POST'], url_path='waive', permission_classes=[IsAuthenticated])
     def waive(self, request, pk=None):
         try:
@@ -311,7 +316,7 @@ class AcceptanceCriterionViewSet(viewsets.ViewSet):
             logger.error(f"Error waiving criterion {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'delete')
+    @require_hrm_permission(FEATURE, 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-criterion', permission_classes=[IsAuthenticated])
     def delete_criterion(self, request, pk=None):
         try:
@@ -324,7 +329,7 @@ class AcceptanceCriterionViewSet(viewsets.ViewSet):
             logger.error(f"Error deleting criterion {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error deleting criterion. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'audit-view')
     @action(detail=True, methods=['GET'], url_path='get-criterion-history', permission_classes=[IsAuthenticated])
     def get_criterion_history(self, request, pk=None):
         try:
@@ -335,7 +340,7 @@ class AcceptanceCriterionViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching criterion history {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error fetching criterion history. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'audit-view-model')
     @action(detail=False, methods=['GET'], url_path='get-criterion-model-history', permission_classes=[IsAuthenticated])
     def get_criterion_model_history(self, request):
         try:
@@ -352,7 +357,7 @@ class DefectViewSet(viewsets.ViewSet):
     def utils(self):
         return DefectUtils(self.request)
     
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
     def utility_information(self, request):
         try:
@@ -363,7 +368,7 @@ class DefectViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching utils. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-defects', permission_classes=[IsAuthenticated])
     def fetch_defects(self, request):
         try:
@@ -374,7 +379,7 @@ class DefectViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching defects. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='get-defect', permission_classes=[IsAuthenticated])
     def get_defect(self, request, pk=None):
         try:
@@ -385,7 +390,7 @@ class DefectViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching defect {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error fetching defect. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'create')
+    @require_hrm_permission(FEATURE, 'create')
     @action(detail=False, methods=['POST'], url_path='create-defect', permission_classes=[IsAuthenticated])
     def create_defect(self, request):
         try:
@@ -396,7 +401,7 @@ class DefectViewSet(viewsets.ViewSet):
             logger.error(f"Error creating defect. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'update')
+    @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-defect', permission_classes=[IsAuthenticated])
     def update_defect(self, request, pk=None):
         try:
@@ -409,7 +414,7 @@ class DefectViewSet(viewsets.ViewSet):
             logger.error(f"Error updating defect {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'transition')
+    @require_hrm_permission(FEATURE, 'transition')
     @action(detail=True, methods=['POST'], url_path='transition', permission_classes=[IsAuthenticated])
     def transition(self, request, pk=None):
         try:
@@ -422,7 +427,7 @@ class DefectViewSet(viewsets.ViewSet):
             logger.error(f"Error transitioning defect {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'delete')
+    @require_hrm_permission(FEATURE, 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-defect', permission_classes=[IsAuthenticated])
     def delete_defect(self, request, pk=None):
         try:
@@ -435,7 +440,7 @@ class DefectViewSet(viewsets.ViewSet):
             logger.error(f"Error deleting defect {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error deleting defect. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'audit-view')
     @action(detail=True, methods=['GET'], url_path='get-defect-history', permission_classes=[IsAuthenticated])
     def get_defect_history(self, request, pk=None):
         try:
@@ -446,7 +451,7 @@ class DefectViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching defect history {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error fetching defect history. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'audit-view-model')
     @action(detail=False, methods=['GET'], url_path='get-defect-model-history', permission_classes=[IsAuthenticated])
     def get_defect_model_history(self, request):
         try:
@@ -463,7 +468,7 @@ class InspectionPlanViewSet(viewsets.ViewSet):
     def utils(self):
         return InspectionPlanUtils(self.request)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-plans', permission_classes=[IsAuthenticated])
     def fetch_plans(self, request):
         try:
@@ -474,7 +479,7 @@ class InspectionPlanViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching inspection plans. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='get-plan', permission_classes=[IsAuthenticated])
     def get_plan(self, request, pk=None):
         try:
@@ -485,7 +490,7 @@ class InspectionPlanViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching inspection plan {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error fetching inspection plan. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'create')
+    @require_hrm_permission(FEATURE, 'create')
     @action(detail=False, methods=['POST'], url_path='create-plan', permission_classes=[IsAuthenticated])
     def create_plan(self, request):
         try:
@@ -496,7 +501,7 @@ class InspectionPlanViewSet(viewsets.ViewSet):
             logger.error(f"Error creating inspection plan. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'update')
+    @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-plan', permission_classes=[IsAuthenticated])
     def update_plan(self, request, pk=None):
         try:
@@ -509,7 +514,7 @@ class InspectionPlanViewSet(viewsets.ViewSet):
             logger.error(f"Error updating inspection plan {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'delete')
+    @require_hrm_permission(FEATURE, 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-plan', permission_classes=[IsAuthenticated])
     def delete_plan(self, request, pk=None):
         try:
@@ -522,7 +527,7 @@ class InspectionPlanViewSet(viewsets.ViewSet):
             logger.error(f"Error deleting inspection plan {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error deleting inspection plan. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='fetch-items', permission_classes=[IsAuthenticated])
     def fetch_items(self, request, pk=None):
         try:
@@ -533,7 +538,7 @@ class InspectionPlanViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching items {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'update')
+    @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['POST'], url_path='add-item', permission_classes=[IsAuthenticated])
     def add_item(self, request, pk=None):
         try:
@@ -546,7 +551,7 @@ class InspectionPlanViewSet(viewsets.ViewSet):
             logger.error(f"Error adding item to {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'update')
+    @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-item', permission_classes=[IsAuthenticated])
     def update_item(self, request, pk=None):
         try:
@@ -559,7 +564,7 @@ class InspectionPlanViewSet(viewsets.ViewSet):
             logger.error(f"Error updating item {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'delete')
+    @require_hrm_permission(FEATURE, 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-item', permission_classes=[IsAuthenticated])
     def delete_item(self, request, pk=None):
         try:
@@ -570,7 +575,7 @@ class InspectionPlanViewSet(viewsets.ViewSet):
             logger.error(f"Error deleting item {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'audit-view')
     @action(detail=True, methods=['GET'], url_path='get-plan-history', permission_classes=[IsAuthenticated])
     def get_plan_history(self, request, pk=None):
         try:
@@ -581,7 +586,7 @@ class InspectionPlanViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching plan history {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'audit-view-model')
     @action(detail=False, methods=['GET'], url_path='get-plan-model-history', permission_classes=[IsAuthenticated])
     def get_plan_model_history(self, request):
         try:
@@ -598,7 +603,7 @@ class TestPlanViewSet(viewsets.ViewSet):
     def utils(self):
         return TestPlanUtils(self.request)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-plans', permission_classes=[IsAuthenticated])
     def fetch_plans(self, request):
         try:
@@ -609,7 +614,7 @@ class TestPlanViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching test plans. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='get-plan', permission_classes=[IsAuthenticated])
     def get_plan(self, request, pk=None):
         try:
@@ -620,7 +625,7 @@ class TestPlanViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching test plan {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error fetching test plan. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'create')
+    @require_hrm_permission(FEATURE, 'create')
     @action(detail=False, methods=['POST'], url_path='create-plan', permission_classes=[IsAuthenticated])
     def create_plan(self, request):
         try:
@@ -631,7 +636,7 @@ class TestPlanViewSet(viewsets.ViewSet):
             logger.error(f"Error creating test plan. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'update')
+    @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-plan', permission_classes=[IsAuthenticated])
     def update_plan(self, request, pk=None):
         try:
@@ -644,7 +649,7 @@ class TestPlanViewSet(viewsets.ViewSet):
             logger.error(f"Error updating test plan {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'delete')
+    @require_hrm_permission(FEATURE, 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-plan', permission_classes=[IsAuthenticated])
     def delete_plan(self, request, pk=None):
         try:
@@ -657,7 +662,7 @@ class TestPlanViewSet(viewsets.ViewSet):
             logger.error(f"Error deleting test plan {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error deleting test plan. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='fetch-cases', permission_classes=[IsAuthenticated])
     def fetch_cases(self, request, pk=None):
         try:
@@ -668,7 +673,7 @@ class TestPlanViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching cases {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'update')
+    @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['POST'], url_path='add-case', permission_classes=[IsAuthenticated])
     def add_case(self, request, pk=None):
         try:
@@ -681,7 +686,7 @@ class TestPlanViewSet(viewsets.ViewSet):
             logger.error(f"Error adding case to {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'update')
+    @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-case', permission_classes=[IsAuthenticated])
     def update_case(self, request, pk=None):
         try:
@@ -694,7 +699,7 @@ class TestPlanViewSet(viewsets.ViewSet):
             logger.error(f"Error updating case {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'delete')
+    @require_hrm_permission(FEATURE, 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-case', permission_classes=[IsAuthenticated])
     def delete_case(self, request, pk=None):
         try:
@@ -705,7 +710,7 @@ class TestPlanViewSet(viewsets.ViewSet):
             logger.error(f"Error deleting case {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'audit-view')
     @action(detail=True, methods=['GET'], url_path='get-plan-history', permission_classes=[IsAuthenticated])
     def get_plan_history(self, request, pk=None):
         try:
@@ -716,7 +721,7 @@ class TestPlanViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching test plan history {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'audit-view-model')
     @action(detail=False, methods=['GET'], url_path='get-plan-model-history', permission_classes=[IsAuthenticated])
     def get_plan_model_history(self, request):
         try:
@@ -733,7 +738,7 @@ class InspectionViewSet(viewsets.ViewSet):
     def utils(self):
         return InspectionUtils(self.request)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-inspections', permission_classes=[IsAuthenticated])
     def fetch_inspections(self, request):
         try:
@@ -744,7 +749,7 @@ class InspectionViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching inspections. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='get-inspection', permission_classes=[IsAuthenticated])
     def get_inspection(self, request, pk=None):
         try:
@@ -755,7 +760,7 @@ class InspectionViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching inspection {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error fetching inspection. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'create')
+    @require_hrm_permission(FEATURE, 'create')
     @action(detail=False, methods=['POST'], url_path='create-inspection', permission_classes=[IsAuthenticated])
     def create_inspection(self, request):
         try:
@@ -766,7 +771,7 @@ class InspectionViewSet(viewsets.ViewSet):
             logger.error(f"Error creating inspection. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'update')
+    @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-inspection', permission_classes=[IsAuthenticated])
     def update_inspection(self, request, pk=None):
         try:
@@ -779,7 +784,7 @@ class InspectionViewSet(viewsets.ViewSet):
             logger.error(f"Error updating inspection {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'delete')
+    @require_hrm_permission(FEATURE, 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-inspection', permission_classes=[IsAuthenticated])
     def delete_inspection(self, request, pk=None):
         try:
@@ -790,7 +795,7 @@ class InspectionViewSet(viewsets.ViewSet):
             logger.error(f"Error deleting inspection {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'audit-view')
     @action(detail=True, methods=['GET'], url_path='get-inspection-history', permission_classes=[IsAuthenticated])
     def get_inspection_history(self, request, pk=None):
         try:
@@ -801,7 +806,7 @@ class InspectionViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching inspection history {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'audit-view-model')
     @action(detail=False, methods=['GET'], url_path='get-inspection-model-history', permission_classes=[IsAuthenticated])
     def get_inspection_model_history(self, request):
         try:
@@ -818,7 +823,7 @@ class ChecklistViewSet(viewsets.ViewSet):
     def utils(self):
         return ChecklistUtils(self.request)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-checklists', permission_classes=[IsAuthenticated])
     def fetch_checklists(self, request):
         try:
@@ -829,7 +834,7 @@ class ChecklistViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching checklists. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='get-checklist', permission_classes=[IsAuthenticated])
     def get_checklist(self, request, pk=None):
         try:
@@ -840,7 +845,7 @@ class ChecklistViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching checklist {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error fetching checklist. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'create')
+    @require_hrm_permission(FEATURE, 'create')
     @action(detail=False, methods=['POST'], url_path='create-checklist', permission_classes=[IsAuthenticated])
     def create_checklist(self, request):
         try:
@@ -851,7 +856,7 @@ class ChecklistViewSet(viewsets.ViewSet):
             logger.error(f"Error creating checklist. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'update')
+    @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-checklist', permission_classes=[IsAuthenticated])
     def update_checklist(self, request, pk=None):
         try:
@@ -864,7 +869,7 @@ class ChecklistViewSet(viewsets.ViewSet):
             logger.error(f"Error updating checklist {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'delete')
+    @require_hrm_permission(FEATURE, 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-checklist', permission_classes=[IsAuthenticated])
     def delete_checklist(self, request, pk=None):
         try:
@@ -877,7 +882,7 @@ class ChecklistViewSet(viewsets.ViewSet):
             logger.error(f"Error deleting checklist {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error deleting checklist. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='fetch-items', permission_classes=[IsAuthenticated])
     def fetch_items(self, request, pk=None):
         try:
@@ -888,7 +893,7 @@ class ChecklistViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching checklist items {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'update')
+    @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['POST'], url_path='add-item', permission_classes=[IsAuthenticated])
     def add_item(self, request, pk=None):
         try:
@@ -901,7 +906,7 @@ class ChecklistViewSet(viewsets.ViewSet):
             logger.error(f"Error adding checklist item {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'update')
+    @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-item', permission_classes=[IsAuthenticated])
     def update_item(self, request, pk=None):
         try:
@@ -914,7 +919,7 @@ class ChecklistViewSet(viewsets.ViewSet):
             logger.error(f"Error updating checklist item {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'delete')
+    @require_hrm_permission(FEATURE, 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-item', permission_classes=[IsAuthenticated])
     def delete_item(self, request, pk=None):
         try:
@@ -925,7 +930,7 @@ class ChecklistViewSet(viewsets.ViewSet):
             logger.error(f"Error deleting checklist item {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'run')
+    @require_hrm_permission(FEATURE, 'run')
     @action(detail=True, methods=['POST'], url_path='run', permission_classes=[IsAuthenticated])
     def run(self, request, pk=None):
         try:
@@ -938,7 +943,7 @@ class ChecklistViewSet(viewsets.ViewSet):
             logger.error(f"Error running checklist {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='runs', permission_classes=[IsAuthenticated])
     def runs(self, request, pk=None):
         try:
@@ -949,7 +954,7 @@ class ChecklistViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching runs {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='get-run', permission_classes=[IsAuthenticated])
     def get_run(self, request, pk=None):
         try:
@@ -960,7 +965,7 @@ class ChecklistViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching run {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'audit-view')
     @action(detail=True, methods=['GET'], url_path='get-checklist-history', permission_classes=[IsAuthenticated])
     def get_checklist_history(self, request, pk=None):
         try:
@@ -971,7 +976,7 @@ class ChecklistViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching checklist history {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'audit-view-model')
     @action(detail=False, methods=['GET'], url_path='get-checklist-model-history', permission_classes=[IsAuthenticated])
     def get_checklist_model_history(self, request):
         try:
@@ -988,6 +993,7 @@ class NCRViewSet(viewsets.ViewSet):
     def utils(self):
         return NCRUtils(self.request)
     
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
     def utility_information(self, request):
         try:
@@ -999,7 +1005,7 @@ class NCRViewSet(viewsets.ViewSet):
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-ncrs', permission_classes=[IsAuthenticated])
     def fetch_ncrs(self, request):
         try:
@@ -1010,7 +1016,7 @@ class NCRViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching NCRs. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='get-ncr', permission_classes=[IsAuthenticated])
     def get_ncr(self, request, pk=None):
         try:
@@ -1021,7 +1027,7 @@ class NCRViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching NCR {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error fetching NCR. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'create')
+    @require_hrm_permission(FEATURE, 'create')
     @action(detail=False, methods=['POST'], url_path='create-ncr', permission_classes=[IsAuthenticated])
     def create_ncr(self, request):
         try:
@@ -1032,7 +1038,7 @@ class NCRViewSet(viewsets.ViewSet):
             logger.error(f"Error creating NCR. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'update')
+    @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-ncr', permission_classes=[IsAuthenticated])
     def update_ncr(self, request, pk=None):
         try:
@@ -1045,7 +1051,7 @@ class NCRViewSet(viewsets.ViewSet):
             logger.error(f"Error updating NCR {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'submit')
+    @require_hrm_permission(FEATURE, 'submit')
     @action(detail=True, methods=['POST'], url_path='submit-disposition', permission_classes=[IsAuthenticated])
     def submit_disposition(self, request, pk=None):
         try:
@@ -1058,7 +1064,7 @@ class NCRViewSet(viewsets.ViewSet):
             logger.error(f"Error submitting NCR disposition {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'close')
+    @require_hrm_permission(FEATURE, 'close')
     @action(detail=True, methods=['POST'], url_path='close', permission_classes=[IsAuthenticated])
     def close(self, request, pk=None):
         try:
@@ -1071,7 +1077,7 @@ class NCRViewSet(viewsets.ViewSet):
             logger.error(f"Error closing NCR {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'delete')
+    @require_hrm_permission(FEATURE, 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-ncr', permission_classes=[IsAuthenticated])
     def delete_ncr(self, request, pk=None):
         try:
@@ -1082,7 +1088,7 @@ class NCRViewSet(viewsets.ViewSet):
             logger.error(f"Error deleting NCR {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'audit-view')
     @action(detail=True, methods=['GET'], url_path='get-ncr-history', permission_classes=[IsAuthenticated])
     def get_ncr_history(self, request, pk=None):
         try:
@@ -1093,7 +1099,7 @@ class NCRViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching NCR history {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'audit-view-model')
     @action(detail=False, methods=['GET'], url_path='get-ncr-model-history', permission_classes=[IsAuthenticated])
     def get_ncr_model_history(self, request):
         try:
@@ -1110,7 +1116,7 @@ class CAPAViewSet(viewsets.ViewSet):
     def utils(self):
         return CAPAUtils(self.request)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-capa', permission_classes=[IsAuthenticated])
     def fetch_capa(self, request):
         try:
@@ -1121,7 +1127,7 @@ class CAPAViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching CAPA. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='get-capa', permission_classes=[IsAuthenticated])
     def get_capa(self, request, pk=None):
         try:
@@ -1132,7 +1138,7 @@ class CAPAViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching CAPA {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error fetching CAPA. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'create')
+    @require_hrm_permission(FEATURE, 'create')
     @action(detail=False, methods=['POST'], url_path='create-capa', permission_classes=[IsAuthenticated])
     def create_capa(self, request):
         try:
@@ -1143,7 +1149,7 @@ class CAPAViewSet(viewsets.ViewSet):
             logger.error(f"Error creating CAPA. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'update')
+    @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-capa', permission_classes=[IsAuthenticated])
     def update_capa(self, request, pk=None):
         try:
@@ -1156,7 +1162,7 @@ class CAPAViewSet(viewsets.ViewSet):
             logger.error(f"Error updating CAPA {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'approve')
+    @require_hrm_permission(FEATURE, 'approve')
     @action(detail=True, methods=['POST'], url_path='verify-effectiveness', permission_classes=[IsAuthenticated])
     def verify_effectiveness(self, request, pk=None):
         try:
@@ -1169,7 +1175,7 @@ class CAPAViewSet(viewsets.ViewSet):
             logger.error(f"Error verifying CAPA {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'delete')
+    @require_hrm_permission(FEATURE, 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-capa', permission_classes=[IsAuthenticated])
     def delete_capa(self, request, pk=None):
         try:
@@ -1180,7 +1186,7 @@ class CAPAViewSet(viewsets.ViewSet):
             logger.error(f"Error deleting CAPA {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'audit-view')
     @action(detail=True, methods=['GET'], url_path='get-capa-history', permission_classes=[IsAuthenticated])
     def get_capa_history(self, request, pk=None):
         try:
@@ -1191,7 +1197,7 @@ class CAPAViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching CAPA history {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'audit-view-model')
     @action(detail=False, methods=['GET'], url_path='get-capa-model-history', permission_classes=[IsAuthenticated])
     def get_capa_model_history(self, request):
         try:
@@ -1208,7 +1214,7 @@ class AuditFindingViewSet(viewsets.ViewSet):
     def utils(self):
         return AuditFindingUtils(self.request)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-findings', permission_classes=[IsAuthenticated])
     def fetch_findings(self, request):
         try:
@@ -1219,7 +1225,7 @@ class AuditFindingViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching audit findings. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='get-finding', permission_classes=[IsAuthenticated])
     def get_finding(self, request, pk=None):
         try:
@@ -1230,7 +1236,7 @@ class AuditFindingViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching audit finding {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error fetching audit finding. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'create')
+    @require_hrm_permission(FEATURE, 'create')
     @action(detail=False, methods=['POST'], url_path='create-finding', permission_classes=[IsAuthenticated])
     def create_finding(self, request):
         try:
@@ -1241,7 +1247,7 @@ class AuditFindingViewSet(viewsets.ViewSet):
             logger.error(f"Error creating audit finding. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'update')
+    @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-finding', permission_classes=[IsAuthenticated])
     def update_finding(self, request, pk=None):
         try:
@@ -1254,7 +1260,7 @@ class AuditFindingViewSet(viewsets.ViewSet):
             logger.error(f"Error updating audit finding {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'approve')
+    @require_hrm_permission(FEATURE, 'approve')
     @action(detail=True, methods=['POST'], url_path='submit', permission_classes=[IsAuthenticated])
     def submit(self, request, pk=None):
         try:
@@ -1267,7 +1273,7 @@ class AuditFindingViewSet(viewsets.ViewSet):
             logger.error(f"Error submitting audit finding {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'delete')
+    @require_hrm_permission(FEATURE, 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-finding', permission_classes=[IsAuthenticated])
     def delete_finding(self, request, pk=None):
         try:
@@ -1278,7 +1284,7 @@ class AuditFindingViewSet(viewsets.ViewSet):
             logger.error(f"Error deleting audit finding {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'audit-view')
     @action(detail=True, methods=['GET'], url_path='get-finding-history', permission_classes=[IsAuthenticated])
     def get_finding_history(self, request, pk=None):
         try:
@@ -1289,7 +1295,7 @@ class AuditFindingViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching audit finding history {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'audit-view-model')
     @action(detail=False, methods=['GET'], url_path='get-finding-model-history', permission_classes=[IsAuthenticated])
     def get_finding_model_history(self, request):
         try:
@@ -1306,7 +1312,7 @@ class QualityKPIViewSet(viewsets.ViewSet):
     def utils(self):
         return QualityKPIUtils(self.request)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-kpis', permission_classes=[IsAuthenticated])
     def fetch_kpis(self, request):
         try:
@@ -1317,7 +1323,7 @@ class QualityKPIViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching quality KPIs. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'update')
+    @require_hrm_permission(FEATURE, 'update')
     @action(detail=False, methods=['POST'], url_path='compute', permission_classes=[IsAuthenticated])
     def compute(self, request):
         try:
@@ -1328,7 +1334,7 @@ class QualityKPIViewSet(viewsets.ViewSet):
             logger.error(f"Error computing quality KPIs. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='cost-of-nonconformance', permission_classes=[IsAuthenticated])
     def cost_of_nonconformance(self, request):
         try:

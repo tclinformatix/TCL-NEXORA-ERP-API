@@ -205,7 +205,7 @@ class TestIPCPosting(TestCase):
 
     def _request(self):
         user = SimpleNamespace(employee_id="IPCUSR01", is_authenticated=True,
-                               id=1, username="ipcuser")
+                               id=1, username="ipcuser", is_superuser=False)
         return SimpleNamespace(user=user, META={}, query_params={}, data={})
 
     def test_post_receipt_creates_and_posts_real_receipt(self):

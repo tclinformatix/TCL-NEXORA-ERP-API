@@ -43,7 +43,8 @@ class ScopeManagementTestCase(PlanningAPITestBase):
         d_url = reverse('project_management:planning-deliverable-create-deliverable')
         dr = self.client.post(d_url, {'scope_baseline': baseline_id, 'name': 'Foundation', 'deliverable_type': 'product'}, format='json')
         self.assertEqual(dr.status_code, status.HTTP_201_CREATED, dr.data)
-        self.assertTrue(dr.data['code'].startswith('DEL-'))
+        # Deliverable._generate_code(): {PRJ3}-{TYPE3}-DLV-{seq:04d}, per baseline+type
+        self.assertEqual(dr.data['code'], 'PRO-PRO-DLV-0001')
 
         si_url = reverse('project_management:planning-scope-item-create-scope-item')
         sr = self.client.post(si_url, {'scope_baseline': baseline_id, 'name': 'Excavation', 'inclusion': 'in_scope'}, format='json')

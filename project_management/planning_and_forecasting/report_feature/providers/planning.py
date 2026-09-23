@@ -6,12 +6,25 @@ Structural schedule reports read straight from the WBS/scheduling facts
 (``ScheduleAnalysis`` / ``TaskScheduleResult``). No KPI recomputation.
 """
 
-from ...models import TaskDependency, Milestone, TaskScheduleResult
+from datetime import date, datetime, timedelta
+
+from ...models import TaskDependency, Milestone, TaskScheduleResult, Calendar
 from ..report_registry import register
 from . import _common as C
 
 _COMPANY = {'type': 'string', 'required': True, 'label': 'Company'}
 _PROJECT = {'type': 'string', 'required': True, 'label': 'Project code'}
+
+
+def _parse_date(value):
+    """Params arrive as ISO strings from the API and as dates from a schedule run."""
+    if not value:
+        return None
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    return datetime.strptime(str(value)[:10], '%Y-%m-%d').date()
 
 
 @register('wbs_report', 'Work Breakdown Structure Report', 'planning',
@@ -206,4 +219,95 @@ def baseline_comparison(params, user_companies, request):
         'rows': rows,
         'summary': {'task_count': len(rows)},
         'meta': {'scope_ref': scope_ref, 'title': 'Baseline Comparison'},
+    }
+
+
+@register('calendar_utilisation_report', 'Calendar Utilisation Report', 'planning',
+          description="Each working calendar's weekly pattern, holidays and effective working "
+                      "days over a window, plus what is scheduled against it.",
+          params_schema={'company_id': _COMPANY,
+                         'date_from': {'type': 'date', 'required': False, 'label': 'From'},
+                         'date_to': {'type': 'date', 'required': False, 'label': 'To'}},
+          required_permission='planning-schedule.view')
+def calendar_utilisation_report(params, user_companies, request):
+    company_id = C.require(params, 'company_id')
+    cols = [
+        {'key': 'calendar', 'label': 'Calendar', 'type': 'string'},
+        {'key': 'calendar_type', 'label': 'Type', 'type': 'string'},
+        {'key': 'is_default', 'label': 'Default', 'type': 'string'},
+        {'key': 'working_days_per_week', 'label': 'Working Days / Week', 'type': 'number'},
+        {'key': 'hours_per_week', 'label': 'Hours / Week', 'type': 'number'},
+        {'key': 'calendar_days', 'label': 'Calendar Days', 'type': 'number'},
+        {'key': 'working_days', 'label': 'Working Days', 'type': 'number'},
+        {'key': 'holidays', 'label': 'Holidays Lost', 'type': 'number'},
+        {'key': 'working_hours', 'label': 'Working Hours', 'type': 'number'},
+        {'key': 'schedules', 'label': 'Schedules', 'type': 'number'},
+        {'key': 'tasks', 'label': 'Tasks', 'type': 'number'},
+    ]
+    calendars = (Calendar.objects.filter(company_id=company_id)
+                 .prefetch_related('workdays', 'holidays').order_by('name'))
+    if not calendars:
+        return C.empty(cols, 'No calendars defined for this company.',
+                       company_id=str(company_id), title='Calendar Utilisation')
+
+    # Default window: the next 90 days, so "utilisation" means the period being planned.
+    start = _parse_date(params.get('date_from')) or date.today()
+    end = _parse_date(params.get('date_to')) or (start + timedelta(days=90))
+    if end < start:
+        start, end = end, start
+    span = [start + timedelta(days=i) for i in range((end - start).days + 1)]
+
+    rows = []
+    for cal in calendars:
+        pattern = {w.weekday: w for w in cal.workdays.all()}
+        # A calendar with no workday rows has no pattern to measure — not a zero week.
+        week_days = sum(1 for w in pattern.values() if w.is_working) if pattern else None
+        week_hours = (sum(float(w.working_hours or 0) for w in pattern.values() if w.is_working)
+                      if pattern else None)
+        # A recurring holiday matches on month/day in every year the window spans.
+        overrides, off_days = set(), set()
+        for h in cal.holidays.all():
+            if h.recurring:
+                hits = [d for d in span if (d.month, d.day) == (h.date.month, h.date.day)]
+            else:
+                hits = [h.date] if start <= h.date <= end else []
+            (overrides if h.is_working_override else off_days).update(hits)
+        working_days = holidays_lost = 0
+        working_hours = 0.0
+        if pattern:
+            for d in span:
+                wd = pattern.get(d.weekday())
+                scheduled = bool(wd and wd.is_working)
+                if scheduled and d in off_days:
+                    holidays_lost += 1
+                    continue
+                if scheduled or d in overrides:
+                    working_days += 1
+                    working_hours += float((wd.working_hours if wd else 0) or 0)
+        rows.append({
+            'calendar': cal.name, 'calendar_type': cal.get_calendar_type_display(),
+            'is_default': 'Yes' if cal.is_default else 'No',
+            'working_days_per_week': week_days,
+            'hours_per_week': str(round(week_hours, 2)) if week_hours is not None else None,
+            'calendar_days': len(span),
+            'working_days': working_days if pattern else None,
+            'holidays': holidays_lost if pattern else None,
+            'working_hours': str(round(working_hours, 2)) if pattern else None,
+            'schedules': cal.schedules.count(),
+            'tasks': cal.tasks.count(),
+        })
+    unpatterned = [r['calendar'] for r in rows if r['working_days'] is None]
+    used = [r for r in rows if r['schedules'] or r['tasks']]
+    return {
+        'columns': cols, 'rows': rows,
+        'summary': {
+            'calendars': len(rows), 'window_from': start.isoformat(), 'window_to': end.isoformat(),
+            'calendar_days': len(span),
+            'default_calendar': next((r['calendar'] for r in rows if r['is_default'] == 'Yes'), None),
+            'calendars_in_use': len(used),
+            'calendars_unused': len(rows) - len(used),
+            'calendars_without_workdays': len(unpatterned),
+        },
+        'meta': {'company_id': str(company_id), 'title': 'Calendar Utilisation',
+                 'unpatterned_calendars': unpatterned},
     }

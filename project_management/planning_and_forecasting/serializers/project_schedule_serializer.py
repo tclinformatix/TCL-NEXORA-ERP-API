@@ -52,9 +52,30 @@ class ProjectScheduleDetailSerializer(serializers.ModelSerializer):
         return obj.milestones.count()
 
     def get_overall_progress(self, obj):
-        from django.db.models import Avg
-        result = obj.tasks.aggregate(avg=Avg('progress_percentage'))
-        return round(float(result['avg'] or 0), 2)
+        """
+        Duration-weighted progress across LEAF tasks -- the same rule
+        ``rollup_summary`` uses to fill a summary task.
+
+        A plain ``Avg`` over every task was wrong twice over: a summary's
+        progress is its children's progress, so averaging both counted the same
+        work again, and an unweighted mean let a one-day activity move the
+        headline as far as a sixty-day one. Three tasks at 0 / 35 / 35 (a
+        parent and its only child, beside an untouched sibling) reported
+        23.33% for a schedule that is 8.75% done.
+        """
+        from django.db.models import F, Sum, DecimalField, Value
+        from django.db.models.functions import Coalesce
+
+        leaves = obj.tasks.filter(subtasks__isnull=True)
+        weight = Coalesce(F('planned_duration_days'), Value(1))
+        totals = leaves.aggregate(
+            weighted=Sum(F('progress_percentage') * weight, output_field=DecimalField()),
+            span=Sum(weight),
+        )
+        span = totals['span'] or 0
+        if not span:
+            return 0.0
+        return round(float(totals['weighted'] or 0) / float(span), 2)
 
 
 class ProjectScheduleCreateSerializer(serializers.ModelSerializer):

@@ -19,11 +19,16 @@ logger = logging.getLogger(__name__)
 
 
 def _vmsg(e):
-    if hasattr(e, "message_dict") and e.message_dict:
-        return " | ".join(f"{f}: {'; '.join(str(m) for m in msgs)}" for f, msgs in e.message_dict.items())
-    if hasattr(e, "messages"):
-        return " ".join(str(m) for m in e.messages)
-    return str(e)
+    """
+    Human-readable text for a validation error.
+
+    Django's ValidationError carries `message_dict`/`messages`; DRF's carries
+    `.detail` and neither of those, so this used to fall through to `str(e)` and
+    put a raw repr in front of the user -- a create with a missing field showed
+    "{'manager': [ErrorDetail(string='This field may not be null.', code='null')]}".
+    `flatten_error` already understands both shapes.
+    """
+    return flatten_error(e)
 
 
 class AssignmentViewSet(viewsets.ViewSet):
@@ -33,7 +38,7 @@ class AssignmentViewSet(viewsets.ViewSet):
     def utils(self):
         return AllocationUtils(self.request)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-assignments', permission_classes=[IsAuthenticated])
     def fetch_assignments(self, request):
         try:
@@ -44,7 +49,7 @@ class AssignmentViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching assignments. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='get-assignment', permission_classes=[IsAuthenticated])
     def get_assignment(self, request, pk=None):
         try:
@@ -55,7 +60,7 @@ class AssignmentViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching assignment {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error fetching assignment. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'create')
+    @require_hrm_permission(FEATURE, 'create')
     @action(detail=False, methods=['POST'], url_path='create-assignment', permission_classes=[IsAuthenticated])
     def create_assignment(self, request):
         try:
@@ -66,7 +71,7 @@ class AssignmentViewSet(viewsets.ViewSet):
             logger.error(f"Error creating assignment. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'update')
+    @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-assignment', permission_classes=[IsAuthenticated])
     def update_assignment(self, request, pk=None):
         try:
@@ -79,7 +84,7 @@ class AssignmentViewSet(viewsets.ViewSet):
             logger.error(f"Error updating assignment {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'delete')
+    @require_hrm_permission(FEATURE, 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-assignment', permission_classes=[IsAuthenticated])
     def delete_assignment(self, request, pk=None):
         try:
@@ -94,7 +99,7 @@ class AssignmentViewSet(viewsets.ViewSet):
             logger.error(f"Error deleting assignment {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error deleting assignment. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'update')
+    @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['POST'], url_path='confirm', permission_classes=[IsAuthenticated])
     def confirm(self, request, pk=None):
         try:
@@ -107,7 +112,7 @@ class AssignmentViewSet(viewsets.ViewSet):
             logger.error(f"Error confirming assignment {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error confirming assignment. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'update')
+    @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['POST'], url_path='release', permission_classes=[IsAuthenticated])
     def release(self, request, pk=None):
         try:
@@ -120,7 +125,7 @@ class AssignmentViewSet(viewsets.ViewSet):
             logger.error(f"Error releasing assignment {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error releasing assignment. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'audit-view')
     @action(detail=True, methods=['GET'], url_path='get-assignment-history', permission_classes=[IsAuthenticated])
     def get_assignment_history(self, request, pk=None):
         try:
@@ -131,7 +136,7 @@ class AssignmentViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching assignment history {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error fetching assignment history. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'audit-view-model')
     @action(detail=False, methods=['GET'], url_path='get-assignment-model-history', permission_classes=[IsAuthenticated])
     def get_assignment_model_history(self, request):
         try:
@@ -148,6 +153,7 @@ class CapacityViewSet(viewsets.ViewSet):
     def utils(self):
         return AllocationUtils(self.request)
     
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
     def utility_information(self, request):
         try:
@@ -158,9 +164,7 @@ class CapacityViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching utility information. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error fetching utility information. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
-
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='capacity', permission_classes=[IsAuthenticated])
     def capacity(self, request):
         try:
@@ -171,7 +175,7 @@ class CapacityViewSet(viewsets.ViewSet):
             logger.error(f"Error computing capacity. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error computing capacity. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='utilisation', permission_classes=[IsAuthenticated])
     def utilisation(self, request):
         try:
@@ -182,7 +186,7 @@ class CapacityViewSet(viewsets.ViewSet):
             logger.error(f"Error computing utilisation. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error computing utilisation. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='heatmap', permission_classes=[IsAuthenticated])
     def heatmap(self, request):
         try:
@@ -193,7 +197,7 @@ class CapacityViewSet(viewsets.ViewSet):
             logger.error(f"Error computing heatmap. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error computing heatmap. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='bench', permission_classes=[IsAuthenticated])
     def bench(self, request):
         try:
@@ -204,7 +208,7 @@ class CapacityViewSet(viewsets.ViewSet):
             logger.error(f"Error computing bench. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error computing bench. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='conflicts', permission_classes=[IsAuthenticated])
     def conflicts(self, request):
         try:
@@ -215,7 +219,7 @@ class CapacityViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching conflicts. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error fetching conflicts. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'resolve-conflict')
+    @require_hrm_permission(FEATURE, 'resolve-conflict')
     @action(detail=True, methods=['POST'], url_path='resolve-conflict', permission_classes=[IsAuthenticated])
     def resolve_conflict(self, request, pk=None):
         try:

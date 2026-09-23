@@ -26,6 +26,7 @@ from ..serializers.scope_serializer import (
 from snapshot.serializers import CompanyModelSnapshotListSerializer
 
 import logging
+from ..common import assert_project_in_scope, user_locations_for
 logger = logging.getLogger(__name__)
 
 EDITABLE_BASELINE_STATUSES = {'draft'}
@@ -50,13 +51,30 @@ class ScopeUtils:
             information['deliverables'] = dict(Deliverable.DELIVERABLE_TYPE_CHOICES)
             information['baseline_status'] = dict(ScopeBaseline.STATUS_CHOICES)
             information['change_request_status'] = dict(ScopeChangeRequest.STATUS_CHOICES)
+            # Two different things used to share the `scope_items` key: the
+            # inclusion CHOICES, then -- whenever `?project=` was supplied --
+            # a list of existing item records that silently replaced them. The
+            # Inclusion dropdown consequently rendered "[object Object]".
             information['scope_items'] = dict(ScopeItem.INCLUSION_CHOICES)
+            information['scope_item_inclusions'] = dict(ScopeItem.INCLUSION_CHOICES)
             information['scope_change_requests'] = dict(ScopeChangeRequest.CHANGE_TYPE_CHOICES)
             information['scope_change_line_actions'] = dict(ScopeChangeLine.ACTION_CHOICES)
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_company).data
+            information['parent_scope_items'] = []
             if project_code:
-                company = Project.objects.get(project_code=project_code).project_type.company
-                information['scope_items'] = list(ScopeItem.objects.filter(scope_baseline__project__project_type__company=company).values('id','code','name'))
+                project = (Project.objects.select_related('project_type__company')
+                           .filter(project_code=project_code).first())
+                if project:
+                    # Scoped to THIS project and to the caller, not to the whole
+                    # company: asking for one project's parents returned every
+                    # other project's scope items, across locations the caller
+                    # may not hold.
+                    self._check_project_access(project)
+                    information['parent_scope_items'] = list(
+                        ScopeItem.objects
+                        .filter(scope_baseline__project=project)
+                        .order_by('code')
+                        .values('id', 'code', 'name'))
 
             return information
         except Exception:
@@ -66,10 +84,15 @@ class ScopeUtils:
     def _project_company(self, project):
         return getattr(getattr(project, 'project_type', None), 'company', None)
 
+    @property
+    def _user_locations(self):
+        """Caller's locations, resolved once per utils instance (None = system context)."""
+        if not hasattr(self, '_user_locations_cache'):
+            self._user_locations_cache = user_locations_for(self.request)
+        return self._user_locations_cache
+
     def _check_project_access(self, project):
-        company = self._project_company(project)
-        if company:
-            SystemManager._check_user_company_permission(self.user_companies, company.pk)
+        assert_project_in_scope(project, self.user_companies, self._user_locations)
 
     def _get_baseline(self, baseline_id):
         baseline = (ScopeBaseline.objects
@@ -229,6 +252,14 @@ class ScopeUtils:
         baseline = self._get_baseline(payload.get('scope_baseline'))
         self._editable_baseline_or_raise(baseline)
         data = dict(payload)
+        if not data.get('code'):
+            # `unique_together (scope_baseline, code)` makes DRF's UniqueTogetherValidator
+            # force `code` present regardless of extra_kwargs, so mint it up front —
+            # reusing the model's own scheme rather than inventing a second one.
+            data['code'] = Deliverable(
+                scope_baseline=baseline, project=baseline.project,
+                deliverable_type=data.get('deliverable_type') or 'product',
+            )._generate_code()
         serializer = DeliverableSerializer(data=data)
         serializer.is_valid(raise_exception=True)
         instance = serializer.save(project=baseline.project)

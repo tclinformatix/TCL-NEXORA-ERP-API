@@ -10,7 +10,7 @@ from system_manager.utils.system_manager_utils import SystemManager
 from ..models import ProjectSchedule, ScheduleTask, TaskDependency, Milestone, TaskProgressLog
 from ..common import build_object_history
 from ..engine_core.scheduling.calendar_math import resolve_calendar, default_resolved_calendar, add_working_days
-from ..engine_core.scheduling.wbs import compute_wbs_codes, rollup_summary, detect_dependency_cycle
+from ..engine_core.scheduling.wbs import compute_wbs_codes, rollup_summary, detect_dependency_cycle, wbs_sort_key
 from ..serializers.wbs_serializer import (
     ScheduleTaskSerializer, ScheduleTaskCreateSerializer, ScheduleTaskUpdateSerializer,
     TaskDependencySerializer, MilestoneSerializer, TaskProgressLogSerializer,
@@ -103,15 +103,27 @@ class WBSUtils:
             if new_code and new_code != task.wbs_code:
                 ScheduleTask.objects.filter(pk=task.id).update(wbs_code=new_code)
 
-        rollups = rollup_summary(tasks)
+        rollups = rollup_summary(tasks, self._resolved_calendar(schedule=schedule))
         for task in tasks:
             agg = rollups.get(task.id)
             if not agg:
                 continue
-            ScheduleTask.objects.filter(pk=task.id).update(
-                planned_start=agg['start'], planned_end=agg['end'],
-                planned_duration_days=agg['duration_days'], progress_percentage=agg['progress'],
-            )
+            # A summary's status follows the progress it just inherited. Without
+            # this a parent showed "35%" beside "Not Started", because status is
+            # only ever written where progress is logged -- and progress is never
+            # logged on a summary.
+            fields = {
+                'planned_start': agg['start'], 'planned_end': agg['end'],
+                'planned_duration_days': agg['duration_days'], 'progress_percentage': agg['progress'],
+            }
+            if task.status not in ('cancelled', 'on_hold'):
+                if agg['progress'] >= 100:
+                    fields['status'] = 'completed'
+                elif agg['progress'] > 0:
+                    fields['status'] = 'in_progress'
+                else:
+                    fields['status'] = 'not_started'
+            ScheduleTask.objects.filter(pk=task.id).update(**fields)
 
     # ---------------- task CRUD ----------------
     def fetch_tasks(self, as_tree=True):
@@ -119,7 +131,7 @@ class WBSUtils:
         if not schedule_id:
             raise ValidationError("schedule is required")
         schedule = self._get_schedule(schedule_id)
-        tasks = list(schedule.tasks.select_related('calendar', 'responsible').all().order_by('sort_order'))
+        tasks = sorted(schedule.tasks.select_related('calendar', 'responsible').all(), key=wbs_sort_key)
         serialized = ScheduleTaskSerializer(tasks, many=True).data
         if not as_tree:
             return serialized
@@ -224,7 +236,7 @@ class WBSUtils:
         return self.fetch_tasks_for_schedule(schedule)
 
     def fetch_tasks_for_schedule(self, schedule):
-        tasks = list(schedule.tasks.select_related('calendar', 'responsible').all().order_by('sort_order'))
+        tasks = sorted(schedule.tasks.select_related('calendar', 'responsible').all(), key=wbs_sort_key)
         return {'schedule_id': str(schedule.id), 'task_count': len(tasks),
                 'tasks': ScheduleTaskSerializer(tasks, many=True).data}
 

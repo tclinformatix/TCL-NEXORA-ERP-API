@@ -8,6 +8,8 @@ calling service is responsible for persisting any results. No I/O beyond reads.
 from collections import defaultdict
 from decimal import Decimal
 
+from .calendar_math import working_days_between
+
 
 def _children_map(tasks):
     """Group tasks by parent_task_id -> [tasks], sorted by sort_order."""
@@ -47,7 +49,44 @@ def compute_wbs_codes(tasks):
     return codes
 
 
-def rollup_summary(tasks):
+def _span_days(start, end, resolved_calendar):
+    """
+    Length of [start, end] in the same unit the leaves use.
+
+    Every leaf duration in a schedule is a count of WORKING days -- that is what
+    `add_working_days` consumes to place `planned_end`. Measuring a summary's
+    span in calendar days therefore put two different units in one column: a
+    parent spanning a single weekend read "4" above a child that read "2".
+    Without a calendar (the engine is also called on bare data in tests) fall
+    back to calendar days rather than guess at a working week.
+    """
+    if resolved_calendar is None:
+        return (end - start).days + 1
+    return working_days_between(start, end, resolved_calendar) or 1
+
+
+def wbs_sort_key(task):
+    """
+    Sort key placing tasks in outline order: 1, 2, 2.1, 2.2, 2.10, 3.
+
+    `sort_order` alone cannot do this -- it is assigned per sibling group, so a
+    first child and a first root both carry 1 and a flat ``order_by`` interleaves
+    the levels. Comparing the WBS code as a string is no better: "10" sorts
+    before "2". Segments are compared as integers, with a non-numeric segment
+    falling back to its text so a hand-edited code still sorts somewhere stable.
+    Tasks with no code yet sort last, by sort_order, rather than jumping to the
+    top on the empty string.
+    """
+    code = (getattr(task, 'wbs_code', None) or '').strip()
+    if not code:
+        return (1, (), getattr(task, 'sort_order', 0))
+    segments = []
+    for part in code.split('.'):
+        segments.append((0, int(part), '') if part.isdigit() else (1, 0, part))
+    return (0, tuple(segments), 0)
+
+
+def rollup_summary(tasks, resolved_calendar=None):
     """
     Derive summary/parent task figures from their descendants (leaves drive
     parents). Returns {task_id: {start, end, duration_days, progress, cost}} for
@@ -91,7 +130,8 @@ def rollup_summary(tasks):
 
         start = min(starts) if starts else task.planned_start
         end = max(ends) if ends else task.planned_end
-        duration_days = (end - start).days + 1 if (start and end) else (task.planned_duration_days or 1)
+        duration_days = _span_days(start, end, resolved_calendar) if (start and end) \
+            else (task.planned_duration_days or 1)
         progress = (prog_weighted / Decimal(str(dur_weight))) if dur_weight else Decimal('0')
         result[task.id] = {
             'start': start, 'end': end, 'duration_days': duration_days,

@@ -54,7 +54,7 @@ class AllocationUtils(_BaseResourceUtils):
             information['resource_severity'] = dict(ResourceConflict.SEVERITY_CHOICES)
             information['scope_type'] = {'resource':'Resource',
                                      'team': 'Team',
-                                     'department':'Deparment',
+                                     'department': 'Department',
                                      'company':'Company'}
             information['resource_conflict_type'] = dict(ResourceConflict.CONFLICT_TYPE_CHOICES)
             information['resource_conflict_status'] = dict(ResourceConflict.STATUS_CHOICES)

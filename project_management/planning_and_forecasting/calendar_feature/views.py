@@ -39,7 +39,7 @@ class CalendarViewSet(viewsets.ViewSet):
     def utils(self):
         return CalendarUtils(self.request)
     
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
     def utility_information(self, request):
         try:
@@ -53,7 +53,7 @@ class CalendarViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching calendars. {message}", exc_info=True)
             return Response({'error': f"Unexpected error fetching calendars. {message}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-calendars', permission_classes=[IsAuthenticated])
     def fetch_calendars(self, request):
         try:
@@ -67,7 +67,7 @@ class CalendarViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching calendars. {message}", exc_info=True)
             return Response({'error': f"Unexpected error fetching calendars. {message}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='get-calendar', permission_classes=[IsAuthenticated])
     def get_calendar(self, request, pk=None):
         try:
@@ -79,7 +79,7 @@ class CalendarViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching calendar {pk}. {message}", exc_info=True)
             return Response({'error': f"Error fetching calendar. {message}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'create')
+    @require_hrm_permission(FEATURE, 'create')
     @action(detail=False, methods=['POST'], url_path='create-calendar', permission_classes=[IsAuthenticated])
     def create_calendar(self, request):
         try:
@@ -91,7 +91,7 @@ class CalendarViewSet(viewsets.ViewSet):
             logger.error(f"Error creating calendar. {message}", exc_info=True)
             return Response({'error': f"Unexpected error creating calendar. {message}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'update')
+    @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-calendar', permission_classes=[IsAuthenticated])
     def update_calendar(self, request, pk=None):
         try:
@@ -105,7 +105,7 @@ class CalendarViewSet(viewsets.ViewSet):
             logger.error(f"Error updating calendar {pk}. {message}", exc_info=True)
             return Response({'error': f"Unexpected error updating calendar. {message}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'delete')
+    @require_hrm_permission(FEATURE, 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-calendar', permission_classes=[IsAuthenticated])
     def delete_calendar(self, request, pk=None):
         try:
@@ -121,7 +121,7 @@ class CalendarViewSet(viewsets.ViewSet):
             logger.error(f"Error deleting calendar {pk}. {message}", exc_info=True)
             return Response({'error': f"Error deleting calendar. {message}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'update')
+    @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['POST'], url_path='set-workdays', permission_classes=[IsAuthenticated])
     def set_workdays(self, request, pk=None):
         try:
@@ -136,7 +136,7 @@ class CalendarViewSet(viewsets.ViewSet):
             logger.error(f"Error setting workdays for calendar {pk}. {message}", exc_info=True)
             return Response({'error': f"Error setting workdays. {message}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'update')
+    @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['POST'], url_path='create-holiday', permission_classes=[IsAuthenticated])
     def create_holiday(self, request, pk=None):
         try:
@@ -150,7 +150,7 @@ class CalendarViewSet(viewsets.ViewSet):
             logger.error(f"Error adding holiday to calendar {pk}. {message}", exc_info=True)
             return Response({'error': f"Error adding holiday. {message}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'update')
+    @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['DELETE'], url_path='delete-holiday/(?P<holiday_id>[^/.]+)', permission_classes=[IsAuthenticated])
     def delete_holiday(self, request, pk=None, holiday_id=None):
         try:
@@ -164,6 +164,7 @@ class CalendarViewSet(viewsets.ViewSet):
             logger.error(f"Error deleting holiday {holiday_id}. {message}", exc_info=True)
             return Response({'error': f"Error deleting holiday. {message}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
         
+    @require_hrm_permission(FEATURE, 'audit-view')
     @action(detail=True, methods=['GET'], url_path='get-calendar-holiday-history', permission_classes=[IsAuthenticated])
     def get_holiday_history(self, request, pk=None):
         try:
@@ -181,6 +182,7 @@ class CalendarViewSet(viewsets.ViewSet):
             logger.error('Calendar Holiday history failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @require_hrm_permission(FEATURE, 'audit-view-model')
     @action(detail=False, methods=['GET'], url_path='get-calendar-holiday-model-history', permission_classes=[IsAuthenticated])
     def get_holiday_model_history(self, request):
         try:
@@ -190,7 +192,7 @@ class CalendarViewSet(viewsets.ViewSet):
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
-    # @require_hrm_permission(FEATURE, 'update')
+    @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['POST'], url_path='create-shift', permission_classes=[IsAuthenticated])
     def create_shift(self, request, pk=None):
         try:
@@ -204,7 +206,7 @@ class CalendarViewSet(viewsets.ViewSet):
             logger.error(f"Error adding shift to calendar {pk}. {message}", exc_info=True)
             return Response({'error': f"Error adding shift. {message}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'update')
+    @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['DELETE'], url_path='delete-shift/(?P<shift_id>[^/.]+)', permission_classes=[IsAuthenticated])
     def delete_shift(self, request, pk=None, shift_id=None):
         try:
@@ -218,6 +220,7 @@ class CalendarViewSet(viewsets.ViewSet):
             logger.error(f"Error deleting shift {shift_id}. {message}", exc_info=True)
             return Response({'error': f"Error deleting shift. {message}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
         
+    @require_hrm_permission(FEATURE, 'audit-view')
     @action(detail=True, methods=['GET'], url_path='get-calendar-shift-history', permission_classes=[IsAuthenticated])
     def get_shift_history(self, request, pk=None):
         try:
@@ -235,6 +238,7 @@ class CalendarViewSet(viewsets.ViewSet):
             logger.error('Calendar Shift history failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @require_hrm_permission(FEATURE, 'audit-view-model')
     @action(detail=False, methods=['GET'], url_path='get-calendar-shift-model-history', permission_classes=[IsAuthenticated])
     def get_shift_model_history(self, request):
         try:
@@ -243,7 +247,7 @@ class CalendarViewSet(viewsets.ViewSet):
             logger.error('Calendar Shift model history failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'update')
+    @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['POST'], url_path='import-holidays', permission_classes=[IsAuthenticated])
     def import_holidays(self, request, pk=None):
         try:
@@ -257,7 +261,7 @@ class CalendarViewSet(viewsets.ViewSet):
             logger.error(f"Error importing holidays for calendar {pk}. {message}", exc_info=True)
             return Response({'error': f"Error importing holidays. {message}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='working-days', permission_classes=[IsAuthenticated])
     def working_days(self, request, pk=None):
         try:
@@ -271,7 +275,7 @@ class CalendarViewSet(viewsets.ViewSet):
             logger.error(f"Error resolving working days for calendar {pk}. {message}", exc_info=True)
             return Response({'error': f"Error resolving working days. {message}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'audit-view')
     @action(detail=True, methods=['GET'], url_path='get-calendar-history', permission_classes=[IsAuthenticated])
     def get_calendar_history(self, request, pk=None):
         try:
@@ -283,7 +287,7 @@ class CalendarViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching calendar history {pk}. {message}", exc_info=True)
             return Response({'error': f"Error fetching calendar history. {message}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'audit-view-model')
     @action(detail=False, methods=['GET'], url_path='get-calendar-model-history', permission_classes=[IsAuthenticated])
     def get_calendar_model_history(self, request):
         try:

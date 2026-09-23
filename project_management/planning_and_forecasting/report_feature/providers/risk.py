@@ -7,8 +7,9 @@ Read the Phase-5 risk facts (``Issue``, ``RiskResponse``, ``RiskEscalation``,
 dashboard exactly. ``risk_register`` lives in ``demo.py`` (Part 1).
 """
 
-from ...models import Risk, Issue, RiskResponse, RiskEscalation, RootCauseAnalysis
-from ...engine_core.risk_scoring.analytics import build_heatmap
+from ...models import (Risk, Issue, RiskResponse, RiskEscalation, RootCauseAnalysis,
+                       RiskMatrixConfig)
+from ...engine_core.risk_scoring.analytics import build_heatmap, risk_trend as _risk_trend
 from ..report_registry import register
 from . import _common as C
 
@@ -63,15 +64,44 @@ def issue_log(params, user_companies, request):
           required_permission='risk-management.view')
 def risk_heatmap(params, user_companies, request):
     company_id = C.require(params, 'company_id')
+    cols = [
+        {'key': 'probability', 'label': 'Probability', 'type': 'string'},
+        {'key': 'impact', 'label': 'Impact', 'type': 'string'},
+        {'key': 'score', 'label': 'Score', 'type': 'number'},
+        {'key': 'priority', 'label': 'Priority', 'type': 'string'},
+        {'key': 'count', 'label': 'Risks', 'type': 'number'},
+        {'key': 'exposure', 'label': 'Exposure', 'type': 'number'},
+    ]
+    # The grid's shape, scoring and priority bands all come from the company's
+    # matrix config — the same one the risk dashboard scores against. Without it
+    # there is no grid to lay risks on.
+    config = (RiskMatrixConfig.objects.filter(company_id=company_id, is_default=True).first()
+              or RiskMatrixConfig.objects.filter(company_id=company_id).order_by('name').first())
+    if not config:
+        return C.empty(cols, 'No risk matrix configured for this company.',
+                       company_id=str(company_id), title='Risk Heatmap')
     risks = list(_company_risks(company_id, params.get('scope_ref')))
-    heatmap = build_heatmap(risks)  # pure engine — same as the risk dashboard
-    cells = heatmap.get('cells', heatmap) if isinstance(heatmap, dict) else heatmap
+    heatmap = build_heatmap(risks, config)  # pure engine — same as the risk dashboard
+    prob_labels = {p['level']: p['label'] for p in heatmap.get('probability_levels', [])}
+    impact_labels = {i['level']: i['label'] for i in heatmap.get('impact_levels', [])}
+    rows = [{'probability': prob_labels.get(c['probability_level'], c['probability_level']),
+             'impact': impact_labels.get(c['impact_level'], c['impact_level']),
+             'score': c['score'], 'priority': c['priority'],
+             'count': c['count'], 'exposure': c.get('exposure')}
+            for c in heatmap.get('cells', [])]
+    occupied = [r for r in rows if r['count']]
+    hottest = max(occupied, key=lambda r: float(r['exposure'] or 0)) if occupied else None
     return {
-        'columns': [{'key': 'cell', 'label': 'Cell', 'type': 'string'},
-                    {'key': 'data', 'label': 'Data', 'type': 'json'}],
-        'rows': [{'cell': k, 'data': v} for k, v in (cells.items() if isinstance(cells, dict) else [])],
-        'summary': heatmap if isinstance(heatmap, dict) else {},
-        'meta': {'company_id': str(company_id), 'title': 'Risk Heatmap'},
+        'columns': cols, 'rows': rows,
+        'summary': {
+            'matrix': config.name, 'risks': heatmap.get('total', 0),
+            'cells': len(rows), 'cells_occupied': len(occupied),
+            'total_exposure': heatmap.get('total_exposure'),
+            'priority_breakdown': heatmap.get('priority_breakdown'),
+            'hottest_cell': f"{hottest['probability']} × {hottest['impact']}" if hottest else None,
+        },
+        'meta': {'company_id': str(company_id), 'title': 'Risk Heatmap',
+                 'scoring': heatmap.get('scoring')},
     }
 
 
@@ -157,3 +187,40 @@ def root_cause_analysis(params, user_companies, request):
         'rows': rows, 'summary': {'total': len(rows)},
         'meta': {'company_id': str(company_id), 'title': 'Root Cause Analysis'},
     }
+
+
+@register('risk_trend', 'Risk Trend', 'risk',
+          description="Risk count and exposure bucketed by month of identification.",
+          params_schema={'company_id': _COMPANY,
+                         'scope_ref': {'type': 'string', 'required': False, 'label': 'Project code'},
+                         'include': {'type': 'string', 'required': False, 'choices': ['open', 'all']}},
+          required_permission='risk-management.view')
+def risk_trend(params, user_companies, request):
+    """
+    How the register has grown over time, monthly.
+
+    The bucketing is `engine_core.risk_scoring.analytics.risk_trend` -- the same
+    function the risk dashboard's trend chart calls -- so the report and the
+    chart cannot disagree.
+    """
+    company_id = C.require(params, 'company_id')
+    open_only = (params.get('include') or 'open') != 'all'
+    risks = list(_company_risks(company_id, params.get('scope_ref'), open_only=open_only))
+    cols = [
+        {'key': 'period', 'label': 'Month', 'type': 'string'},
+        {'key': 'count', 'label': 'Risks identified', 'type': 'number'},
+        {'key': 'exposure', 'label': 'Exposure', 'type': 'number'},
+    ]
+    rows = _risk_trend(risks)
+    if not rows:
+        return C.empty(cols, 'No risks with an identified date in scope.',
+                       scope_ref=params.get('scope_ref'), title='Risk Trend')
+    total = sum(r['count'] for r in rows)
+    peak = max(rows, key=lambda r: r['count'])
+    return {'columns': cols, 'rows': rows,
+            'summary': {'total_risks': total, 'months_covered': len(rows),
+                        'peak_month': peak['period'], 'peak_count': peak['count'],
+                        'latest_month': rows[-1]['period'],
+                        'latest_exposure': rows[-1]['exposure'],
+                        'basis': 'open risks only' if open_only else 'all risks'},
+            'meta': {'scope_ref': params.get('scope_ref'), 'title': 'Risk Trend'}}

@@ -194,7 +194,10 @@ class RevenueRecognitionUtils(_BaseConstructionUtils):
             raise ValidationError(f"Only draft runs can be updated (status: {run.status}).")
         r = self._compute(run.contract, payload)
         run.method = r['method']
-        run.as_of_date = payload.get('as_of_date', run.as_of_date)
+        # `as_of_date` is NOT NULL. A caller that sends the key with an empty
+        # value means "leave it alone", not "clear it" -- `.get(k, default)`
+        # honours the key and wrote the None straight through to the column.
+        run.as_of_date = payload.get('as_of_date') or run.as_of_date
         run.period_label = payload.get('period_label', run.period_label)
         run.percent_complete = r['percent_complete']
         run.contract_value_snapshot = r['contract_value']

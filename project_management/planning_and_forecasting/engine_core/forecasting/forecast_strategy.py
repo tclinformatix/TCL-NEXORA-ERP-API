@@ -112,9 +112,16 @@ class EvmCompletionStrategy(ForecastStrategy):
                 'spi', round(spi, 3), 'down' if spi < 1 else 'up',
                 'behind schedule' if spi < 1 else 'on/ahead of schedule'))
         if sv_days is not None:
-            drivers.append(explainer.driver(
-                'sv_days', sv_days, 'down' if sv_days < 0 else 'up',
-                'finish later' if sv_days < 0 else 'finish earlier'))
+            # Zero is neither direction. Folding it in with the positive branch
+            # explained an SPI of 0.70 with "sv_days=0 (finish earlier)" -- the
+            # two drivers of the same prediction pointing opposite ways.
+            if sv_days == 0:
+                drivers.append(explainer.driver(
+                    'sv_days', sv_days, 'neutral', 'on the planned finish'))
+            else:
+                drivers.append(explainer.driver(
+                    'sv_days', sv_days, 'down' if sv_days < 0 else 'up',
+                    'finish later' if sv_days < 0 else 'finish earlier'))
 
         buffer = max(3, abs(sv_days or 0))
         lower = {'date': _shift_iso(finish, -buffer)} if finish else None

@@ -101,7 +101,8 @@ class StakeholderRegisterAPITestCase(PlanningAPITestBase):
         self._create()  # manage_closely
         self._create(influence='low', interest='low', external_name='Local Shop')  # monitor
         url = reverse('project_management:stakeholder-register-fetch-stakeholders')
-        resp = self.client.get(url, {'company_id': self.company_01.id, 'quadrant': 'monitor'})
+        resp = self.client.get(url, {'company_id': self.company_01.id,
+                                     'project': self.project.project_code, 'quadrant': 'monitor'})
         self.assertEqual(resp.status_code, status.HTTP_200_OK, resp.data)
         quads = [s['quadrant'] for s in resp.data['results']]
         self.assertTrue(quads and all(q == 'monitor' for q in quads))

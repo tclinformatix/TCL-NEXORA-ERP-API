@@ -80,7 +80,8 @@ class DefectAPITests(PlanningAPITestBase):
         )
         self._create_defect(entity_type='deliverable', entity_id=str(deliverable.id))
         fetch = reverse('project_management:quality-defect-fetch-defects')
-        r = self.client.get(fetch, {'entity_type': 'deliverable', 'entity_id': str(deliverable.id)})
+        r = self.client.get(fetch, {'project': self.project.project_code,
+                                    'entity_type': 'deliverable', 'entity_id': str(deliverable.id)})
         self.assertEqual(r.status_code, status.HTTP_200_OK)
         self.assertEqual(r.data['count'], 1)
 

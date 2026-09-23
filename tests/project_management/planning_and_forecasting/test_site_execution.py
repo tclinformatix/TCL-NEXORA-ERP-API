@@ -39,7 +39,7 @@ class TestSiteExecution(TestCase):
         cls.project = Project.objects.create(project_code="PRJ-SE-01", project_name="Site Project")
 
     def _request(self):
-        user = SimpleNamespace(employee_id="SEUSR1", is_authenticated=True, id=1, username="seuser")
+        user = SimpleNamespace(employee_id="SEUSR1", is_authenticated=True, id=1, username="seuser", is_superuser=False)
         return SimpleNamespace(user=user, META={}, query_params={})
 
     def test_reconciliation_computes_wastage(self):

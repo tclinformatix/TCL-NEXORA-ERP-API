@@ -30,7 +30,7 @@ from ..models import (
     Issue, Assumption, Constraint, PlanningDependency, RootCauseAnalysis, LessonLearned,
     Defect, NonConformanceReport, AuditFinding, Portfolio, Program
 )
-from ..models.risk import RESPONSE_KIND_CHOICES, RISK_TYPE_CHOICES,RESPONSE_STRATEGY_CHOICES,RISK_STATUS_CHOICES,EFFECTIVENESS_CHOICES,RESPONSE_STATUS_CHOICES
+from ..models.risk import RESPONSE_KIND_CHOICES, RISK_TYPE_CHOICES,RESPONSE_STRATEGY_CHOICES,RISK_STATUS_CHOICES,EFFECTIVENESS_CHOICES,RESPONSE_STATUS_CHOICES,PRIORITY_CHOICES
 from ..common import build_object_history, generate_unique_code
 from ..engine_core.risk_scoring.scoring import score_risk, residual_score, bucket_priority
 from ..engine_core.risk_scoring import analytics as risk_analytics
@@ -47,6 +47,8 @@ from ..serializers.risk_serializer import (
 from snapshot.serializers import CompanyModelSnapshotListSerializer
 
 import logging
+from ..common import scope_project_queryset
+from ..common import assert_project_in_scope, user_locations_for
 logger = logging.getLogger(__name__)
 
 # Risk statuses that count as "past assessed" (treatment underway) — gated by the
@@ -61,6 +63,13 @@ class _BaseRiskUtils:
         self.request = request
         self.audit_logger = AuditLogMixin()
         self.user_company, self.user_companies = UserAccessServiceUtils(request).get_user_company()
+
+    @property
+    def _user_locations(self):
+        """Caller's locations, resolved once per utils instance (None = system context)."""
+        if not hasattr(self, '_user_locations_cache'):
+            self._user_locations_cache = user_locations_for(self.request)
+        return self._user_locations_cache
 
     def _log(self, action, instance, **kwargs):
         self.audit_logger.log_action(request=self.request, action=action, instance=instance, **kwargs)
@@ -82,10 +91,7 @@ class _BaseRiskUtils:
                    .filter(Q(pk=ref) | Q(project_code=ref)).first())
         if not project:
             raise ValidationError(f"Project {ref} not found.")
-        company = self._project_company(project)
-        if company:
-            SystemManager._check_user_company_permission(self.user_companies, company.pk)
-        return project
+        return assert_project_in_scope(project, self.user_companies, self._user_locations)
 
     def _resolve_company(self, payload):
         """Resolve + access-check the owning company from a project or an explicit company id."""
@@ -300,7 +306,7 @@ class RiskUtils(_BaseRiskUtils):
         params = self.request.query_params
         project = params.get('project')
         if project:
-            qs = qs.filter(Q(project__pk=project) | Q(project__project_code=project))
+            qs = scope_project_queryset(qs, project, self._user_locations)
         for field in ('level', 'status', 'priority', 'risk_type', 'category'):
             value = params.get(field)
             if value and value != 'All':
@@ -791,13 +797,27 @@ class RiskAnalyticsUtils(_BaseRiskUtils):
                 or RiskMatrixConfig.objects.filter(company=company).order_by('name').first())
 
     def _scoped_risks(self):
-        """Filter the register by company + optional scope/ref (portfolio/program/project/task)."""
+        """
+        Filter the register by company AND by the project asked for, widening to
+        a portfolio/program/task only when an explicit scope/ref says to.
+
+        `project` used to resolve the company and nothing else: narrowing needed
+        a separate `scope=project&ref=<code>`, which nothing sent. So the project
+        workspace's exposure card and "top critical threats" listed every risk in
+        the company, beside a heatmap (drawn from the properly scoped register
+        call) showing one -- the panel said "5 risks plotted" over a single cell.
+
+        The lookup goes through `_resolve_project` for the same reason: the bare
+        `Project.objects.get` was scoped to neither company nor location, and
+        raised DoesNotExist -- a 500 -- for a code that simply is not there.
+        """
         params = self.request.query_params
-        project_code = params.get('project')
-        if not project_code:
+        project_ref = params.get('project')
+        if not project_ref:
             raise ValidationError("Project Code is required.")
 
-        company = Project.objects.get(project_code=project_code).project_type.company
+        project = self._resolve_project(project_ref)
+        company = self._project_company(project)
         qs = Risk.objects.filter(company=company)
         scope = params.get('scope')
         ref = params.get('ref')
@@ -808,6 +828,8 @@ class RiskAnalyticsUtils(_BaseRiskUtils):
                 qs = qs.filter(**{f"{scope}__pk": ref})
             else:
                 raise ValidationError("scope must be one of portfolio/program/project/task.")
+        else:
+            qs = qs.filter(project=project)
         if params.get('include') != 'all':
             qs = qs.filter(status__in=self.OPEN_STATUSES)
         return company, list(qs)
@@ -842,10 +864,19 @@ class IssueUtils(_BaseRiskUtils):
             information = {}
             project_code = self.request.query_params.get('project')
             information['issue_levels'] = dict(Issue.SEVERITY_CHOICES)
+            # `priority` is a stored, indexed, displayed field, but its choices
+            # were never offered here -- so the modal had nothing to build a
+            # picker from and every issue stayed on the model default while the
+            # register printed a Priority column as though it meant something.
+            information['priority'] = dict(PRIORITY_CHOICES)
             information['status'] = dict(Issue.STATUS_CHOICES)
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             if project_code:
-                company = Project.objects.get(project_code=project_code).project_type.company
+                # Scoped resolve, like every other per-project read here: the
+                # bare `Project.objects.get` was filtered by neither company nor
+                # location, and raised DoesNotExist -- a 500 -- for a code that
+                # simply is not there.
+                company = self._project_company(self._resolve_project(project_code))
                 information['employee'] = list(EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id).values('employee_id','employee_full_name'))
             return information
         except Exception:
@@ -872,7 +903,7 @@ class IssueUtils(_BaseRiskUtils):
             qs = qs.filter(company__id=company_id)
         project = params.get('project')
         if project:
-            qs = qs.filter(Q(project__pk=project) | Q(project__project_code=project))
+            qs = scope_project_queryset(qs, project, self._user_locations)
         for field in ('level', 'status', 'severity', 'priority'):
             value = params.get(field)
             if value and value != 'All':
@@ -963,7 +994,7 @@ class _ScopedLogUtils(_BaseRiskUtils):
         project = params.get('project')
         if not project:
             raise ValidationError("Project is required")
-        qs = qs.filter(Q(project__pk=project) | Q(project__project_code=project))
+        qs = scope_project_queryset(qs, project, self._user_locations)
         for field in self.filter_fields:
             value = params.get(field)
             if value and value != 'All':
@@ -1143,7 +1174,7 @@ class LessonLearnedUtils(_BaseRiskUtils):
         project = params.get('project')
         if not project:
             raise ValidationError("Project is required")
-        qs = qs.filter(Q(project__pk=project) | Q(project__project_code=project))
+        qs = scope_project_queryset(qs, project, self._user_locations)
         q = params.get('q') or params.get('search')
         if q:
             term = q.strip()

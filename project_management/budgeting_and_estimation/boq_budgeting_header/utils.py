@@ -233,7 +233,13 @@ class BOQBudgetingHeaderUtils:
                 return False,"BOQ Budgeting Header has no line items",returned_data
 
             content_type = ContentType.objects.get_for_model(boq_budgeting_header_version)
-            engine = ERPSignatoryEngine.objects.get(company=company, task_content_type=content_type)
+            try:
+                engine = ERPSignatoryEngine.objects.get(company=company, task_content_type=content_type)
+            except ERPSignatoryEngine.DoesNotExist:
+                raise ValidationError(
+                    "No signatory engine is configured for BOQ Budgeting for this company. "
+                    "Set up the approval chain before submitting."
+                )
 
             boq_budgeting_header_version.version_status = 'submitted'
             boq_budgeting_header_version.save()

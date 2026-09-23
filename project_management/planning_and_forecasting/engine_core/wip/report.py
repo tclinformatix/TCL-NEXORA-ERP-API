@@ -35,7 +35,18 @@ def build_wip_report(*, contract_value, original_estimated_cost, revised_estimat
                      costs_to_date, committed_costs=_ZERO, billed_to_date=_ZERO,
                      revenue_received_to_date=_ZERO, percent_override=None,
                      wip_outstanding=_ZERO, wip_relieved=_ZERO):
-    """Return the assembled WIP report dict. All money is base currency."""
+    """
+    Return the assembled WIP report dict. All money is base currency.
+
+    ``contract_value=None`` means the project has no contract yet -- which is
+    not the same as a contract worth nothing. Both profit figures are measured
+    against the contract value, so without one they are not numbers at all and
+    come back as ``None``. Collapsing the two cases reported
+    ``0 - revised_estimated_cost``: every pre-contract project with a budget
+    showed its entire budget as an estimated loss (a demo project with a
+    3.74 Cr budget and no contract read "estimated gross profit -3.74 Cr").
+    """
+    contract_known = contract_value is not None
     contract_value = _d(contract_value)
     original_estimated_cost = _d(original_estimated_cost)
     revised_estimated_cost = _d(revised_estimated_cost)
@@ -61,8 +72,8 @@ def build_wip_report(*, contract_value, original_estimated_cost, revised_estimat
     underbilled = net if net > _ZERO else _ZERO          # unbilled receivable (asset)
     overbilled = (-net) if net < _ZERO else _ZERO        # deferred revenue (liability)
 
-    estimated_gross_profit = contract_value - revised_estimated_cost
-    gross_profit_to_date = earned_revenue - costs_to_date
+    estimated_gross_profit = (contract_value - revised_estimated_cost) if contract_known else None
+    gross_profit_to_date = (earned_revenue - costs_to_date) if contract_known else None
     cost_to_complete = revised_estimated_cost - costs_to_date
 
     return {
@@ -83,8 +94,8 @@ def build_wip_report(*, contract_value, original_estimated_cost, revised_estimat
         'overbilled_deferred_revenue': _q(overbilled),
         'billing_status': 'underbilled' if net > _ZERO else ('overbilled' if net < _ZERO else 'balanced'),
         # profitability
-        'estimated_gross_profit': _q(estimated_gross_profit),
-        'gross_profit_to_date': _q(gross_profit_to_date),
+        'estimated_gross_profit': _q(estimated_gross_profit) if contract_known else None,
+        'gross_profit_to_date': _q(gross_profit_to_date) if contract_known else None,
         # WIP subledger position
         'wip_outstanding': _q(wip_outstanding),
         'wip_relieved': _q(wip_relieved),

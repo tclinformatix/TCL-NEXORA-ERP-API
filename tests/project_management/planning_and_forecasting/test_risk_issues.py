@@ -123,20 +123,25 @@ class RiskIssuesAPITestCase(PlanningAPITestBase):
         self.assertEqual(PlanningDependency.objects.count(), 1)
 
         listed = self.client.get(reverse('project_management:risk-dependency-fetch-items'),
-                                 {'company_id': self.company_01.id, 'status': 'at_risk'})
+                                 {'company_id': self.company_01.id,
+                                  'project': self.project.project_code, 'status': 'at_risk'})
         self.assertEqual(listed.status_code, status.HTTP_200_OK)
         self.assertEqual(len(listed.data['results']), 1)
 
     # ---- lessons learned + search ----
     def test_lessons_search(self):
         url = reverse('project_management:risk-lesson-create-lesson')
-        self.client.post(url, {'company': self.company_01.id, 'title': 'Procure steel early',
+        self.client.post(url, {'company': self.company_01.id, 'project': self.project.project_code,
+                               'title': 'Procure steel early',
                                'source_type': 'risk', 'recommendation': 'Order long-lead items first',
                                'tags': ['procurement', 'schedule']}, format='json')
-        self.client.post(url, {'company': self.company_01.id, 'title': 'Daily safety briefing',
+        self.client.post(url, {'company': self.company_01.id, 'project': self.project.project_code,
+                               'title': 'Daily safety briefing',
                                'source_type': 'issue'}, format='json')
         search = reverse('project_management:risk-lesson-search')
-        resp = self.client.get(search, {'company_id': self.company_01.id, 'q': 'steel'})
+        # the register is scoped per project, like every other risk read
+        resp = self.client.get(search, {'company_id': self.company_01.id,
+                                        'project': self.project.project_code, 'q': 'steel'})
         self.assertEqual(resp.status_code, status.HTTP_200_OK, resp.data)
         self.assertEqual(len(resp.data['results']), 1)
         self.assertEqual(resp.data['results'][0]['title'], 'Procure steel early')

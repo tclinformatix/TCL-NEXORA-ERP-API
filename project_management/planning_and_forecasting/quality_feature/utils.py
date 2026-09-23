@@ -64,6 +64,8 @@ from ..serializers.quality_serializer import (
 from snapshot.serializers import CompanyModelSnapshotListSerializer
 
 import logging
+from ..common import scope_project_queryset
+from ..common import assert_project_in_scope, user_locations_for
 logger = logging.getLogger(__name__)
 
 # Entity types an acceptance criterion may attach to (bare model names within the
@@ -78,6 +80,13 @@ class _BaseQualityUtils:
         self.request = request
         self.audit_logger = AuditLogMixin()
         self.user_company, self.user_companies = UserAccessServiceUtils(request).get_user_company()
+
+    @property
+    def _user_locations(self):
+        """Caller's locations, resolved once per utils instance (None = system context)."""
+        if not hasattr(self, '_user_locations_cache'):
+            self._user_locations_cache = user_locations_for(self.request)
+        return self._user_locations_cache
 
     def _log(self, action, instance, **kwargs):
         self.audit_logger.log_action(request=self.request, action=action, instance=instance, **kwargs)
@@ -105,10 +114,7 @@ class _BaseQualityUtils:
                    .filter(Q(pk=ref) | Q(project_code=ref)).first())
         if not project:
             raise ValidationError(f"Project {ref} not found.")
-        company = self._project_company(project)
-        if company:
-            SystemManager._check_user_company_permission(self.user_companies, company.pk)
-        return project
+        return assert_project_in_scope(project, self.user_companies, self._user_locations)
 
     def _resolve_company(self, payload):
         project_ref = payload.get('project')
@@ -224,7 +230,7 @@ class QualityPlanUtils(_BaseQualityUtils):
             qs = qs.filter(company__id=company_id)
         project = params.get('project')
         if project:
-            qs = qs.filter(Q(project__pk=project) | Q(project__project_code=project))
+            qs = scope_project_queryset(qs, project, self._user_locations)
         for field in ('level', 'status'):
             value = params.get(field)
             if value not in (None, '', 'All'):
@@ -484,10 +490,9 @@ class DefectUtils(_BaseQualityUtils):
             qs = qs.filter(Q(title__icontains=search.strip()) | Q(defect_ref__icontains=search.strip())
                            | Q(description__icontains=search.strip()))
         qs = qs.order_by('-created_at')
-        # paginator = Pagination()
-        # page = paginator.paginate_queryset(qs, self.request)
-        return DefectListSerializer(qs,many=True).data
-        #return paginator.get_paginated_response(DefectListSerializer(page, many=True).data)
+        paginator = Pagination()
+        page = paginator.paginate_queryset(qs, self.request)
+        return paginator.get_paginated_response(DefectListSerializer(page, many=True).data)
 
     def detail(self, defect_id):
         return DefectDetailSerializer(self._get(defect_id)).data
@@ -1735,7 +1740,7 @@ class QualityKPIUtils(_BaseQualityUtils):
             qs = qs.filter(company__id=company_id)
         project = params.get('project')
         if project:
-            qs = qs.filter(Q(project__pk=project) | Q(project__project_code=project))
+            qs = scope_project_queryset(qs, project, self._user_locations)
         as_of = params.get('as_of')
         if as_of:
             qs = qs.filter(as_of_date=as_of)

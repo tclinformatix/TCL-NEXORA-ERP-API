@@ -14,6 +14,7 @@ from project_management.models import Project
 from ..models import ProjectSchedule, ScheduleTask, TaskDependency, Milestone, TaskBaselineSnapshot, PlanVariance,Calendar,Program
 from ..common import build_object_history
 from ..engine_core.scheduling.baseline import baseline_fields_for_task, snapshot_values_for_task, compute_task_variance
+from ..engine_core.scheduling.wbs import wbs_sort_key
 from ..serializers.project_schedule_serializer import (
     ProjectScheduleListSerializer, ProjectScheduleDetailSerializer,
     ProjectScheduleCreateSerializer, ProjectScheduleUpdateSerializer,
@@ -24,6 +25,7 @@ from ..serializers.wbs_serializer import (
 from snapshot.serializers import CompanyModelSnapshotListSerializer
 
 import logging
+from ..common import assert_project_in_scope
 logger = logging.getLogger(__name__)
 
 
@@ -34,6 +36,7 @@ class ProjectScheduleUtils:
         self.request = request
         self.audit_logger = AuditLogMixin()
         self.user_company, self.user_companies = self.user_access_service_utils.get_user_company()
+        self.user_locations = self.user_access_service_utils.get_user_location()[1]
 
     @property
     def user_access_service_utils(self):
@@ -49,9 +52,7 @@ class ProjectScheduleUtils:
                     .filter(pk=schedule_id).first())
         if not schedule:
             raise ProjectSchedule.DoesNotExist(f"Schedule {schedule_id} not found.")
-        company = self._schedule_company(schedule)
-        if company:
-            SystemManager._check_user_company_permission(self.user_companies, company.pk)
+        assert_project_in_scope(schedule.project, self.user_companies, self.user_locations)
         return schedule
 
     def _log(self, action, instance, **kwargs):
@@ -86,9 +87,14 @@ class ProjectScheduleUtils:
         if not project_code:
             raise ValidationError("Project code is required")
 
+        # Scope to the caller's companies. Every other method on this class runs
+        # `_check_user_company_permission`; this list did not, so a project code
+        # from another company returned that company's schedules.
         queryset = (ProjectSchedule.objects
                     .select_related('project', 'project__project_type', 'calendar')
-                    .filter(project__project_code=project_code))
+                    .filter(project__project_code=project_code,
+                            project__project_type__company__in=self.user_companies,
+                            project__project_location__in=self.user_locations))
         search = self.request.query_params.get('search')
         status = self.request.query_params.get('status', 'All')
         
@@ -234,7 +240,10 @@ class ProjectScheduleUtils:
     # ---------------- gantt ----------------
     def get_gantt(self, schedule_id):
         schedule = self._get_schedule(schedule_id)
-        tasks = list(schedule.tasks.select_related('calendar', 'responsible').all().order_by('sort_order'))
+        # Outline order (1, 2, 2.1, 2.10, 3), not `sort_order` -- that counts
+        # within a sibling group, so a flat ordering by it interleaved a first
+        # child above the roots it belongs under.
+        tasks = sorted(schedule.tasks.select_related('calendar', 'responsible').all(), key=wbs_sort_key)
         deps = TaskDependency.objects.filter(predecessor__schedule=schedule)
         milestones = schedule.milestones.all()
         return {    

@@ -172,9 +172,16 @@ class RABillUtils(_BaseConstructionUtils):
         amounts = compute_ra_bill(gross, escalation=escalation, material_recovery=material_recovery,
                                   retention=retention, advance_recovery=advance_recovery, ait=ait, vat=vat)
 
+        # `subcontractor` is NOT NULL, so this has to be checked BEFORE the insert:
+        # inside the atomic block a missing vendor surfaced as an IntegrityError
+        # (a 500) and the guard that used to sit after the create never ran.
+        subcontractor_id = payload.get('subcontractor') or package.subcontractor_id
+        if not subcontractor_id:
+            raise ValidationError("No subcontractor on the package or payload — cannot raise an RA bill.")
+
         ra = SubcontractorRABill.objects.create(
             company=package.company, package=package, work_order_id=payload.get('work_order'),
-            subcontractor_id=payload.get('subcontractor') or package.subcontractor_id,
+            subcontractor_id=subcontractor_id,
             ra_no=self._next_ra_no(package),
             period_from=payload.get('period_from') or None, period_to=payload.get('period_to') or None,
             previous_cum_value=previous_cum_value,
@@ -184,8 +191,6 @@ class RABillUtils(_BaseConstructionUtils):
             vat_amount=amounts['vat_amount'], net_payable_amount=amounts['net_payable_amount'],
             status='draft', created_by=self._current_employee(),
         )
-        if not ra.subcontractor_id:
-            raise ValidationError("No subcontractor on the package or payload — cannot raise an RA bill.")
         self._log('CREATE', ra, operation="RA bill created",
                   additional_context={'ra_no': ra.ra_no, 'net': str(ra.net_payable_amount)})
         return RABillDetailSerializer(ra,context={'request':self.request}).data
@@ -289,10 +294,16 @@ class RABillUtils(_BaseConstructionUtils):
             ERPSignatoryApproval.notify_current_layer(ra, title, description, model_name)
         else:
             company_ref_id = ra.company.reference_id
-            engine = ERPSignatoryEngine.objects.get(
-                task_content_type=content_type,
-                company__reference_id=company_ref_id,
-            )
+            try:
+                engine = ERPSignatoryEngine.objects.get(
+                    task_content_type=content_type,
+                    company__reference_id=company_ref_id,
+                )
+            except ERPSignatoryEngine.DoesNotExist:
+                raise ValidationError(
+                    "No signatory engine is configured for RA Bill for this company. "
+                    "Set up the approval chain before submitting."
+                )
             context = self.erp_signatory_approval_utils._prepare_context(engine, ra,content_type)
             ERPSignatoryApproval.create_approvals_for_task(ra, engine, context)
         self._log('UPDATE', ra, operation="RA bill submitted for certification",

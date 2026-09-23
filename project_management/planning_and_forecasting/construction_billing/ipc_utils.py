@@ -302,10 +302,16 @@ class IPCUtils(_BaseConstructionUtils):
             ERPSignatoryApproval.notify_current_layer(ipc, title, description, model_name)
         else:
             company_ref_id = ipc.company.reference_id
-            engine = ERPSignatoryEngine.objects.get(
-                task_content_type=content_type,
-                company__reference_id=company_ref_id,
-            )
+            try:
+                engine = ERPSignatoryEngine.objects.get(
+                    task_content_type=content_type,
+                    company__reference_id=company_ref_id,
+                )
+            except ERPSignatoryEngine.DoesNotExist:
+                raise ValidationError(
+                    "No signatory engine is configured for IPC for this company. "
+                    "Set up the approval chain before submitting."
+                )
             context = self.erp_signatory_approval_utils._prepare_context(engine, ipc,content_type)
             ERPSignatoryApproval.create_approvals_for_task(ipc, engine, context)
 

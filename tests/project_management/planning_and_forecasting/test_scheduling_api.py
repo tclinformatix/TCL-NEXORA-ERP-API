@@ -40,7 +40,8 @@ class SchedulingAPITestCase(PlanningAPITestBase):
         self.assertEqual(resp.data['version'], 2)
 
         furl = reverse('project_management:planning-schedule-fetch-schedules')
-        fresp = self.client.get(furl, {'company_id': str(self.company_01.id)})
+        fresp = self.client.get(furl, {'company_id': str(self.company_01.id),
+                                       'project': self.project.project_code})
         self.assertEqual(fresp.status_code, status.HTTP_200_OK)
         self.assertGreaterEqual(fresp.data['count'], 2)
 
@@ -107,6 +108,37 @@ class SchedulingAPITestCase(PlanningAPITestBase):
         obj = ScheduleTask.objects.get(pk=task['id'])
         self.assertEqual(obj.status, 'completed')
         self.assertIsNotNone(obj.actual_end)
+
+    def test_summary_status_follows_the_progress_it_inherits(self):
+        """A parent showed "35%" beside "Not Started": status was only written
+        where progress is logged, and progress is never logged on a summary."""
+        parent = self._create_task('Phase 1', duration=1, task_type='summary').data
+        child = self._create_task('Task A', parent=parent['id'], start='2026-06-01', duration=5).data
+        url = reverse('project_management:planning-wbs-log-progress', kwargs={'pk': child['id']})
+        self.client.post(url, {'progress_percentage': '35.00', 'log_date': '2026-06-03',
+                               'logged_by': self.employee_01.pk}, format='json')
+        self.assertEqual(ScheduleTask.objects.get(pk=parent['id']).status, 'in_progress')
+
+    def test_overall_progress_weights_leaves_and_ignores_summaries(self):
+        """
+        A plain Avg over every task counted a summary beside the very children
+        it summarises, and weighted a one-day activity like a sixty-day one.
+        Here: a 1-day leaf at 100% and a 5-day leaf at 0%, under a summary.
+        Weighted over leaves that is 100*1/6 = 16.67, not the 66.67 an
+        unweighted mean of (100, 100, 0) produced.
+        """
+        parent = self._create_task('Phase 1', duration=1, task_type='summary').data
+        quick = self._create_task('Quick', parent=parent['id'], start='2026-06-01', duration=1).data
+        self._create_task('Long', parent=parent['id'], start='2026-06-02', duration=5)
+        self.client.post(
+            reverse('project_management:planning-wbs-log-progress', kwargs={'pk': quick['id']}),
+            {'progress_percentage': '100.00', 'log_date': '2026-06-01',
+             'logged_by': self.employee_01.pk}, format='json')
+
+        resp = self.client.get(reverse('project_management:planning-schedule-get-schedule',
+                                       kwargs={'pk': str(self.schedule.id)}))
+        self.assertEqual(resp.status_code, status.HTTP_200_OK, resp.data)
+        self.assertAlmostEqual(float(resp.data['overall_progress']), 16.67, places=1)
 
     # ---------- baseline + variance ----------
     def test_baseline_then_variance(self):

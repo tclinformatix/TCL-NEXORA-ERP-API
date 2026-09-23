@@ -153,7 +153,12 @@ class Deliverable(models.Model):
         return f"{prefix}{last_number + 1:04d}"
 
     def save(self, *args, **kwargs):
-        self.code = self._generate_code()
+        # Only ever mint a code for a deliverable that has none. This used to run
+        # unconditionally, which discarded the code the create form asks the user
+        # for and re-minted a NEW code on every update — so editing a deliverable
+        # silently renamed it and stranded anything referencing the old code.
+        if not self.code:
+            self.code = self._generate_code()
         super().save(*args, **kwargs)
 
 

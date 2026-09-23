@@ -120,3 +120,67 @@ def strategic_alignment(params, user_companies, request):
         'summary': {'total': len(rows)},
         'meta': {'company_id': str(company_id), 'scope_ref': scope_ref},
     }
+
+
+@register('executive_dashboard', 'Executive Dashboard', 'executive',
+          description="Company-wide roll-up: one health line per portfolio, with totals.",
+          params_schema={'company_id': _COMPANY},
+          required_permission='pf-dashboard.view')
+def executive_dashboard(params, user_companies, request):
+    """
+    The top of the hierarchy in one table: every portfolio the company holds,
+    its composite health and the headline KPIs behind it.
+
+    Reads the same ``DashboardKPISnapshot`` rows as ``portfolio_health`` -- this
+    one just reads them across every portfolio instead of one, so the executive
+    view and the per-portfolio report cannot disagree.
+    """
+    from ...models import Portfolio
+
+    company_id = C.require(params, 'company_id')
+    cols = [
+        {'key': 'portfolio', 'label': 'Portfolio', 'type': 'string'},
+        {'key': 'code', 'label': 'Code', 'type': 'string'},
+        {'key': 'health', 'label': 'Health', 'type': 'string'},
+        {'key': 'spi', 'label': 'SPI', 'type': 'string'},
+        {'key': 'cpi', 'label': 'CPI', 'type': 'string'},
+        {'key': 'on_time_pct', 'label': 'On time %', 'type': 'string'},
+        {'key': 'on_budget_pct', 'label': 'On budget %', 'type': 'string'},
+        {'key': 'open_risk_exposure', 'label': 'Risk exposure', 'type': 'string'},
+        {'key': 'as_of_date', 'label': 'As of', 'type': 'date'},
+    ]
+    portfolios = list(Portfolio.objects.filter(company_id=company_id).order_by('name'))
+    if not portfolios:
+        return C.empty(cols, 'No portfolios for this company.', title='Executive Dashboard')
+
+    rows, counts = [], {'green': 0, 'amber': 0, 'red': 0}
+    unrated = 0
+    for pf in portfolios:
+        snap = C.latest_dashboard_snapshot('portfolio', str(pf.pk), user_companies)
+        kpis = (snap.kpis or {}) if snap else {}
+        portfolio_block = kpis.get('portfolio') or {}
+        schedule_block = kpis.get('schedule') or {}
+        cost_block = kpis.get('cost') or {}
+        risk_block = kpis.get('risk') or {}
+        if snap and snap.health in counts:
+            counts[snap.health] += 1
+        elif snap is None:
+            unrated += 1
+        rows.append({
+            'portfolio': pf.name,
+            'code': getattr(pf, 'code', None) or '',
+            # "not computed" is not a health; a portfolio nobody has refreshed
+            # must not be reported as green.
+            'health': snap.health if snap else None,
+            'spi': schedule_block.get('spi'),
+            'cpi': cost_block.get('cpi'),
+            'on_time_pct': portfolio_block.get('on_time_pct'),
+            'on_budget_pct': portfolio_block.get('on_budget_pct'),
+            'open_risk_exposure': risk_block.get('open_risk_exposure'),
+            'as_of_date': C.isodate(snap.as_of_date) if snap else None,
+        })
+    return {'columns': cols, 'rows': rows,
+            'summary': {'portfolio_count': len(portfolios),
+                        'green': counts['green'], 'amber': counts['amber'], 'red': counts['red'],
+                        'not_computed': unrated},
+            'meta': {'title': 'Executive Dashboard', 'company_id': company_id}}

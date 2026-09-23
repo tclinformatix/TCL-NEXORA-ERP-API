@@ -13,6 +13,7 @@ from system_manager.utils.system_manager_utils import SystemManager
 from snapshot.models import EmployeeModelSnapshot
 from project_management.models import Project
 from django.db.models import Q
+from .common import assert_project_in_scope, user_locations_for
 
 
 class _BaseConstructionUtils:
@@ -42,10 +43,15 @@ class _BaseConstructionUtils:
     def _project_company(self, project):
         return getattr(getattr(project, 'project_type', None), 'company', None)
 
+    @property
+    def _user_locations(self):
+        """Caller's locations, resolved once per utils instance (None = system context)."""
+        if not hasattr(self, '_user_locations_cache'):
+            self._user_locations_cache = user_locations_for(self.request)
+        return self._user_locations_cache
+
     def _check_project_access(self, project):
-        company = self._project_company(project)
-        if company:
-            SystemManager._check_user_company_permission(self.user_companies, company.pk)
+        assert_project_in_scope(project, self.user_companies, self._user_locations)
 
     def _resolve_project(self, ref):
         if not ref:

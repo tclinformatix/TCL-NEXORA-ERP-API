@@ -53,6 +53,8 @@ from ..serializers.budget_serializer import (
 from snapshot.serializers import CompanyModelSnapshotListSerializer
 
 import logging
+from ..common import assert_project_in_scope, user_locations_for
+from ..common import scope_project_queryset
 logger = logging.getLogger(__name__)
 
 EDITABLE_VERSION_STATUSES = {'draft'}
@@ -97,10 +99,15 @@ class _BaseBudgetUtils:
     def _project_company(self, project):
         return getattr(getattr(project, 'project_type', None), 'company', None)
 
+    @property
+    def _user_locations(self):
+        """Caller's locations, resolved once per utils instance (None = system context)."""
+        if not hasattr(self, '_user_locations_cache'):
+            self._user_locations_cache = user_locations_for(self.request)
+        return self._user_locations_cache
+
     def _check_project_access(self, project):
-        company = self._project_company(project)
-        if company:
-            SystemManager._check_user_company_permission(self.user_companies, company.pk)
+        assert_project_in_scope(project, self.user_companies, self._user_locations)
 
     def _resolve_project(self, ref):
         if not ref:
@@ -174,7 +181,7 @@ class BudgetUtils(_BaseBudgetUtils):
         qs = qs.filter(company__id=company_id)
 
         if project:
-            qs = qs.filter(Q(project__pk=project) | Q(project__project_code=project))
+            qs = scope_project_queryset(qs, project, self._user_locations)
 
         status = self.request.query_params.get('status')
         if status and status != 'All':
@@ -190,9 +197,21 @@ class BudgetUtils(_BaseBudgetUtils):
         return paginator.get_paginated_response(ProjectBudgetListSerializer(page, many=True).data)
     
     def get_budget_by_project(self, project_id):
+        """
+        The project's budget, or ``None`` when it has none yet.
+
+        Two bugs lived here. The queryset was scoped to neither company nor
+        location -- alone among the per-project reads -- so any project code
+        returned that project's budget whoever asked. And a missing budget was
+        serialized anyway: ``Serializer(None).data`` is a dict of empty
+        defaults, which reaches the client as a truthy object, so the workspace
+        rendered an Edit/Delete/History bar over a budget that does not exist
+        instead of offering to create one.
+        """
         qs = ProjectBudget.objects.select_related('project', 'company', 'base_currency')
-        qs = qs.filter(Q(project__pk=project_id) | Q(project__project_code=project_id)).last()
-        return ProjectBudgetDetailSerializer(qs).data
+        qs = qs.filter(company__in=self.user_companies)
+        budget = scope_project_queryset(qs, project_id, self._user_locations).last()
+        return ProjectBudgetDetailSerializer(budget).data if budget else None
 
     def detail(self, budget_id):
         return ProjectBudgetDetailSerializer(self._get(budget_id)).data

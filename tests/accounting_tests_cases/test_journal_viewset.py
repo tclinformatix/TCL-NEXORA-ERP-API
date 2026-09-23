@@ -249,8 +249,9 @@ class JournalViewsetTests(TestBaseDatabase):
             format='json'
         )
         
-        # When journal is not found, it raises an exception caught by the except block
-        self.assertEqual(response.status_code, status.HTTP_500_INTERNAL_SERVER_ERROR)
+        # Out-of-scope and non-existent are answered identically ("Permission
+        # Denied."), so the response cannot be used to probe which ids exist.
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
     
     def test_update_journal_unauthenticated(self):
         """Test updating journal without authentication"""
@@ -318,8 +319,10 @@ class JournalViewsetTests(TestBaseDatabase):
         fake_id = uuid.uuid4()
         
         response = self.client.delete(self.url_delete(fake_id))
-        
-        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+        # Same as update: a scope check that fails closed answers 400 for both
+        # "not yours" and "not there", rather than confirming non-existence.
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
     
     def test_delete_journal_unauthenticated(self):
         """Test deleting journal without authentication"""

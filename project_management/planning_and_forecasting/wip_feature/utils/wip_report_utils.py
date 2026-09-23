@@ -291,7 +291,8 @@ class WIPReportUtils:
         committed = self._committed_costs(project) if project else _ZERO
 
         report = build_wip_report(
-            contract_value=(contract.contract_value if contract else _ZERO),
+            # None, not zero: "no contract" is not "a contract worth nothing".
+            contract_value=(contract.contract_value if contract else None),
             original_estimated_cost=original_cost,
             revised_estimated_cost=revised_cost,
             costs_to_date=capitalized,           # total cost incurred (capitalized to WIP)

@@ -51,7 +51,8 @@ class MeetingsAPITestCase(PlanningAPITestBase):
         self._create_meeting(meeting_type='kickoff', title='Kickoff')
         self._create_meeting(meeting_type='status', title='Status')
         url = reverse('project_management:stakeholder-meeting-fetch-meetings')
-        resp = self.client.get(url, {'company_id': self.company_01.id, 'meeting_type': 'kickoff'})
+        resp = self.client.get(url, {'company_id': self.company_01.id,
+                                     'project': self.project.project_code, 'meeting_type': 'kickoff'})
         self.assertEqual(resp.status_code, status.HTTP_200_OK, resp.data)
         self.assertTrue(all(m['meeting_type'] == 'kickoff' for m in resp.data['results']))
 

@@ -11,6 +11,7 @@ pollable ``ReportSnapshot``). Feature slug ``pf-reports``.
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Q
+from django.utils import timezone
 
 from audit.mixins import AuditLogMixin
 from permission_manager.client import HRMPermissionClient
@@ -103,11 +104,35 @@ class ReportUtils(_BaseReportUtils):
         qs = qs.order_by('category', 'title')
 
         company_id = params.get('company_id')
+        # One call to HRM for the caller's whole permission map, then filter in
+        # memory. Probing `required_permission` per definition meant ~46
+        # sequential cross-service round trips for a screen that lists 46 static
+        # rows — measured at 10.6 s on a cold cache.
+        granted = {}
+        if company_id:
+            try:
+                # Not `or {}`: an empty mapping is a real answer ("this user
+                # holds nothing"), and coercing it would be indistinguishable
+                # from a failure.
+                granted = HRMPermissionClient.get_user_permissions(
+                    user_id=self.request.user.username, company_id=company_id)
+                if not isinstance(granted, dict):
+                    granted = {}
+            except Exception as e:  # pragma: no cover - fail closed on HRM error
+                logger.warning(f"Catalogue permission map failed: {e}")
+                granted = {}
+
         visible = []
         for definition in qs:
             if not definition.required_permission:
                 visible.append(definition)
-            elif company_id and self._has_report_permission(definition, company_id):
+                continue
+            if not company_id:
+                continue
+            slug_action = definition.required_permission
+            feature, action = (slug_action.split('.', 1) if '.' in slug_action
+                               else (slug_action, 'view'))
+            if action in (granted.get(feature) or []):
                 visible.append(definition)
         return {
             'count': len(visible),
@@ -201,8 +226,21 @@ class ReportUtils(_BaseReportUtils):
         if fmt not in allowed:
             raise ValidationError(
                 f"Format '{fmt}' not allowed for this report. Allowed: {', '.join(allowed)}.")
+        # Providers return rows and summary; who/what/when lives on the snapshot.
+        # Without this the PDF was headed with the literal word "Report" and the
+        # workbook carried no provenance at all — fine on screen, useless once
+        # the file is forwarded to a client.
+        payload = dict(snap.result_json or {})
+        meta = dict(payload.get('meta') or {})
+        meta.setdefault('title', snap.report_definition.title)
+        meta.setdefault('code', snap.report_definition.code)
+        meta.setdefault('scope', snap.scope_ref or '')
+        meta.setdefault('as_of', str(snap.as_of_date or ''))
+        meta.setdefault('generated_at', timezone.now().strftime('%Y-%m-%d %H:%M'))
+        payload['meta'] = meta
+
         try:
-            content = exporters.export(snap.result_json or {}, fmt)
+            content = exporters.export(payload, fmt)
         except ValueError as e:
             raise ValidationError(str(e))
 

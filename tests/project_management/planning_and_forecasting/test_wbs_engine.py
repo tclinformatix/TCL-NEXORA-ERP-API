@@ -4,7 +4,7 @@ from datetime import date
 from django.test import SimpleTestCase
 
 from project_management.planning_and_forecasting.engine_core.scheduling.wbs import (
-    compute_wbs_codes, rollup_summary, detect_dependency_cycle,
+    compute_wbs_codes, rollup_summary, detect_dependency_cycle, wbs_sort_key,
 )
 
 
@@ -37,6 +37,31 @@ class WBSCodeTestCase(SimpleTestCase):
         self.assertEqual(codes['x'], '2')
 
 
+class WBSSortKeyTestCase(SimpleTestCase):
+    """
+    Outline order for flat listings (the Gantt above all).
+
+    `sort_order` counts within a sibling group, so ordering a flat list by it
+    put a first child ("2.1", sort_order 1) above the first root ("1",
+    sort_order 1). Sorting the code as text is no better: "10" precedes "2".
+    """
+    def _codes(self, *codes):
+        rows = [SimpleNamespace(wbs_code=c, sort_order=0) for c in codes]
+        return [t.wbs_code for t in sorted(rows, key=wbs_sort_key)]
+
+    def test_outline_order_across_levels(self):
+        self.assertEqual(self._codes('2.1', '1', '2'), ['1', '2', '2.1'])
+
+    def test_segments_compare_as_numbers_not_text(self):
+        self.assertEqual(self._codes('2.10', '2.2', '10', '2'), ['2', '2.2', '2.10', '10'])
+
+    def test_uncoded_tasks_sort_last_by_sort_order(self):
+        rows = [SimpleNamespace(wbs_code='', sort_order=7),
+                SimpleNamespace(wbs_code=None, sort_order=3),
+                SimpleNamespace(wbs_code='1', sort_order=0)]
+        self.assertEqual([t.sort_order for t in sorted(rows, key=wbs_sort_key)], [0, 3, 7])
+
+
 class RollupTestCase(SimpleTestCase):
     def test_summary_dates_and_progress_rollup(self):
         parent = _task('p', None, 0)
@@ -49,6 +74,26 @@ class RollupTestCase(SimpleTestCase):
         # duration-weighted progress: (100*5 + 0*6) / 11 = 45.45
         self.assertAlmostEqual(float(agg['progress']), 45.45, places=1)
         self.assertEqual(float(agg['cost']), 1500.0)       # summed leaf cost
+
+    def test_summary_duration_is_counted_in_working_days_like_its_leaves(self):
+        """
+        Leaf durations are working days -- that is the unit `add_working_days`
+        consumes. A summary measured in calendar days put two units in one
+        column: this span crosses a weekend, so it read 4 above a child of 2.
+        """
+        from project_management.planning_and_forecasting.engine_core.scheduling.calendar_math import (
+            default_resolved_calendar,
+        )
+        parent = _task('p', None, 0)
+        child = _task('c', 'p', 0, date(2026, 9, 25), date(2026, 9, 28), 2, 0, 0)
+        agg = rollup_summary([parent, child], default_resolved_calendar())['p']
+        self.assertEqual(agg['duration_days'], 2)
+
+    def test_summary_duration_falls_back_to_calendar_days_without_a_calendar(self):
+        parent = _task('p', None, 0)
+        child = _task('c', 'p', 0, date(2026, 9, 25), date(2026, 9, 28), 2, 0, 0)
+        agg = rollup_summary([parent, child])['p']
+        self.assertEqual(agg['duration_days'], 4)
 
     def test_leaf_has_no_rollup(self):
         leaf = _task('leaf', None, 0, date(2026, 6, 1), date(2026, 6, 2), 2, 50)

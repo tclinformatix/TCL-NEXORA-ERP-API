@@ -7,9 +7,19 @@ Read the Phase-7 quality facts (``QualityKPISnapshot``, ``Defect``,
 dashboard reads (single source of truth).
 """
 
+from datetime import date
+
+from django.db.models import Count, Sum
+
 from ...models import (
     QualityKPISnapshot, Defect, NonConformanceReport, CorrectivePreventiveAction,
-    AuditFinding, Inspection,
+    AuditFinding, Inspection, QualityPlan, AcceptanceCriterion, ChecklistRun,
+)
+from ...models.quality import (
+    QUALITY_PLAN_STATUS_CHOICES, ACCEPTANCE_STATUS_CHOICES, CHECKLIST_RUN_RESULT_CHOICES,
+    AUDIT_FINDING_TYPE_CHOICES, AUDIT_FINDING_STATUS_CHOICES, CAPA_STATUS_CHOICES,
+    CAPA_EFFECTIVENESS_CHOICES, INSPECTION_RESULT_CHOICES, DEFECT_SEVERITY_CHOICES,
+    DEFECT_STATUS_CHOICES, DEFECT_TYPE_CHOICES, NCR_STATUS_CHOICES,
 )
 from ..report_registry import register
 from . import _common as C
@@ -166,4 +176,130 @@ def inspection_results(params, user_companies, request):
         ],
         'rows': rows, 'summary': {'total': len(rows), 'by_result': by_result},
         'meta': {'company_id': str(company_id), 'title': 'Inspection Results'},
+    }
+
+
+# ---------------------------------------------------------------------------
+# QA vs QC
+#
+# ``quality_kpi_dashboard`` above is the blended snapshot. These two split it the
+# way the discipline does: **QA** asks whether the system that is meant to prevent
+# defects is running (plans approved, criteria verified, checklists run, audit
+# findings and CAPAs closed); **QC** asks whether the work actually conforms
+# (inspections, defects, NCRs). Counts are live, not snapshotted, so they answer
+# "right now" rather than "as of the last compute".
+# ---------------------------------------------------------------------------
+
+_SECTION_COLUMNS = [
+    {'key': 'section', 'label': 'Section', 'type': 'string'},
+    {'key': 'metric', 'label': 'Metric', 'type': 'string'},
+    {'key': 'value', 'label': 'Value', 'type': 'string'},
+]
+
+
+def _counts(qs, field, choices):
+    """Rows of label → count for every choice that occurs, in choice order."""
+    seen = {r[field]: r['n'] for r in qs.values(field).annotate(n=Count('id'))}
+    return [(label, seen.get(code, 0)) for code, label in choices if code in seen]
+
+
+def _pct(part, whole):
+    return str(round(part / whole * 100, 2)) if whole else None
+
+
+@register('qa_dashboard', 'QA Dashboard', 'quality',
+          description="Quality assurance: plan approval, acceptance criteria, checklist runs, "
+                      "audit findings and CAPA closure.",
+          params_schema={'company_id': _COMPANY},
+          required_permission='quality-planning.view')
+def qa_dashboard(params, user_companies, request):
+    company_id = C.require(params, 'company_id')
+    plans = QualityPlan.objects.filter(company_id=company_id)
+    criteria = AcceptanceCriterion.objects.filter(quality_plan__company_id=company_id)
+    runs = ChecklistRun.objects.filter(company_id=company_id)
+    findings = AuditFinding.objects.filter(company_id=company_id)
+    capas = CorrectivePreventiveAction.objects.filter(company_id=company_id)
+
+    rows = []
+    for section, pairs in (
+        ('Quality Plans', _counts(plans, 'status', QUALITY_PLAN_STATUS_CHOICES)),
+        ('Acceptance Criteria', _counts(criteria, 'status', ACCEPTANCE_STATUS_CHOICES)),
+        ('Checklist Runs', _counts(runs, 'result', CHECKLIST_RUN_RESULT_CHOICES)),
+        ('Audit Findings', _counts(findings, 'finding_type', AUDIT_FINDING_TYPE_CHOICES)),
+        ('Audit Findings', _counts(findings, 'status', AUDIT_FINDING_STATUS_CHOICES)),
+        ('CAPA', _counts(capas, 'status', CAPA_STATUS_CHOICES)),
+        ('CAPA', _counts(capas, 'effectiveness_result', CAPA_EFFECTIVENESS_CHOICES)),
+    ):
+        rows.extend({'section': section, 'metric': label, 'value': n} for label, n in pairs)
+    if not rows:
+        return C.empty(_SECTION_COLUMNS, 'Nothing recorded on the assurance side yet.',
+                       company_id=str(company_id), title='QA Dashboard')
+
+    run_total = runs.count()
+    crit_total = criteria.count()
+    today = date.today()
+    return {
+        'columns': _SECTION_COLUMNS, 'rows': rows,
+        'summary': {
+            'quality_plans': plans.count(),
+            'plans_approved': plans.filter(status='approved').count(),
+            'criteria': crit_total,
+            'criteria_verified_pct': _pct(criteria.filter(status='verified').count(), crit_total),
+            'checklist_runs': run_total,
+            'checklist_pass_rate_pct': _pct(runs.filter(result='pass').count(), run_total),
+            'audit_findings_open': findings.filter(status='open').count(),
+            'capa_open': capas.exclude(status__in=['closed', 'cancelled']).count(),
+            # A CAPA past its due date and still not closed is the one number QA acts on.
+            'capa_overdue': capas.filter(due_date__lt=today).exclude(
+                status__in=['closed', 'cancelled']).count(),
+        },
+        'meta': {'company_id': str(company_id), 'title': 'QA Dashboard', 'as_of': today.isoformat()},
+    }
+
+
+@register('qc_dashboard', 'QC Dashboard', 'quality',
+          description="Quality control: inspection results, defects by severity and status, "
+                      "and the NCR position with its cost.",
+          params_schema={'company_id': _COMPANY},
+          required_permission='quality-planning.view')
+def qc_dashboard(params, user_companies, request):
+    company_id = C.require(params, 'company_id')
+    inspections = Inspection.objects.filter(company_id=company_id)
+    defects = Defect.objects.filter(company_id=company_id)
+    ncrs = NonConformanceReport.objects.filter(company_id=company_id)
+
+    rows = []
+    for section, pairs in (
+        ('Inspections', _counts(inspections, 'result', INSPECTION_RESULT_CHOICES)),
+        ('Defects', _counts(defects, 'severity', DEFECT_SEVERITY_CHOICES)),
+        ('Defects', _counts(defects, 'status', DEFECT_STATUS_CHOICES)),
+        ('Defects', _counts(defects, 'defect_type', DEFECT_TYPE_CHOICES)),
+        ('NCR', _counts(ncrs, 'status', NCR_STATUS_CHOICES)),
+        ('NCR', _counts(ncrs, 'severity', DEFECT_SEVERITY_CHOICES)),
+    ):
+        rows.extend({'section': section, 'metric': label, 'value': n} for label, n in pairs)
+    if not rows:
+        return C.empty(_SECTION_COLUMNS, 'Nothing recorded on the control side yet.',
+                       company_id=str(company_id), title='QC Dashboard')
+
+    insp_total = inspections.count()
+    ncr_total = ncrs.count()
+    today = date.today()
+    open_defects = defects.exclude(status__in=['closed', 'rejected'])
+    return {
+        'columns': _SECTION_COLUMNS, 'rows': rows,
+        'summary': {
+            'inspections': insp_total,
+            'inspection_pass_rate_pct': _pct(inspections.filter(result='accepted').count(), insp_total),
+            'defects_open': open_defects.count(),
+            'defects_critical_open': open_defects.filter(severity='critical').count(),
+            # Overdue is measured only on defects that were given a due date.
+            'defects_overdue': open_defects.filter(due_date__lt=today).count(),
+            'ncr_total': ncr_total,
+            'ncr_open': ncrs.filter(status='open').count(),
+            'ncr_closure_rate_pct': _pct(ncrs.filter(status='closed').count(), ncr_total),
+            'cost_of_nonconformance': str(
+                ncrs.aggregate(s=Sum('cost_of_nonconformance'))['s'] or 0),
+        },
+        'meta': {'company_id': str(company_id), 'title': 'QC Dashboard', 'as_of': today.isoformat()},
     }

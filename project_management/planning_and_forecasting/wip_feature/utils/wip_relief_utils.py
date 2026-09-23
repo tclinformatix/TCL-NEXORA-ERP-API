@@ -213,7 +213,9 @@ class WIPReliefUtils(_BaseConstructionUtils):
         previous = WIPReliefDetailSerializer(doc, context={'request': self.request}).data
         if 'trigger' in payload:
             doc.trigger = payload['trigger']
-        if 'relief_date' in payload:
+        if payload.get('relief_date'):
+            # NOT NULL. An empty value on an edit means "unchanged"; taking the
+            # key's presence as permission wrote the None into the column.
             doc.relief_date = payload['relief_date']
         if 'narration' in payload:
             doc.narration = payload['narration']
@@ -257,10 +259,16 @@ class WIPReliefUtils(_BaseConstructionUtils):
             ERPSignatoryApproval.notify_current_layer(doc, title, description, model_name)
         else:
             company_ref_id = doc.company.reference_id
-            engine = ERPSignatoryEngine.objects.get(
-                task_content_type=content_type,
-                company__reference_id=company_ref_id,
-            )
+            try:
+                engine = ERPSignatoryEngine.objects.get(
+                    task_content_type=content_type,
+                    company__reference_id=company_ref_id,
+                )
+            except ERPSignatoryEngine.DoesNotExist:
+                raise ValidationError(
+                    "No signatory engine is configured for WIP Relief for this company. "
+                    "Set up the approval chain before submitting."
+                )
             context = self.erp_signatory_approval_utils._prepare_context(engine, doc,content_type)
             ERPSignatoryApproval.create_approvals_for_task(doc, engine, context)
 

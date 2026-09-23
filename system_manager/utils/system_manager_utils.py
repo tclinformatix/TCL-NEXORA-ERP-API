@@ -38,22 +38,34 @@ class SystemManager:
     @staticmethod
     def validate_user_access(model, pk, user_companies, filter_kwargs=None):
         """
+        Fetch `pk` only if it falls inside the caller's company scope.
+
         Exmple of filter_kwags: filter_kwargs={"category__company__in": user_companies}
+
+        This used to wrap the whole body in `except Exception: return
+        model.objects.filter(pk=pk).first()`. The "Permission Denied" raise was
+        inside that try, so the denial was caught by its own handler and the
+        record was then returned UNSCOPED — the helper could never actually deny,
+        and any caller who knew a primary key read across companies. It must fail
+        closed: a scope miss raises, and an unexpected error raises too rather
+        than downgrading to an unscoped read.
         """
+        base_filters = {"pk": pk}
+
+        if filter_kwargs is None:
+            base_filters["company__in"] = user_companies
+        else:
+            base_filters.update(filter_kwargs)
+
         try:
-            base_filters = {"pk": pk}
-
-            if filter_kwargs is None:
-                base_filters["company__in"] = user_companies
-            else:
-                base_filters.update(filter_kwargs)
-
             instance = model.objects.filter(**base_filters).first()
+        except Exception:
+            logger.error(
+                "Error validating user access for %s pk=%s", model.__name__, pk, exc_info=True,
+            )
+            raise
 
-            if not instance:
-                raise ValidationError("Permission Denied.")
-            
-            return instance
-        except Exception as e:
-            logger.error(f"Error validating user access. Using direct primary key for retrieving data: {str(e)}",exc_info=True)
-            return model.objects.filter(pk=pk).first()
+        if not instance:
+            raise ValidationError("Permission Denied.")
+
+        return instance

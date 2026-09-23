@@ -138,6 +138,9 @@ class BudgetLineSerializer(serializers.ModelSerializer):
     task_name = serializers.CharField(source='schedule_task.task_name', read_only=True)
     currency_code = serializers.CharField(source='currency.code', read_only=True)
     cost_center_name = serializers.CharField(source='cost_center.cost_center_name', read_only=True)
+    # Every other FK here ships its display text; `unit` did not, so the lines
+    # table printed the raw id beside the quantity ("1,850.000 4e81999").
+    unit_symbol = serializers.CharField(source='unit.symbol', read_only=True)
 
     class Meta:
         model = BudgetLine
@@ -145,7 +148,7 @@ class BudgetLineSerializer(serializers.ModelSerializer):
             'id', 'version', 'category', 'category_name', 'cost_nature', 'cost_type',
             'schedule_task', 'task_name', 'scope_item', 'cost_center', 'cost_center_name',
             'profit_center', 'department_ref', 'gl_account', 'boq_budget_line', 'description',
-            'quantity', 'unit', 'unit_rate', 'currency', 'currency_code', 'fx_rate',
+            'quantity', 'unit', 'unit_symbol', 'unit_rate', 'currency', 'currency_code', 'fx_rate',
             'planned_amount', 'planned_amount_base', 'tax_code', 'tax_amount', 'vat_amount',
             'sort_order', 'created_at', 'updated_at',
         ]

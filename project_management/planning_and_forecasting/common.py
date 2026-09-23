@@ -105,3 +105,60 @@ def generate_unique_code(model, company, prefix, field='code', width=4):
         if tail.isdigit():
             max_seq = max(max_seq, int(tail))
     return f"{prefix}-{str(max_seq + 1).zfill(width)}"
+
+
+def user_locations_for(request):
+    """The caller's assigned locations, or None in a system/Celery context."""
+    if request is None:
+        return None
+    from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+    try:
+        return UserAccessServiceUtils(request).get_user_location()[1]
+    except Exception:  # pragma: no cover - defensive; treated as "unknown"
+        return None
+
+
+def assert_project_in_scope(project, user_companies, user_locations):
+    """
+    Gate a project by BOTH the caller's companies and their locations.
+
+    The company half was already enforced in every ``_resolve_project``; the
+    location half was not, so a project code alone reached another site's
+    planning data even though the project picker (which is location-scoped)
+    would never have offered that project. ``user_locations is None`` means a
+    system context with no acting user — company scope alone applies there.
+    """
+    from django.core.exceptions import ValidationError
+    from system_manager.utils.system_manager_utils import SystemManager
+
+    company = getattr(getattr(project, 'project_type', None), 'company', None)
+    if company:
+        SystemManager._check_user_company_permission(user_companies, company.pk)
+
+    if user_locations is None:
+        return project
+
+    location_id = getattr(project, 'project_location_id', None)
+    if location_id is None:
+        return project
+    allowed = {str(loc.id) for loc in user_locations}
+    if str(location_id) not in allowed:
+        raise ValidationError("You do not have access to this project's location")
+    return project
+
+
+def scope_project_queryset(qs, project_ref, user_locations, field='project'):
+    """
+    Narrow `qs` to one project AND to the caller's locations.
+
+    The per-project list endpoints all filtered on the project reference alone.
+    Company scope was already applied upstream, but a project code from a site
+    the caller is not assigned to still returned that site's rows — the opposite
+    of what the (location-scoped) project picker offers them.
+    """
+    from django.db.models import Q
+
+    qs = qs.filter(Q(**{f'{field}__pk': project_ref}) | Q(**{f'{field}__project_code': project_ref}))
+    if user_locations is not None:
+        qs = qs.filter(**{f'{field}__project_location__in': user_locations})
+    return qs

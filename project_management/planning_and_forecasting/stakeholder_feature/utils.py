@@ -54,6 +54,8 @@ from snapshot.serializers import CompanyModelSnapshotListSerializer
 import hashlib
 
 import logging
+from ..common import scope_project_queryset
+from ..common import assert_project_in_scope, user_locations_for
 logger = logging.getLogger(__name__)
 
 
@@ -64,6 +66,13 @@ class _BaseStakeholderUtils:
         self.request = request
         self.audit_logger = AuditLogMixin()
         self.user_company, self.user_companies = UserAccessServiceUtils(request).get_user_company()
+
+    @property
+    def _user_locations(self):
+        """Caller's locations, resolved once per utils instance (None = system context)."""
+        if not hasattr(self, '_user_locations_cache'):
+            self._user_locations_cache = user_locations_for(self.request)
+        return self._user_locations_cache
 
     def _log(self, action, instance, **kwargs):
         self.audit_logger.log_action(request=self.request, action=action, instance=instance, **kwargs)
@@ -111,10 +120,7 @@ class _BaseStakeholderUtils:
                    .filter(Q(pk=ref) | Q(project_code=ref)).first())
         if not project:
             raise ValidationError(f"Project {ref} not found.")
-        company = self._project_company(project)
-        if company:
-            SystemManager._check_user_company_permission(self.user_companies, company.pk)
-        return project
+        return assert_project_in_scope(project, self.user_companies, self._user_locations)
 
     def _resolve_company(self, payload):
         """Resolve + access-check the owning company from a project or an explicit company id."""
@@ -178,7 +184,7 @@ class StakeholderUtils(_BaseStakeholderUtils):
         project = params.get('project')
         if not project:
             raise ValidationError("Project is required")
-        qs = qs.filter(Q(project__pk=project) | Q(project__project_code=project))
+        qs = scope_project_queryset(qs, project, self._user_locations)
         for field in ('level', 'stakeholder_kind', 'role', 'influence', 'interest',
                       'quadrant', 'sentiment'):
             value = params.get(field)
@@ -203,7 +209,7 @@ class StakeholderUtils(_BaseStakeholderUtils):
         project = params.get('project')
         if not project:
             raise ValidationError("Project is required")
-        qs = qs.filter(Q(project__pk=project) | Q(project__project_code=project))
+        qs = scope_project_queryset(qs, project, self._user_locations)
         for field in ('level', 'stakeholder_kind', 'role', 'influence', 'interest',
                       'quadrant', 'sentiment'):
             value = params.get(field)
@@ -498,7 +504,7 @@ class CommunicationPlanUtils(_BaseStakeholderUtils):
             qs = qs.filter(company__id=company_id)
         project = params.get('project')
         if project:
-            qs = qs.filter(Q(project__pk=project) | Q(project__project_code=project))
+            qs = scope_project_queryset(qs, project, self._user_locations)
         level = params.get('level')
         if level and level != 'All':
             qs = qs.filter(level=level)
@@ -656,7 +662,7 @@ class MeetingUtils(_BaseStakeholderUtils):
         project = params.get('project')
         if not project:
             raise ValidationError("Project is required")
-        qs = qs.filter(Q(project__pk=project) | Q(project__project_code=project))
+        qs = scope_project_queryset(qs, project, self._user_locations)
         for field in ('level', 'meeting_type', 'status'):
             value = params.get(field)
             if value and value != 'All':
@@ -873,7 +879,7 @@ class DecisionLogUtils(_BaseStakeholderUtils):
         project = params.get('project')
         if not project:
             raise ValidationError("Project is required")
-        qs = qs.filter(Q(project__pk=project) | Q(project__project_code=project))
+        qs = scope_project_queryset(qs, project, self._user_locations)
         for field in ('level', 'decision_type', 'status'):
             value = params.get(field)
             if value and value != 'All':
@@ -1075,7 +1081,7 @@ class DocumentReviewUtils(_BaseStakeholderUtils):
             qs = qs.filter(company__id=company_id)
         project = params.get('project')
         if project:
-            qs = qs.filter(Q(project__pk=project) | Q(project__project_code=project))
+            qs = scope_project_queryset(qs, project, self._user_locations)
         for field in ('level', 'review_type', 'status'):
             value = params.get(field)
             if value and value != 'All':
@@ -1263,7 +1269,7 @@ class StakeholderEscalationUtils(_BaseStakeholderUtils):
         project = params.get('project')
         if not project:
             raise ValidationError("Project is required")
-        qs = qs.filter(Q(project__pk=project) | Q(project__project_code=project))
+        qs = scope_project_queryset(qs, project, self._user_locations)
         for field in ('level', 'severity', 'status'):
             value = params.get(field)
             if value and value != 'All':

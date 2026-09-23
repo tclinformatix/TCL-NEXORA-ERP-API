@@ -236,10 +236,16 @@ class VariationOrderUtils(_BaseConstructionUtils):
             ERPSignatoryApproval.notify_current_layer(vo, title, description, model_name)
         else:
             company_ref_id = vo.company.reference_id
-            engine = ERPSignatoryEngine.objects.get(
-                task_content_type=content_type,
-                company__reference_id=company_ref_id,
-            )
+            try:
+                engine = ERPSignatoryEngine.objects.get(
+                    task_content_type=content_type,
+                    company__reference_id=company_ref_id,
+                )
+            except ERPSignatoryEngine.DoesNotExist:
+                raise ValidationError(
+                    "No signatory engine is configured for Variation Order for this company. "
+                    "Set up the approval chain before submitting."
+                )
             context = self.erp_signatory_approval_utils._prepare_context(engine, vo,content_type)
             context['submitter'] = employee
             ERPSignatoryApproval.create_approvals_for_task(vo, engine, context)

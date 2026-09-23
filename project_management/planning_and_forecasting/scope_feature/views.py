@@ -21,11 +21,16 @@ FEATURE = 'planning-scope'
 
 
 def _vmsg(e):
-    if hasattr(e, "message_dict") and e.message_dict:
-        return " | ".join(f"{f}: {'; '.join(str(m) for m in msgs)}" for f, msgs in e.message_dict.items())
-    if hasattr(e, "messages"):
-        return " ".join(str(m) for m in e.messages)
-    return str(e)
+    """
+    Human-readable text for a validation error.
+
+    Django's ValidationError carries `message_dict`/`messages`; DRF's carries
+    `.detail` and neither of those, so this used to fall through to `str(e)` and
+    put a raw repr in front of the user -- a create with a missing field showed
+    "{'manager': [ErrorDetail(string='This field may not be null.', code='null')]}".
+    `flatten_error` already understands both shapes.
+    """
+    return flatten_error(e)
 
 
 class ScopeBaselineViewSet(viewsets.ViewSet):
@@ -33,7 +38,7 @@ class ScopeBaselineViewSet(viewsets.ViewSet):
     def utils(self):
         return ScopeUtils(self.request)
     
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
     def utility_information(self, request):
         try:
@@ -44,7 +49,7 @@ class ScopeBaselineViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching utility information. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error fetching utility information. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-baselines', permission_classes=[IsAuthenticated])
     def fetch_baselines(self, request):
         try:
@@ -55,7 +60,7 @@ class ScopeBaselineViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching scope baselines. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error fetching scope baselines. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='get-baseline', permission_classes=[IsAuthenticated])
     def get_baseline(self, request, pk=None):
         try:
@@ -68,7 +73,7 @@ class ScopeBaselineViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching scope baseline {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error fetching scope baseline. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'create')
+    @require_hrm_permission(FEATURE, 'create')
     @action(detail=False, methods=['POST'], url_path='create-baseline', permission_classes=[IsAuthenticated])
     def create_baseline(self, request):
         try:
@@ -79,7 +84,7 @@ class ScopeBaselineViewSet(viewsets.ViewSet):
             logger.error(f"Error creating scope baseline. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error creating scope baseline. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'update')
+    @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-baseline', permission_classes=[IsAuthenticated])
     def update_baseline(self, request, pk=None):
         try:
@@ -92,7 +97,7 @@ class ScopeBaselineViewSet(viewsets.ViewSet):
             logger.error(f"Error updating scope baseline {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error updating scope baseline. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'delete')
+    @require_hrm_permission(FEATURE, 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-baseline', permission_classes=[IsAuthenticated])
     def delete_baseline(self, request, pk=None):
         try:
@@ -107,7 +112,7 @@ class ScopeBaselineViewSet(viewsets.ViewSet):
             logger.error(f"Error deleting scope baseline {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error deleting scope baseline. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'update')
+    @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['POST'], url_path='submit', permission_classes=[IsAuthenticated])
     def submit(self, request, pk=None):
         try:
@@ -120,7 +125,7 @@ class ScopeBaselineViewSet(viewsets.ViewSet):
             logger.error(f"Error submitting scope baseline {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error submitting scope baseline. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'freeze')
+    @require_hrm_permission(FEATURE, 'freeze')
     @action(detail=True, methods=['POST'], url_path='freeze', permission_classes=[IsAuthenticated])
     def freeze(self, request, pk=None):
         try:
@@ -133,7 +138,7 @@ class ScopeBaselineViewSet(viewsets.ViewSet):
             logger.error(f"Error freezing scope baseline {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error freezing scope baseline. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'update')
+    @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['POST'], url_path='set-current', permission_classes=[IsAuthenticated])
     def set_current(self, request, pk=None):
         try:
@@ -146,7 +151,7 @@ class ScopeBaselineViewSet(viewsets.ViewSet):
             logger.error(f"Error setting current scope baseline {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error setting current scope baseline. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'audit-view')
     @action(detail=True, methods=['GET'], url_path='get-baseline-history', permission_classes=[IsAuthenticated])
     def get_baseline_history(self, request, pk=None):
         try:
@@ -157,7 +162,7 @@ class ScopeBaselineViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching scope baseline history {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error fetching scope baseline history. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'audit-view-model')
     @action(detail=False, methods=['GET'], url_path='get-baseline-model-history', permission_classes=[IsAuthenticated])
     def get_baseline_model_history(self, request):
         try:
@@ -172,7 +177,7 @@ class DeliverableViewSet(viewsets.ViewSet):
     def utils(self):
         return ScopeUtils(self.request)
 
-    # @require_hrm_permission(FEATURE, 'create')
+    @require_hrm_permission(FEATURE, 'create')
     @action(detail=False, methods=['POST'], url_path='create-deliverable', permission_classes=[IsAuthenticated])
     def create_deliverable(self, request):
         try:
@@ -185,7 +190,7 @@ class DeliverableViewSet(viewsets.ViewSet):
             logger.error(f"Error creating deliverable. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error creating deliverable. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'update')
+    @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-deliverable', permission_classes=[IsAuthenticated])
     def update_deliverable(self, request, pk=None):
         try:
@@ -198,7 +203,7 @@ class DeliverableViewSet(viewsets.ViewSet):
             logger.error(f"Error updating deliverable {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error updating deliverable. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'delete')
+    @require_hrm_permission(FEATURE, 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-deliverable', permission_classes=[IsAuthenticated])
     def delete_deliverable(self, request, pk=None):
         try:
@@ -211,6 +216,7 @@ class DeliverableViewSet(viewsets.ViewSet):
             logger.error(f"Error deleting deliverable {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error deleting deliverable. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
         
+    @require_hrm_permission(FEATURE, 'audit-view')
     @action(detail=True, methods=['GET'], url_path='get-deliverable-history', permission_classes=[IsAuthenticated])
     def get_deliverable_history(self, request, pk=None):
         try:
@@ -228,7 +234,7 @@ class DeliverableViewSet(viewsets.ViewSet):
             logger.error('Deliverable history failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'update')
+    @require_hrm_permission(FEATURE, 'audit-view-model')
     @action(detail=False, methods=['GET'], url_path='get-deliverable-model-history', permission_classes=[IsAuthenticated])
     def get_deliverable_model_history(self, request):
         try:
@@ -243,7 +249,7 @@ class ScopeItemViewSet(viewsets.ViewSet):
     def utils(self):
         return ScopeUtils(self.request)
 
-    # @require_hrm_permission(FEATURE, 'create')
+    @require_hrm_permission(FEATURE, 'create')
     @action(detail=False, methods=['POST'], url_path='create-scope-item', permission_classes=[IsAuthenticated])
     def create_scope_item(self, request):
         try:
@@ -256,7 +262,7 @@ class ScopeItemViewSet(viewsets.ViewSet):
             logger.error(f"Error creating scope item. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error creating scope item. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'update')
+    @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-scope-item', permission_classes=[IsAuthenticated])
     def update_scope_item(self, request, pk=None):
         try:
@@ -269,7 +275,7 @@ class ScopeItemViewSet(viewsets.ViewSet):
             logger.error(f"Error updating scope item {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error updating scope item. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'delete')
+    @require_hrm_permission(FEATURE, 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-scope-item', permission_classes=[IsAuthenticated])
     def delete_scope_item(self, request, pk=None):
         try:
@@ -282,6 +288,7 @@ class ScopeItemViewSet(viewsets.ViewSet):
             logger.error(f"Error deleting scope item {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error deleting scope item. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
         
+    @require_hrm_permission(FEATURE, 'audit-view')
     @action(detail=True, methods=['GET'], url_path='get-scope-item-history', permission_classes=[IsAuthenticated])
     def get_scope_item_history(self, request, pk=None):
         try:
@@ -299,7 +306,7 @@ class ScopeItemViewSet(viewsets.ViewSet):
             logger.error('Scope item history failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'update')
+    @require_hrm_permission(FEATURE, 'audit-view-model')
     @action(detail=False, methods=['GET'], url_path='get-scope-item-model-history', permission_classes=[IsAuthenticated])
     def get_scope_item_model_history(self, request):
         try:
@@ -314,7 +321,7 @@ class ScopeChangeRequestViewSet(viewsets.ViewSet):
     def utils(self):
         return ScopeUtils(self.request)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-change-requests', permission_classes=[IsAuthenticated])
     def fetch_change_requests(self, request):
         try:
@@ -325,7 +332,7 @@ class ScopeChangeRequestViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching change requests. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error fetching change requests. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='get-change-request', permission_classes=[IsAuthenticated])
     def get_change_request(self, request, pk=None):
         try:
@@ -338,7 +345,7 @@ class ScopeChangeRequestViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching change request {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error fetching change request. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'create')
+    @require_hrm_permission(FEATURE, 'create')
     @action(detail=False, methods=['POST'], url_path='create-change-request', permission_classes=[IsAuthenticated])
     def create_change_request(self, request):
         try:
@@ -351,7 +358,7 @@ class ScopeChangeRequestViewSet(viewsets.ViewSet):
             logger.error(f"Error creating change request. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error creating change request. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'update')
+    @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-change-request', permission_classes=[IsAuthenticated])
     def update_change_request(self, request, pk=None):
         try:
@@ -364,7 +371,7 @@ class ScopeChangeRequestViewSet(viewsets.ViewSet):
             logger.error(f"Error updating change request {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Unexpected error updating change request. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'create')
+    @require_hrm_permission(FEATURE, 'create')
     @action(detail=True, methods=['POST'], url_path='add-line', permission_classes=[IsAuthenticated])
     def add_line(self, request, pk=None):
         try:
@@ -377,7 +384,7 @@ class ScopeChangeRequestViewSet(viewsets.ViewSet):
             logger.error(f"Error adding change line to {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error adding change line. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'update')
+    @require_hrm_permission(FEATURE, 'update')
     @action(detail=True, methods=['POST'], url_path='submit', permission_classes=[IsAuthenticated])
     def submit(self, request, pk=None):
         try:
@@ -390,7 +397,7 @@ class ScopeChangeRequestViewSet(viewsets.ViewSet):
             logger.error(f"Error submitting change request {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error submitting change request. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'audit-view')
     @action(detail=True, methods=['GET'], url_path='get-change-request-history', permission_classes=[IsAuthenticated])
     def get_change_request_history(self, request, pk=None):
         try:
@@ -401,7 +408,7 @@ class ScopeChangeRequestViewSet(viewsets.ViewSet):
             logger.error(f"Error fetching change request history {pk}. {flatten_error(e)}", exc_info=True)
             return Response({'error': f"Error fetching change request history. {flatten_error(e)}"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # @require_hrm_permission(FEATURE, 'view')
+    @require_hrm_permission(FEATURE, 'audit-view-model')
     @action(detail=False, methods=['GET'], url_path='get-change-request-model-history', permission_classes=[IsAuthenticated])
     def get_change_request_model_history(self, request):
         try:

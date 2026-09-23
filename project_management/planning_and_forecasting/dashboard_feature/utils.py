@@ -29,6 +29,7 @@ from ..models import (
     QualityKPISnapshot,
 )
 from ..common import build_object_history
+from ..common import assert_project_in_scope, user_locations_for
 from ..engine_core.dashboard.assemble import build_kpi_bundle
 from ..engine_core.dashboard.health import compute_health
 from ..engine_core.dashboard.rollup import rollup
@@ -70,6 +71,13 @@ class _BaseDashboardUtils:
             # System/Celery context — no acting user; reads are caller-scoped explicitly.
             self.user_company, self.user_companies = None, []
 
+    @property
+    def _user_locations(self):
+        """Caller's locations, resolved once per utils instance (None = system context)."""
+        if not hasattr(self, '_user_locations_cache'):
+            self._user_locations_cache = user_locations_for(self.request)
+        return self._user_locations_cache
+
     def _log(self, action, instance, **kwargs):
         if self.request is None:
             return  # audit needs a request to resolve the acting user; skip in system context
@@ -105,10 +113,7 @@ class _BaseDashboardUtils:
                    .filter(Q(pk=ref) | Q(project_code=ref)).first())
         if not project:
             raise ValidationError(f"Project {ref} not found.")
-        company = self._project_company(project)
-        if company:
-            SystemManager._check_user_company_permission(self.user_companies, company.pk)
-        return project
+        return assert_project_in_scope(project, self.user_companies, self._user_locations)
 
     @staticmethod
     def build_thresholds_map(company):
@@ -458,24 +463,37 @@ class DashboardUtils(_BaseDashboardUtils):
     @staticmethod
     def _portfolio_extras(child_snaps, projects):
         """on_time/on_budget/strategic-alignment + project_count_by_health from children."""
-        total = len(child_snaps)
         counts = {'green': 0, 'amber': 0, 'red': 0}
+        # Only green is on time. Amber is the RAG for "at risk", and counting it
+        # as a success put "100% ON TIME" above a portfolio whose sole project
+        # was amber on schedule and flagged At Risk on the same screen.
+        #
+        # A domain that was never assessed (None) is not a success either, so it
+        # leaves the denominator rather than inflating the percentage: the
+        # figure reads over the projects that actually carry a signal, and is
+        # None when none of them do.
         on_time = on_budget = 0
+        rated_schedule = rated_cost = 0
         for snap in child_snaps:
             counts[snap.health] = counts.get(snap.health, 0) + 1
             bd = snap.health_breakdown or {}
-            if bd.get('schedule') in (None, 'green', 'amber'):
-                on_time += 1
-            if bd.get('cost') in (None, 'green', 'amber'):
-                on_budget += 1
+            schedule_rag, cost_rag = bd.get('schedule'), bd.get('cost')
+            if schedule_rag is not None:
+                rated_schedule += 1
+                if schedule_rag == 'green':
+                    on_time += 1
+            if cost_rag is not None:
+                rated_cost += 1
+                if cost_rag == 'green':
+                    on_budget += 1
         aligned = sum(
             1 for p in projects
             if ProjectStrategicAlignment.objects.filter(project=p).exists())
         n_proj = len(projects) or 1
         return {
             'project_count_by_health': counts,
-            'on_time_pct': str(round((on_time / total) * 100, 2)) if total else None,
-            'on_budget_pct': str(round((on_budget / total) * 100, 2)) if total else None,
+            'on_time_pct': str(round((on_time / rated_schedule) * 100, 2)) if rated_schedule else None,
+            'on_budget_pct': str(round((on_budget / rated_cost) * 100, 2)) if rated_cost else None,
             'strategic_alignment_pct': str(round((aligned / n_proj) * 100, 2)),
         }
 
@@ -632,13 +650,69 @@ class DashboardUtils(_BaseDashboardUtils):
             return {**self._envelope(snapshot), 'grid': grid}
 
         # No portfolio given → list every portfolio's latest health for the company.
-        portfolios = Portfolio.objects.filter(company__id=company_id)
+        portfolios = (Portfolio.objects.filter(company__id=company_id)
+                      .select_related('owner').prefetch_related('programs'))
         rows = []
         for pf in portfolios:
             snap = self._latest_snapshot('portfolio', str(pf.id)) or self.assemble_portfolio(pf)
-            rows.append({'portfolio_id': str(pf.id), 'name': pf.name,
-                         'health': snap.health, 'as_of_date': snap.as_of_date.isoformat()})
+            versions = snap.source_versions or {}
+            rows.append({
+                'portfolio_id': str(pf.id), 'name': pf.name,
+                # The cockpit card renders code/status/owner; without them every
+                # card read "Status: — / Unassigned" regardless of the data.
+                'code': pf.code, 'status': pf.status,
+                'owner_name': pf.owner.employee_full_name if pf.owner else None,
+                'health': snap.health, 'as_of_date': snap.as_of_date.isoformat(),
+                'health_breakdown': snap.health_breakdown or {},
+                'rag': self._rag_counts(snap),
+                'project_count': versions.get('project_count', 0),
+                'program_count': versions.get('program_count', pf.programs.count()),
+                'headline': self._headline_kpis(snap),
+            })
         return {'company_id': str(company_id), 'portfolios': rows}
+
+    @staticmethod
+    def _headline_kpis(snapshot):
+        """The few numbers a portfolio owner acts on, lifted out of the bundle."""
+        kpis = snapshot.kpis or {}
+        schedule = kpis.get('schedule') or {}
+        cost = kpis.get('cost') or {}
+        risk = kpis.get('risk') or {}
+        quality = kpis.get('quality') or {}
+        portfolio = kpis.get('portfolio') or {}
+        return {
+            'spi': schedule.get('spi'),
+            'cpi': cost.get('cpi'),
+            'bac': cost.get('bac'),
+            'eac': cost.get('eac'),
+            'vac': cost.get('vac'),
+            'slip_days': schedule.get('slip_days'),
+            'forecast_finish': schedule.get('forecast_finish'),
+            'pct_complete': schedule.get('pct_complete_actual'),
+            'milestones_due': schedule.get('milestones_due'),
+            'milestones_hit': schedule.get('milestones_hit'),
+            'open_issues': risk.get('open_issues'),
+            'high_critical_risks': risk.get('high_critical_count'),
+            'open_defects': quality.get('open_defects'),
+            'on_time_pct': portfolio.get('on_time_pct'),
+            'on_budget_pct': portfolio.get('on_budget_pct'),
+        }
+
+    @staticmethod
+    def _rag_counts(snapshot):
+        """
+        Per-portfolio project RAG tally for the cockpit tiles.
+
+        The cockpit derives every headline number (projects, on-track, at-risk)
+        from this, so omitting it rendered a populated portfolio as all-zero.
+        `project_count_by_health` is keyed by composite health; anything that is
+        not green/amber/red lands in `unknown`, which is what the UI expects.
+        """
+        counts = ((snapshot.kpis or {}).get('portfolio') or {}).get('project_count_by_health') or {}
+        rag = {'green': 0, 'amber': 0, 'red': 0, 'unknown': 0}
+        for key, value in counts.items():
+            rag['unknown' if key not in rag else key] += int(value or 0)
+        return rag
 
     # ---------------- domain cockpits + widget drill-down (Part 4) ----------------
     # Each widget maps 1:1 to a slice of the canonical bundle so the same numbers

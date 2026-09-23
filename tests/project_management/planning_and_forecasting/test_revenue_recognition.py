@@ -95,7 +95,7 @@ class TestRevenueRecognition(TestCase):
         )
 
     def _request(self):
-        user = SimpleNamespace(employee_id="RRUSR1", is_authenticated=True, id=1, username="rruser")
+        user = SimpleNamespace(employee_id="RRUSR1", is_authenticated=True, id=1, username="rruser", is_superuser=False)
         return SimpleNamespace(user=user, META={}, query_params={}, data={})
 
     def _utils(self):

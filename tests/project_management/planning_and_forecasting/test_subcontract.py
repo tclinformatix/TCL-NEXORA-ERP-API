@@ -39,7 +39,7 @@ class TestSubcontract(TestCase):
         )
 
     def _request(self):
-        user = SimpleNamespace(employee_id="SCUSR1", is_authenticated=True, id=1, username="scuser")
+        user = SimpleNamespace(employee_id="SCUSR1", is_authenticated=True, id=1, username="scuser", is_superuser=False)
         return SimpleNamespace(user=user, META={}, query_params={}, data={})
 
     def _pkg_utils(self):

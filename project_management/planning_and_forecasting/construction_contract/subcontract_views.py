@@ -24,11 +24,16 @@ CONTRACT_FEATURE = 'construction-contract'
 
 
 def _vmsg(e):
-    if hasattr(e, "message_dict") and e.message_dict:
-        return " | ".join(f"{f}: {'; '.join(str(m) for m in msgs)}" for f, msgs in e.message_dict.items())
-    if hasattr(e, "messages"):
-        return " ".join(str(m) for m in e.messages)
-    return str(e)
+    """
+    Human-readable text for a validation error.
+
+    Django's ValidationError carries `message_dict`/`messages`; DRF's carries
+    `.detail` and neither of those, so this used to fall through to `str(e)` and
+    put a raw repr in front of the user -- a create with a missing field showed
+    "{'manager': [ErrorDetail(string='This field may not be null.', code='null')]}".
+    `flatten_error` already understands both shapes.
+    """
+    return flatten_error(e)
 
 
 def _err(logger_msg, e):
@@ -43,6 +48,7 @@ class SubcontractPackageViewSet(viewsets.ViewSet):
     def utils(self):
         return SubcontractPackageUtils(self.request)
     
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
     def utility_information(self, request):
         try:
@@ -52,7 +58,7 @@ class SubcontractPackageViewSet(viewsets.ViewSet):
         except Exception as e:
             return _err("Error fetching packages.", e)
 
-    # @require_hrm_permission(CONTRACT_FEATURE, 'view')
+    @require_hrm_permission(CONTRACT_FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-packages', permission_classes=[IsAuthenticated])
     def fetch_packages(self, request):
         try:
@@ -62,7 +68,7 @@ class SubcontractPackageViewSet(viewsets.ViewSet):
         except Exception as e:
             return _err("Error fetching packages.", e)
 
-    # @require_hrm_permission(CONTRACT_FEATURE, 'view')
+    @require_hrm_permission(CONTRACT_FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='get-package', permission_classes=[IsAuthenticated])
     def get_package(self, request, pk=None):
         try:
@@ -72,7 +78,7 @@ class SubcontractPackageViewSet(viewsets.ViewSet):
         except Exception as e:
             return _err(f"Error fetching package {pk}.", e)
 
-    # @require_hrm_permission(CONTRACT_FEATURE, 'create')
+    @require_hrm_permission(CONTRACT_FEATURE, 'create')
     @action(detail=False, methods=['POST'], url_path='create-package', permission_classes=[IsAuthenticated])
     def create_package(self, request):
         try:
@@ -82,7 +88,7 @@ class SubcontractPackageViewSet(viewsets.ViewSet):
         except Exception as e:
             return _err("Error creating package.", e)
 
-    # @require_hrm_permission(CONTRACT_FEATURE, 'update')
+    @require_hrm_permission(CONTRACT_FEATURE, 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-package', permission_classes=[IsAuthenticated])
     def update_package(self, request, pk=None):
         try:
@@ -94,7 +100,7 @@ class SubcontractPackageViewSet(viewsets.ViewSet):
         except Exception as e:
             return _err(f"Error updating package {pk}.", e)
 
-    # @require_hrm_permission(CONTRACT_FEATURE, 'delete')
+    @require_hrm_permission(CONTRACT_FEATURE, 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-package', permission_classes=[IsAuthenticated])
     def delete_package(self, request, pk=None):
         try:
@@ -106,7 +112,7 @@ class SubcontractPackageViewSet(viewsets.ViewSet):
         except Exception as e:
             return _err(f"Error deleting package {pk}.", e)
 
-    # @require_hrm_permission(CONTRACT_FEATURE, 'view')
+    @require_hrm_permission(CONTRACT_FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='fetch-lines', permission_classes=[IsAuthenticated])
     def fetch_lines(self, request, pk=None):
         try:
@@ -116,7 +122,7 @@ class SubcontractPackageViewSet(viewsets.ViewSet):
         except Exception as e:
             return _err(f"Error fetching lines for package {pk}.", e)
 
-    # @require_hrm_permission(CONTRACT_FEATURE, 'create')
+    @require_hrm_permission(CONTRACT_FEATURE, 'create')
     @action(detail=True, methods=['POST'], url_path='add-line', permission_classes=[IsAuthenticated])
     def add_line(self, request, pk=None):
         try:
@@ -128,7 +134,7 @@ class SubcontractPackageViewSet(viewsets.ViewSet):
         except Exception as e:
             return _err(f"Error adding line to package {pk}.", e)
 
-    # @require_hrm_permission(CONTRACT_FEATURE, 'update')
+    @require_hrm_permission(CONTRACT_FEATURE, 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-line', permission_classes=[IsAuthenticated])
     def update_line(self, request, pk=None):
         try:
@@ -140,7 +146,7 @@ class SubcontractPackageViewSet(viewsets.ViewSet):
         except Exception as e:
             return _err(f"Error updating line {pk}.", e)
 
-    # @require_hrm_permission(CONTRACT_FEATURE, 'delete')
+    @require_hrm_permission(CONTRACT_FEATURE, 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-line', permission_classes=[IsAuthenticated])
     def delete_line(self, request, pk=None):
         try:
@@ -152,7 +158,7 @@ class SubcontractPackageViewSet(viewsets.ViewSet):
         except Exception as e:
             return _err(f"Error deleting line {pk}.", e)
 
-    # @require_hrm_permission(CONTRACT_FEATURE, 'view')
+    @require_hrm_permission(CONTRACT_FEATURE, 'audit-view')
     @action(detail=True, methods=['GET'], url_path='get-line-history', permission_classes=[IsAuthenticated])
     def get_line_history(self, request, pk=None):
         try:
@@ -162,7 +168,7 @@ class SubcontractPackageViewSet(viewsets.ViewSet):
         except Exception as e:
             return _err(f"Error fetching line history {pk}.", e)
 
-    # @require_hrm_permission(CONTRACT_FEATURE, 'view')
+    @require_hrm_permission(CONTRACT_FEATURE, 'audit-view-model')
     @action(detail=False, methods=['GET'], url_path='get-line-model-history', permission_classes=[IsAuthenticated])
     def get_line_model_history(self, request):
         try:
@@ -171,7 +177,7 @@ class SubcontractPackageViewSet(viewsets.ViewSet):
         except Exception as e:
             return _err("Error fetching line model history.", e)
 
-    # @require_hrm_permission(CONTRACT_FEATURE, 'update')
+    @require_hrm_permission(CONTRACT_FEATURE, 'update')
     @action(detail=True, methods=['POST'], url_path='award-package', permission_classes=[IsAuthenticated])
     def award_package(self, request, pk=None):
         try:
@@ -183,7 +189,7 @@ class SubcontractPackageViewSet(viewsets.ViewSet):
         except Exception as e:
             return _err(f"Error awarding package {pk}.", e)
 
-    # @require_hrm_permission(CONTRACT_FEATURE, 'view')
+    @require_hrm_permission(CONTRACT_FEATURE, 'audit-view')
     @action(detail=True, methods=['GET'], url_path='get-package-history', permission_classes=[IsAuthenticated])
     def get_package_history(self, request, pk=None):
         try:
@@ -193,7 +199,7 @@ class SubcontractPackageViewSet(viewsets.ViewSet):
         except Exception as e:
             return _err(f"Error fetching package history {pk}.", e)
 
-    # @require_hrm_permission(CONTRACT_FEATURE, 'view')
+    @require_hrm_permission(CONTRACT_FEATURE, 'audit-view-model')
     @action(detail=False, methods=['GET'], url_path='get-package-model-history', permission_classes=[IsAuthenticated])
     def get_package_model_history(self, request):
         try:
@@ -210,6 +216,7 @@ class WorkOrderViewSet(viewsets.ViewSet):
     def utils(self):
         return WorkOrderUtils(self.request)
     
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
     def utility_information(self, request):
         try:
@@ -219,7 +226,7 @@ class WorkOrderViewSet(viewsets.ViewSet):
         except Exception as e:
             return _err("Error fetching work orders utils.", e)
 
-    # @require_hrm_permission(CONTRACT_FEATURE, 'view')
+    @require_hrm_permission(CONTRACT_FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-work-orders', permission_classes=[IsAuthenticated])
     def fetch_work_orders(self, request):
         try:
@@ -229,7 +236,7 @@ class WorkOrderViewSet(viewsets.ViewSet):
         except Exception as e:
             return _err("Error fetching work orders.", e)
 
-    # @require_hrm_permission(CONTRACT_FEATURE, 'view')
+    @require_hrm_permission(CONTRACT_FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='get-work-order', permission_classes=[IsAuthenticated])
     def get_work_order(self, request, pk=None):
         try:
@@ -239,7 +246,7 @@ class WorkOrderViewSet(viewsets.ViewSet):
         except Exception as e:
             return _err(f"Error fetching work order {pk}.", e)
 
-    # @require_hrm_permission(CONTRACT_FEATURE, 'create')
+    @require_hrm_permission(CONTRACT_FEATURE, 'create')
     @action(detail=False, methods=['POST'], url_path='create-work-order', permission_classes=[IsAuthenticated])
     def create_work_order(self, request):
         try:
@@ -249,7 +256,7 @@ class WorkOrderViewSet(viewsets.ViewSet):
         except Exception as e:
             return _err("Error creating work order.", e)
 
-    # @require_hrm_permission(CONTRACT_FEATURE, 'update')
+    @require_hrm_permission(CONTRACT_FEATURE, 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-work-order', permission_classes=[IsAuthenticated])
     def update_work_order(self, request, pk=None):
         try:
@@ -261,7 +268,7 @@ class WorkOrderViewSet(viewsets.ViewSet):
         except Exception as e:
             return _err(f"Error updating work order {pk}.", e)
 
-    # @require_hrm_permission(CONTRACT_FEATURE, 'delete')
+    @require_hrm_permission(CONTRACT_FEATURE, 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-work-order', permission_classes=[IsAuthenticated])
     def delete_work_order(self, request, pk=None):
         try:
@@ -273,7 +280,7 @@ class WorkOrderViewSet(viewsets.ViewSet):
         except Exception as e:
             return _err(f"Error deleting work order {pk}.", e)
 
-    # @require_hrm_permission(CONTRACT_FEATURE, 'update')
+    @require_hrm_permission(CONTRACT_FEATURE, 'update')
     @action(detail=True, methods=['POST'], url_path='issue-work-order', permission_classes=[IsAuthenticated])
     def issue_work_order(self, request, pk=None):
         try:
@@ -285,7 +292,7 @@ class WorkOrderViewSet(viewsets.ViewSet):
         except Exception as e:
             return _err(f"Error issuing work order {pk}.", e)
 
-    # @require_hrm_permission(CONTRACT_FEATURE, 'view')
+    @require_hrm_permission(CONTRACT_FEATURE, 'audit-view')
     @action(detail=True, methods=['GET'], url_path='get-work-order-history', permission_classes=[IsAuthenticated])
     def get_work_order_history(self, request, pk=None):
         try:
@@ -295,7 +302,7 @@ class WorkOrderViewSet(viewsets.ViewSet):
         except Exception as e:
             return _err(f"Error fetching work order history {pk}.", e)
 
-    # @require_hrm_permission(CONTRACT_FEATURE, 'view')
+    @require_hrm_permission(CONTRACT_FEATURE, 'audit-view-model')
     @action(detail=False, methods=['GET'], url_path='get-work-order-model-history', permission_classes=[IsAuthenticated])
     def get_work_order_model_history(self, request):
         try:
@@ -312,6 +319,7 @@ class MaterialIssueToSubcontractorViewSet(viewsets.ViewSet):
     def utils(self):
         return MaterialIssueToSubcontractorUtils(self.request)
     
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
     def utility_information(self, request):
         try:
@@ -321,7 +329,7 @@ class MaterialIssueToSubcontractorViewSet(viewsets.ViewSet):
         except Exception as e:
             return _err("Error fetching material-to-SC utils.", e)
 
-    # @require_hrm_permission(CONTRACT_FEATURE, 'view')
+    @require_hrm_permission(CONTRACT_FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-records', permission_classes=[IsAuthenticated])
     def fetch_records(self, request):
         try:
@@ -331,7 +339,7 @@ class MaterialIssueToSubcontractorViewSet(viewsets.ViewSet):
         except Exception as e:
             return _err("Error fetching material-to-SC.", e)
 
-    # @require_hrm_permission(CONTRACT_FEATURE, 'view')
+    @require_hrm_permission(CONTRACT_FEATURE, 'view')
     @action(detail=True, methods=['GET'], url_path='get-record', permission_classes=[IsAuthenticated])
     def get_record(self, request, pk=None):
         try:
@@ -341,7 +349,7 @@ class MaterialIssueToSubcontractorViewSet(viewsets.ViewSet):
         except Exception as e:
             return _err(f"Error fetching material-to-SC {pk}.", e)
 
-    # @require_hrm_permission(CONTRACT_FEATURE, 'create')
+    @require_hrm_permission(CONTRACT_FEATURE, 'create')
     @action(detail=False, methods=['POST'], url_path='create-record', permission_classes=[IsAuthenticated])
     def create_record(self, request):
         try:
@@ -351,7 +359,7 @@ class MaterialIssueToSubcontractorViewSet(viewsets.ViewSet):
         except Exception as e:
             return _err("Error recording material-to-SC.", e)
 
-    # @require_hrm_permission(CONTRACT_FEATURE, 'update')
+    @require_hrm_permission(CONTRACT_FEATURE, 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update-record', permission_classes=[IsAuthenticated])
     def update_record(self, request, pk=None):
         try:
@@ -363,7 +371,7 @@ class MaterialIssueToSubcontractorViewSet(viewsets.ViewSet):
         except Exception as e:
             return _err(f"Error updating material-to-SC {pk}.", e)
 
-    # @require_hrm_permission(CONTRACT_FEATURE, 'delete')
+    @require_hrm_permission(CONTRACT_FEATURE, 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete-record', permission_classes=[IsAuthenticated])
     def delete_record(self, request, pk=None):
         try:
@@ -375,7 +383,7 @@ class MaterialIssueToSubcontractorViewSet(viewsets.ViewSet):
         except Exception as e:
             return _err(f"Error deleting material-to-SC {pk}.", e)
 
-    # @require_hrm_permission(CONTRACT_FEATURE, 'view')
+    @require_hrm_permission(CONTRACT_FEATURE, 'audit-view')
     @action(detail=True, methods=['GET'], url_path='get-record-history', permission_classes=[IsAuthenticated])
     def get_record_history(self, request, pk=None):
         try:
@@ -385,7 +393,7 @@ class MaterialIssueToSubcontractorViewSet(viewsets.ViewSet):
         except Exception as e:
             return _err(f"Error fetching material-to-SC history {pk}.", e)
 
-    # @require_hrm_permission(CONTRACT_FEATURE, 'view')
+    @require_hrm_permission(CONTRACT_FEATURE, 'audit-view-model')
     @action(detail=False, methods=['GET'], url_path='get-record-model-history', permission_classes=[IsAuthenticated])
     def get_record_model_history(self, request):
         try:

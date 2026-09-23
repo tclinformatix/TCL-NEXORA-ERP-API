@@ -44,9 +44,22 @@ class RecommendationUtils(_BaseResourceUtils):
             information['status'] = dict(ResourceRecommendation.STATUS_CHOICES)
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             if company_id:
-                information['schedule_task'] = list(ScheduleTask.objects.filter(
-                    schedule__project__project_type__company__id=company_id
-                ).values('id','schedule__title'))
+                # The task's own name, not its schedule's title. A "Task"
+                # picker built from `schedule__title` labelled every task in a
+                # schedule identically -- thirteen tasks came back reading
+                # "Baseline Programme", "Baseline Programme", ... with nothing
+                # to tell them apart. The schedule stays alongside as context.
+                information['schedule_task'] = [
+                    {'id': t['id'],
+                     'task_name': t['task_name'],
+                     'schedule__title': t['schedule__title'],
+                     'label': f"{t['task_name']} — {t['schedule__title']}"
+                              if t['schedule__title'] else t['task_name']}
+                    for t in ScheduleTask.objects.filter(
+                        schedule__project__project_type__company__id=company_id
+                    ).order_by('schedule__title', 'wbs_code')
+                    .values('id', 'task_name', 'schedule__title')
+                ]
             return information
         except Exception:
             raise

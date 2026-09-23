@@ -62,7 +62,8 @@ def to_csv(payload):
 
 
 def to_xlsx(payload):
-    """Workbook bytes: a 'Report' sheet (columns header + rows) + a 'Summary' sheet."""
+    """Workbook bytes: a 'Report' sheet (columns header + rows) + a 'Summary' sheet
+    carrying the report's provenance and any provider summary."""
     from openpyxl import Workbook
 
     wb = Workbook()
@@ -81,9 +82,17 @@ def to_xlsx(payload):
             ws.append(line)
 
     summary = payload.get('summary') or {}
-    if summary:
+    meta = payload.get('meta') or {}
+    if summary or meta:
         sheet = wb.create_sheet('Summary')
         sheet.append(['Key', 'Value'])
+        # Provenance first, so a forwarded workbook says what it is and when it
+        # was taken without anyone having to ask.
+        for key in ('title', 'code', 'scope', 'as_of', 'generated_at'):
+            if meta.get(key):
+                sheet.append([key.replace('_', ' ').title(), meta[key]])
+        if summary and meta:
+            sheet.append([])
         for key, value in summary.items():
             if isinstance(value, (list, dict)):
                 value = json.dumps(value, ensure_ascii=False, default=str)
@@ -109,6 +118,15 @@ def to_pdf(payload):
     meta = payload.get('meta') or {}
     title = meta.get('title') or 'Report'
     elements.append(Paragraph(str(title), styles['Title']))
+    # Provenance under the title: a table of numbers with no scope or date on it
+    # is not something anyone can safely forward.
+    subtitle = ' · '.join(str(v) for v in [
+        meta.get('scope') and f"Scope: {meta['scope']}",
+        meta.get('as_of') and f"As of {meta['as_of']}",
+        meta.get('generated_at') and f"Generated {meta['generated_at']}",
+    ] if v)
+    if subtitle:
+        elements.append(Paragraph(subtitle, styles['Normal']))
     elements.append(Spacer(1, 12))
 
     cols = _columns(payload)

@@ -47,7 +47,7 @@ class TestWIPReport(TestCase):
         )
 
     def _request(self, **params):
-        user = SimpleNamespace(employee_id="X", is_authenticated=True, id=1, username="x")
+        user = SimpleNamespace(employee_id="X", is_authenticated=True, id=1, username="x", is_superuser=False)
         return SimpleNamespace(user=user, META={}, query_params=params)
 
     def _report(self, **params):

@@ -86,7 +86,7 @@ class TestWIPReliefPosting(TestCase):
         )
 
     def _request(self):
-        user = SimpleNamespace(employee_id="WIPRUSR1", is_authenticated=True, id=1, username="wipruser")
+        user = SimpleNamespace(employee_id="WIPRUSR1", is_authenticated=True, id=1, username="wipruser", is_superuser=False)
         return SimpleNamespace(user=user, META={}, query_params={}, data={})
 
     def _make_doc(self, amount):

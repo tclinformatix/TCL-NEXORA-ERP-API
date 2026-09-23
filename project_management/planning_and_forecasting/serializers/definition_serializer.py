@@ -12,33 +12,67 @@ class PortfolioListSerializer(serializers.ModelSerializer):
     company_name = serializers.CharField(source='company.company_name', read_only=True)
     owner_name = serializers.CharField(source='owner.employee_full_name', read_only=True)
     program_count = serializers.SerializerMethodField()
+    health = serializers.SerializerMethodField()
 
     class Meta:
         model = Portfolio
         fields = [
             'id', 'company', 'company_name', 'name', 'code', 'status',
-            'owner', 'owner_name', 'start_date', 'end_date', 'program_count', 'created_at',
+            'owner', 'owner_name', 'start_date', 'end_date', 'program_count',
+            'health', 'created_at',
         ]
 
     def get_program_count(self, obj):
         return obj.programs.count()
+
+    def get_health(self, obj):
+        """
+        Latest rolled-up RAG for this portfolio.
+
+        The hierarchy card renders `portfolio.health || 'not_planned'`, and the
+        list payload never carried the field — so a portfolio the cockpit called
+        "At Risk" was listed here as "Not Planned" forever.
+        """
+        from ..models import DashboardKPISnapshot
+        return (DashboardKPISnapshot.objects
+                .filter(scope_level='portfolio', scope_ref=str(obj.id))
+                .order_by('-as_of_date')
+                .values_list('health', flat=True)
+                .first())
 
 
 class PortfolioDetailSerializer(serializers.ModelSerializer):
     company_name = serializers.CharField(source='company.company_name', read_only=True)
     owner_name = serializers.CharField(source='owner.employee_full_name', read_only=True)
     program_count = serializers.SerializerMethodField()
+    health = serializers.SerializerMethodField()
 
     class Meta:
         model = Portfolio
         fields = [
             'id', 'company', 'company_name', 'name', 'code', 'description',
             'owner', 'owner_name', 'status', 'start_date', 'end_date',
-            'program_count', 'created_by', 'created_at', 'updated_at',
+            'program_count', 'health', 'created_by', 'created_at', 'updated_at',
         ]
 
     def get_program_count(self, obj):
         return obj.programs.count()
+
+    def get_health(self, obj):
+        """
+        Latest rolled-up RAG for this portfolio.
+
+        The hierarchy card renders `portfolio.health || 'not_planned'`, and this
+        serializer never carried the field — so a portfolio the cockpit called
+        "At Risk" was listed here as "Not Planned" forever.
+        """
+        from ..models import DashboardKPISnapshot
+        snapshot = (DashboardKPISnapshot.objects
+                    .filter(scope_level='portfolio', scope_ref=str(obj.id))
+                    .order_by('-as_of_date')
+                    .values_list('health', flat=True)
+                    .first())
+        return snapshot
 
 
 class PortfolioWriteSerializer(serializers.ModelSerializer):
@@ -194,12 +228,16 @@ class PlanningTemplateItemSerializer(serializers.ModelSerializer):
 
 class PlanningTemplateListSerializer(serializers.ModelSerializer):
     company_name = serializers.CharField(source='company.company_name', read_only=True)
+    # The label, beside the raw value -- every other choice field here ships
+    # one. Without it the list had only 'wbs' to print and title-cased it to
+    # "Wbs", while the picker that set it said "WBS".
+    template_type_display = serializers.CharField(source='get_template_type_display', read_only=True)
     item_count = serializers.SerializerMethodField()
 
     class Meta:
         model = PlanningTemplate
-        fields = ['id', 'company', 'company_name', 'name', 'template_type', 'category',
-                  'is_active', 'item_count', 'created_at']
+        fields = ['id', 'company', 'company_name', 'name', 'template_type',
+                  'template_type_display', 'category', 'is_active', 'item_count', 'created_at']
 
     def get_item_count(self, obj):
         return obj.items.count()
@@ -207,12 +245,14 @@ class PlanningTemplateListSerializer(serializers.ModelSerializer):
 
 class PlanningTemplateDetailSerializer(serializers.ModelSerializer):
     company_name = serializers.CharField(source='company.company_name', read_only=True)
+    template_type_display = serializers.CharField(source='get_template_type_display', read_only=True)
     items = PlanningTemplateItemSerializer(many=True, read_only=True)
 
     class Meta:
         model = PlanningTemplate
-        fields = ['id', 'company', 'company_name', 'name', 'template_type', 'category',
-                  'description', 'is_active', 'items', 'created_by', 'created_at', 'updated_at']
+        fields = ['id', 'company', 'company_name', 'name', 'template_type',
+                  'template_type_display', 'category', 'description', 'is_active', 'items',
+                  'created_by', 'created_at', 'updated_at']
 
 
 class PlanningTemplateWriteSerializer(serializers.ModelSerializer):

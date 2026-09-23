@@ -56,6 +56,10 @@ class ContractUtils(_BaseConstructionUtils):
         if static == "true":
             builder.add_choices("contract_typer_choice",Contract.CONTRACT_TYPE_CHOICES)
             builder.add_choices("status",Contract.STATUS_CHOICES)
+            # The milestone form had no source for these and hardcoded its own set,
+            # two of which the model rejects. Serve them like every other choice list.
+            builder.add_choices("milestone_trigger",ContractMilestone.TRIGGER_CHOICES)
+            builder.add_choices("milestone_status",ContractMilestone.STATUS_CHOICES)
             builder.add_serializer("companies",self.user_companies,CompanyModelSnapshotListSerializer)
         if project == "true":
             builder.add_projects()
@@ -162,10 +166,16 @@ class ContractUtils(_BaseConstructionUtils):
             ERPSignatoryApproval.notify_current_layer(contract, title, description, model_name)
         else:
             company_ref_id = contract.company.reference_id
-            engine = ERPSignatoryEngine.objects.get(
-                task_content_type=content_type,
-                company__reference_id=company_ref_id,
-            )
+            try:
+                engine = ERPSignatoryEngine.objects.get(
+                    task_content_type=content_type,
+                    company__reference_id=company_ref_id,
+                )
+            except ERPSignatoryEngine.DoesNotExist:
+                raise ValidationError(
+                    "No signatory engine is configured for Contract for this company. "
+                    "Set up the approval chain before submitting."
+                )
             context = self.erp_signatory_approval_utils._prepare_context(engine, contract,content_type)
             context['project'] = contract.project
             context['submitter'] = employee
@@ -220,7 +230,18 @@ class ContractUtils(_BaseConstructionUtils):
         contract.approved_at = now()
         if not contract.original_value:
             contract.original_value = contract.contract_value
-        contract.save(update_fields=['status', 'approved_at', 'original_value', 'updated_at'])
+        # The hook is handed only the object id, so the approver has to be read back
+        # off the approval that just closed the chain — otherwise the contract shows
+        # an approval timestamp with nobody against it.
+        last_approval = (ERPSignatoryApproval.all_objects
+                         .filter(task_content_type=ContentType.objects.get_for_model(contract),
+                                 task_object_id=str(contract.pk), status='Approved',
+                                 action_by__isnull=False)
+                         .order_by('-action_at', '-sequence').first())
+        if last_approval:
+            contract.approved_by = last_approval.action_by
+        contract.save(update_fields=['status', 'approved_at', 'approved_by',
+                                     'original_value', 'updated_at'])
         ContractUtils._notify(
             contract,
             title=f'Contract {contract.contract_no} Approved',
