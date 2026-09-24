@@ -1152,6 +1152,17 @@ class JournalSequence(models.Model):
         return f"Seq {self.journal.code}: {self.current_no}"
 
     @classmethod
+    def max_issued_number(cls, journal: Journal, year: int) -> int:
+        prefix = f"{journal.sequence_prefix}-{year}-"
+        numbers = (
+            int(suffix) for doc_no in
+            JournalEntry.objects.filter(company=journal.company, doc_no__startswith=prefix)
+            .values_list('doc_no', flat=True)
+            if (suffix := doc_no[len(prefix):]).isdigit()
+        )
+        return max(numbers, default=0)
+
+    @classmethod
     def next_doc_no(cls, journal: Journal, tx_date) -> str:
         """
         Issue the next number for ``journal``, bucketed by FISCAL year.
@@ -1169,9 +1180,14 @@ class JournalSequence(models.Model):
             cls.objects.get_or_create(journal=journal)
             seq = cls.objects.select_for_update().get(journal=journal)
             if seq.reset == 'YEAR' and seq.last_reset_year != tx_year:
-                seq.current_no = 0
+                seq.current_no = cls.max_issued_number(journal, tx_year)
                 seq.last_reset_year = tx_year
             seq.current_no += 1
+            while JournalEntry.objects.filter(
+                company=journal.company,
+                doc_no=f"{journal.sequence_prefix}-{tx_year}-{seq.current_no:06d}",
+            ).exists():
+                seq.current_no += 1
             seq.save(update_fields=['current_no', 'last_reset_year'])
             return f"{journal.sequence_prefix}-{tx_year}-{seq.current_no:06d}"
 
