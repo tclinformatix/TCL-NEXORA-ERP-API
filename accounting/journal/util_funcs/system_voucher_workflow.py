@@ -122,7 +122,6 @@ def submit_reversal(original, reversal_date, reason, employee=None):
         reversal = JournalEntry.objects.create(
             company=original.company, journal=original.journal, date=reversal_date, period=period,
             currency=original.currency, reference=f'Reversal of {original.doc_no}',
-            doc_no=JournalSequence.next_doc_no(original.journal, reversal_date),
             narration=reason or original.narration, status='SUBMITTED', reversal_of=original,
             coa_entity_type=original.coa_entity_type, coa_entity_id=original.coa_entity_id,
             reference_id=original.reference_id,
@@ -133,6 +132,8 @@ def submit_reversal(original, reversal_date, reason, employee=None):
             # (REV:<source pk>, #n for a later attempt after an archived one).
             external_id=_reversal_external_id(original),
         )
+        reversal.doc_no = JournalSequence.next_doc_no(original.journal, reversal.created_at)
+        reversal.save(update_fields=['doc_no'])
         JournalLine.objects.bulk_create([
             JournalLine(
                 entry=reversal, line_no=i, account=line.account, cost_center=line.cost_center,

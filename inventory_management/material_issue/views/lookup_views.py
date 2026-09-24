@@ -225,34 +225,41 @@ class MaterialIssueLookupUtils:
     def grns(self):
         """
         GRNs that can still supply a material issue: APPROVED, and with at least one line
-        QC has released into AVAILABLE. A received-but-unreleased GRN is deliberately
-        excluded — its stock is in QUARANTINE and cannot be issued yet.
+        whose stock actually landed in AVAILABLE. A receipt still sitting in QUARANTINE
+        awaiting QC is deliberately excluded — its stock cannot be issued yet.
+
+        "Landed in AVAILABLE" is read off the stock ledger, NOT off QC accepted quantities.
+        Stock reaches AVAILABLE by three different routes in this system and only one of
+        them writes a QC line:
+          - QC_RELEASE_IN      — the receive-to-quarantine PO flow (has QC lines)
+          - REQUISITION_RECEIPT — general items, straight to AVAILABLE, QC by design absent
+          - PURCHASE_RECEIPT    — receipts booked directly into AVAILABLE (migrated history)
+        Gating on ``qc_inspection_lines__accepted_quantity`` matched only the first route
+        and so hid the overwhelming majority of real, issuable receipts from the picker.
         """
-        from inventory_management.manage_material_recieve.models import (
-            GoodsReceiptNote, GoodsReceiptNoteLineItem,
-        )
+        from inventory_management.manage_material_recieve.models import GoodsReceiptNote
+        from inventory_management.stock_management.models import InventoryStockLedger
 
         company_id = self._require_company()
         # GoodsReceiptNote has no company FK — company is reached via the warehouse.
-        # Release into AVAILABLE is driven by the QC line's accepted_quantity, not by its
-        # disposition (a CONDITIONAL line still releases its accepted portion), so that is
-        # what "has issuable stock" must test.
         #
-        # Expressed as EXISTS rather than a `line_items__qc_inspection_lines` join + DISTINCT:
-        # that join fans each GRN out to one row per (line × qc line), forcing the DB to
-        # materialise and dedupe the whole multiplied set before it can order and page it —
-        # the LIMIT can't shortcut a DISTINCT. EXISTS stops at the first released line and
-        # keeps the outer query one row per GRN, so `ORDER BY … LIMIT` stays cheap.
-        has_released_line = GoodsReceiptNoteLineItem.objects.filter(
+        # Expressed as EXISTS rather than a `stock_ledger_entries` join + DISTINCT: that
+        # join fans each GRN out to one row per ledger entry, forcing the DB to materialise
+        # and dedupe the whole multiplied set before it can order and page it — the LIMIT
+        # can't shortcut a DISTINCT. EXISTS stops at the first released row and keeps the
+        # outer query one row per GRN, so `ORDER BY … LIMIT` stays cheap. It rides the
+        # ledger's `grn` index.
+        has_released_stock = InventoryStockLedger.objects.filter(
             grn_id=OuterRef('pk'),
-            qc_inspection_lines__accepted_quantity__gt=0,
+            stock_status='AVAILABLE',
+            quantity_in__gt=0,
         )
         qs = self._apply_id(GoodsReceiptNote.objects.filter(
             warehouse__project__project_type__company__id=company_id,
             warehouse__project__project_location__in=self.user_locations,
             status='APPROVED',
             is_reversed=False,
-        ).filter(Exists(has_released_line)))
+        ).filter(Exists(has_released_stock)))
 
         warehouse = self._param('warehouse', 'warehouse_id')
         if warehouse:

@@ -164,7 +164,7 @@ class JournalMigrator:
             # Ensure a JournalSequence row exists
             JournalSequence.objects.get_or_create(
                 journal=journal,
-                defaults={'reset': 'YEAR', 'current_no': 0, 'last_reset_year': 0},
+                defaults={'reset': 'MONTH', 'current_no': 0, 'last_reset_year': 0},
             )
 
             self.mapper.add_journal_mapping(old_id, journal.id)
