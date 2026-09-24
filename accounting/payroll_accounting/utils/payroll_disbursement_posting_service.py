@@ -13,11 +13,9 @@ Partial runs are supported: each disbursement carries its own ``batch_seq`` and 
 own voucher, so paying 300 employees today and 100 tomorrow gives two vouchers that between
 them clear the accrual exactly.
 
-**A batch may mix methods and accounts.** Employees are grouped by what actually pays them —
-method plus the specific bank or cash account — and each group credits its own ledger line.
-That grouping is the whole point: head office paid by transfer out of one account and a site
-paid in cash out of its own float are two different assets leaving the business, and a
-voucher that merged them would reconcile against neither.
+A voucher uses one payment method and its configured journal. HRM splits a mixed salary
+batch into one voucher per method before calling this service. Within that method, employees
+are grouped by the bank or cash account that pays them so each source credits its own line.
 
 **The instruments are real.** A BANK group also produces a ``BankTransaction`` so the bank
 book and the reconciliation see the payment; a CHEQUE group produces actual ``Cheque`` rows
@@ -40,7 +38,7 @@ from accounting.payroll_accounting.utils.config_resolver import (
     quantize_amount,
     require_account,
     resolve_cost_center_for_employee,
-    resolve_disbursement_journal,
+    resolve_salary_payment_journal,
     validate_cost_center_coverage,
 )
 from accounting.payroll_accounting.utils.employee_subsidiary_resolver import (
@@ -142,7 +140,15 @@ def post_payroll_disbursement(*, company, payload):
         return existing, _entry_total(existing)
 
     config = get_payroll_config(company)
-    journal = resolve_disbursement_journal(config)
+    payment_methods = {
+        normalise_method(row.get('payment_method')) for row in employee_rows
+    }
+    if len(payment_methods) != 1:
+        raise ValidationError(
+            'A salary payment voucher must contain one payment method. '
+            'Send separate batches for bank, cash and cheque payments.'
+        )
+    journal = resolve_salary_payment_journal(config, payment_methods.pop())
     currency = get_base_currency(company)
     payment_date = to_date(payload.get('payment_date'))
     if not payment_date:

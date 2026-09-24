@@ -204,37 +204,18 @@ class JournalEntryUtils:
         if journal.company.id != getattr(user_company, "id", None):
             raise ValidationError("voucher does not belong to the current user's company.")
 
-        # Use sequence_prefix if set, otherwise fall back to first word of journal name
-        first_word_prefix = journal.name.split()[0].upper() if journal.name and journal.name.split() else "JRNL"
-        prefix = journal.sequence_prefix or first_word_prefix
-
-        try:
-            seq = JournalSequence.objects.select_related('journal').get(journal=journal)
-        except JournalSequence.DoesNotExist:
-            logger.warning(
-                "Sequence missing for voucher %s (%s). Suggesting first number without persisting.",
-                journal.id, journal.code or journal.name,
-            )
-            next_no = 1
-        except Exception as e:
-            logger.error("Unable to get next document no for Voucher. %s", str(e), exc_info=True)
-            raise
+        prefix = journal.sequence_prefix
+        seq = JournalSequence.objects.filter(journal=journal).first()
+        if seq and (seq.reset != 'YEAR' or seq.last_reset_year == tx_year):
+            next_no = seq.current_no + 1
         else:
-            if seq.reset == 'YEAR' and seq.last_reset_year != tx_year:
-                next_no = 1
-            else:
-                next_no = (seq.current_no or 0) + 1
+            next_no = JournalSequence.max_issued_number(journal, tx_year) + 1
 
-        while True:
-            doc_no = f"{prefix}-{tx_year}-{next_no:06d}"
-            if not JournalEntry.objects.filter(journal=journal, doc_no=doc_no).exists():
-                break
-            if first_word_prefix != prefix:
-                prefix = first_word_prefix 
-            else:
-                next_no += 1               
-
-        return doc_no, next_no
+        while JournalEntry.objects.filter(
+            company=journal.company, doc_no=f"{prefix}-{tx_year}-{next_no:06d}"
+        ).exists():
+            next_no += 1
+        return f"{prefix}-{tx_year}-{next_no:06d}", next_no
     
     def _update_journal_update_info(self,entry:JournalEntry,user_data:dict):
         try:

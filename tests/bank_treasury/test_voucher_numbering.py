@@ -4,7 +4,7 @@ idempotent — it assigns a code only when missing, never overwrites, never burn
 from datetime import date
 from decimal import Decimal
 
-from accounting.models import FiscalYear, JournalEntry, JournalLine, JournalSequence
+from accounting.models import FiscalPeriod, FiscalYear, JournalEntry, JournalLine, JournalSequence
 from accounting.journal.posting_engine import PostingEngine
 from tests.bank_treasury.base import BankTreasuryBase, TODAY
 
@@ -75,6 +75,30 @@ class TestVoucherNumbering(BankTreasuryBase):
         # Next fiscal year: back to 1.
         third = JournalSequence.next_doc_no(self.cheque_journal, date(2026, 7, 2))
         self.assertEqual(third, f"{prefix}-2027-000001")
+
+    def test_backdated_voucher_does_not_reuse_a_number_in_a_prior_fiscal_year(self):
+        prior, current = self._july_to_june_calendar()
+        prior_period = FiscalPeriod.objects.create(
+            fiscal_year=prior, name='Prior', start_date=prior.start_date,
+            end_date=prior.end_date, status='OPEN',
+        )
+        current_period = FiscalPeriod.objects.create(
+            fiscal_year=current, name='Current', start_date=current.start_date,
+            end_date=current.end_date, status='OPEN',
+        )
+
+        def issue(on_date, period):
+            number = JournalSequence.next_doc_no(self.cheque_journal, on_date)
+            JournalEntry.objects.create(
+                company=self.company, journal=self.cheque_journal, date=on_date,
+                period=period, currency=self.currency, doc_no=number,
+            )
+            return number
+
+        self.assertTrue(issue(date(2026, 5, 1), prior_period).endswith('000001'))
+        self.assertTrue(issue(date(2026, 8, 1), current_period).endswith('000001'))
+        self.assertTrue(issue(date(2026, 5, 2), prior_period).endswith('000002'))
+        self.assertTrue(issue(date(2026, 8, 2), current_period).endswith('000002'))
 
     def test_date_outside_every_fiscal_year_falls_back_to_the_calendar_year(self):
         self._july_to_june_calendar()

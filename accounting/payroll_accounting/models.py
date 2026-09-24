@@ -69,7 +69,8 @@ class PayrollAccountingConfig(models.Model):
         ``salary_payable`` per employee, plus the tax / deduction / loan / advance
         control accounts. Posted to ``payroll_journal``.
       * **DISBURSEMENT** (on payment) debits ``salary_payable`` per employee and credits
-        the bank or cash ledger. Posted to ``disbursement_journal``.
+        the bank or cash ledger. Salary vouchers use the journal selected for BANK, CASH,
+        or CHEQUE, falling back to ``disbursement_journal`` when that method has no selection.
 
     Loan and advance disbursements debit ``employee_loan_receivable`` / ``employee_advance``
     and credit the same payment sources; their recovery is a credit inside the next ACCRUAL,
@@ -102,6 +103,22 @@ class PayrollAccountingConfig(models.Model):
             'BANK / CASH category journal carrying salary, loan and advance DISBURSEMENT '
             'vouchers. Falls back to payroll_journal when unset.'
         ),
+    )
+
+    bank_payment_journal = models.ForeignKey(
+        'accounting.Journal', null=True, blank=True, on_delete=models.PROTECT,
+        related_name='payroll_bank_payment_journal_config',
+        help_text='Voucher type for salary paid by bank transfer. Falls back to disbursement_journal.',
+    )
+    cash_payment_journal = models.ForeignKey(
+        'accounting.Journal', null=True, blank=True, on_delete=models.PROTECT,
+        related_name='payroll_cash_payment_journal_config',
+        help_text='Voucher type for salary paid in cash. Falls back to disbursement_journal.',
+    )
+    cheque_payment_journal = models.ForeignKey(
+        'accounting.Journal', null=True, blank=True, on_delete=models.PROTECT,
+        related_name='payroll_cheque_payment_journal_config',
+        help_text='Voucher type for salary paid by cheque. Falls back to disbursement_journal.',
     )
 
     # ── Expense (debit side of the accrual) ──────────────────────────────────
