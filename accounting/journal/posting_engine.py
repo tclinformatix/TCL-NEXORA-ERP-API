@@ -62,7 +62,7 @@ class PostingEngine:
             - period open
             - balanced
             - COA context consistent
-            - assign doc_no from JournalSequence using the entry's creation month
+            - assign doc_no from JournalSequence in the month of the entry's voucher date
         """
         if create:
             self._ensure_create_validation(entry)
@@ -78,7 +78,7 @@ class PostingEngine:
             # This keeps draft->posted numbers stable and prevents sequence gaps from
             # submit/resubmit/reversing paths.
             if not entry.doc_no:
-                entry.doc_no = JournalSequence.next_doc_no(entry.journal, entry.created_at)
+                entry.doc_no = JournalSequence.next_doc_no(entry.journal, entry.date)
             if reversing:
                 entry.status = 'POSTED'
             entry.save()

@@ -12,6 +12,7 @@ from reportlab.platypus import (
     Spacer
 )
 from io import BytesIO
+from xml.sax.saxutils import escape
 from system_manager.export.pdf.pdf_header_footer.pdf_header_footer_utils import HeaderFooterCanvas
 from django.http import HttpResponse
 from system_manager.signatory_layer.models import (ERPSignatoryApproval)
@@ -269,23 +270,45 @@ class AccountingMovementJournalEntryReportUtils:
         return table
     
     def _build_sub_header(self, data) -> list:
-        """Creates account info section"""
+        """Narration on the left; voucher number and voucher date on the right."""
         styles = getSampleStyleSheet()
-        bold_style = ParagraphStyle(
-            'BoldLeft',
+        narration_style = ParagraphStyle(
+            'NarrationLeft',
+            parent=styles['Normal'],
+            fontSize=10,
+            textColor=colors.black,
+            alignment=TA_LEFT,
+        )
+        bold_right_style = ParagraphStyle(
+            'BoldRight',
             parent=styles['Normal'],
             fontSize=10,
             fontName='Helvetica-Bold',
             textColor=colors.black,
-            alignment=TA_LEFT,
+            alignment=TA_RIGHT,
         )
-        
+
         main_info = data.get('main_account_information', {})
-        
+        narration = escape(main_info.get('narration') or '')
+
+        sub_header = Table([[
+            Paragraph(f"<b>Narration:</b> {narration}", narration_style),
+            [
+                Paragraph(f"Voucher Number: {main_info.get('journal_doc_no') or ''}", bold_right_style),
+                Spacer(1, 2),
+                Paragraph(f"Voucher Date: {main_info.get('date', '')}", bold_right_style),
+            ],
+        ]], colWidths=[532, 250])  # Matches the 782pt header width
+        sub_header.setStyle(TableStyle([
+            ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+            ('LEFTPADDING', (0, 0), (-1, -1), 0),
+            ('RIGHTPADDING', (0, 0), (-1, -1), 0),
+            ('TOPPADDING', (0, 0), (-1, -1), 0),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 0),
+        ]))
+
         return [
-            Paragraph(f"Voucher Number: {main_info.get('journal_doc_no', '')}", bold_style),
-            Spacer(1, 2),
-            Paragraph(f"Date: {main_info.get('date', '')}", bold_style),
+            sub_header,
             Spacer(1, 15),
         ]
     
@@ -304,14 +327,11 @@ class AccountingMovementJournalEntryReportUtils:
         )
         
         main_account_balances = data.get('main_account_balances', {})
-        main_account_information = data.get('main_account_information', {})
-        
+
         debit_amount_in_words = main_account_balances.get('debit_amount_in_words', 'Zero')
         credit_amount_in_words = main_account_balances.get('credit_amount_in_words', 'Zero')
-        narration = main_account_information.get('narration', '')
-        if not narration:
-            narration = ''
 
+        # Narration is printed in the sub-header, at the top-left of the page.
         equal = False
         if debit_amount_in_words == credit_amount_in_words:
             equal = True
@@ -335,12 +355,6 @@ class AccountingMovementJournalEntryReportUtils:
             result.append(
                 Paragraph(
                     f"<b>Credit Amount In Words:</b> {credit_amount_in_words}", 
-                    footer_style
-                )
-            )
-        result.append(Spacer(1, 5))
-        result.append(Paragraph(
-                    f"<b>Narration:</b> {narration}", 
                     footer_style
                 )
             )

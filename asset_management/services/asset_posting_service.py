@@ -149,7 +149,7 @@ class AssetPostingService:
             company, journal, period, currency, narration, post_date
         )
 
-        # The shared creation path numbers the saved entry from its creation month.
+        # The shared creation path numbers the saved entry in the month of its voucher date.
         entry_data = self.je_utils.create_draft_entry(
             header_payload=header_payload,
             user_data=user_data

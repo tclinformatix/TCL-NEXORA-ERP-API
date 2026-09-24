@@ -62,11 +62,11 @@ class TestVoucherNumbering(BankTreasuryBase):
         self.assertEqual(FiscalYear.label_for(self.company, date(2026, 6, 30)), 2026)
         self.assertEqual(FiscalYear.label_for(self.company, date(2026, 7, 1)), 2027)
 
-    def test_numbering_resets_on_creation_month_and_resumes_without_reuse(self):
+    def test_numbering_resets_on_voucher_date_month_and_resumes_without_reuse(self):
         prefix = self.cheque_journal.sequence_prefix
 
-        def issue(created_on):
-            number = JournalSequence.next_doc_no(self.cheque_journal, created_on)
+        def issue(voucher_date):
+            number = JournalSequence.next_doc_no(self.cheque_journal, voucher_date)
             JournalEntry.objects.create(
                 company=self.company, journal=self.cheque_journal, date=TODAY,
                 period=self.period, currency=self.currency, doc_no=number,
@@ -101,9 +101,12 @@ class TestVoucherNumbering(BankTreasuryBase):
             f'{prefix}-2609-0180',
         )
 
-    def test_creation_timestamp_uses_local_month(self):
+    def test_timestamp_uses_local_month(self):
         created_at = datetime(2026, 8, 31, 19, 30, tzinfo=dt_timezone.utc)
         self.assertEqual(JournalSequence.period_key(created_at), 2609)
+
+    def test_period_key_reads_an_iso_voucher_date(self):
+        self.assertEqual(JournalSequence.period_key('2026-03-15'), 2603)
 
     def test_post_entry_assigns_doc_no_when_missing(self):
         before = self._seq()
@@ -113,16 +116,17 @@ class TestVoucherNumbering(BankTreasuryBase):
         self.assertTrue(entry.doc_no)                 # a code was assigned
         self.assertEqual(self._seq(), before + 1)     # exactly one number drawn
 
-    def test_post_entry_numbers_from_creation_month_not_transaction_date(self):
+    def test_post_entry_numbers_from_voucher_date_not_creation_month(self):
         entry = self._submitted_entry()
         entry.date = date(2026, 8, 9)
         entry.save(update_fields=['date'])
-        JournalEntry.objects.filter(pk=entry.pk).update(
-            created_at=datetime(2026, 9, 24, 8, tzinfo=dt_timezone.utc)
-        )
+        created_at = datetime(2026, 9, 24, 8, tzinfo=dt_timezone.utc)
+        JournalEntry.objects.filter(pk=entry.pk).update(created_at=created_at)
         entry.refresh_from_db()
         self.engine.post_entry(entry, create=True)
-        self.assertEqual(entry.doc_no, f'{self.cheque_journal.sequence_prefix}-2609-0001')
+        self.assertEqual(entry.doc_no, f'{self.cheque_journal.sequence_prefix}-2608-0001')
+        entry.refresh_from_db()
+        self.assertEqual(entry.created_at, created_at)  # audit timestamp is untouched
 
     def test_post_entry_idempotent_keeps_existing_code_without_burning(self):
         before = self._seq()

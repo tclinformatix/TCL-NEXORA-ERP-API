@@ -396,7 +396,68 @@ class TestJournalEntryViewset(TestBaseDatabase):
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.submitted_entry.refresh_from_db()
         self.assertEqual(self.submitted_entry.narration, 'Submitted entry')
-    
+
+    # ==================== VOUCHER DATE NUMBERING ====================
+
+    def _create(self, voucher_date, narration='Voucher date entry'):
+        response = self.client.post(
+            f'{self.url}/create-journal-entry/',
+            {'journal': str(self.journal.id), 'date': voucher_date, 'narration': narration},
+            format='json'
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
+        return JournalEntry.objects.get(pk=response.data['id'])
+
+    def test_create_numbers_in_the_voucher_date_month(self):
+        """A backdated voucher is numbered in its voucher-date month, not today's"""
+        entry = self._create('2024-02-10')
+        self.assertEqual(entry.date, date(2024, 2, 10))
+        self.assertEqual(entry.doc_no, 'GEN-2402-0001')
+        self.assertEqual(self._create('2024-01-31').doc_no, 'GEN-2401-0001')
+        self.assertEqual(self._create('2024-02-29').doc_no, 'GEN-2402-0002')
+
+    def test_next_doc_no_preview_follows_the_voucher_date(self):
+        response = self.client.get(
+            f'{self.url}/get-next-journal-doc-no/',
+            {'journal_pk': str(self.journal.id), 'tx_date': '2024-03-05'},
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        self.assertEqual(response.data, 'GEN-2403-0001')
+        self.assertEqual(self._create('2024-03-05').doc_no, 'GEN-2403-0001')
+
+    def test_moving_a_draft_to_another_month_renumbers_it_and_keeps_created_at(self):
+        entry = self._create('2024-01-20')
+        created_at = entry.created_at
+        response = self.client.patch(
+            f'{self.url}/{entry.id}/update-journal-entry/',
+            {'date': '2024-03-05'},
+            format='json'
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        entry.refresh_from_db()
+        self.assertEqual(entry.doc_no, 'GEN-2403-0001')
+        self.assertEqual(entry.created_at, created_at)  # audit timestamp is untouched
+
+    def test_moving_a_draft_within_its_month_keeps_its_number(self):
+        entry = self._create('2024-01-20')
+        response = self.client.patch(
+            f'{self.url}/{entry.id}/update-journal-entry/',
+            {'date': '2024-01-28', 'narration': 'Same month'},
+            format='json'
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        entry.refresh_from_db()
+        self.assertEqual(entry.doc_no, 'GEN-2401-0001')
+        self.assertEqual(self._create('2024-01-29').doc_no, 'GEN-2401-0002')  # nothing burned
+
+    def test_export_pdf_renders_narration_with_markup_characters(self):
+        """Narration moved into the PDF sub-header; '&' and '<' must not break the render"""
+        entry = self._create('2024-02-10', narration='Rent & utilities <Feb>')
+        response = self.client.get(f'{self.url}/{entry.id}/export-journal-entry/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response['Content-Type'], 'application/pdf')
+        self.assertTrue(response.content.startswith(b'%PDF'))
+
     # ==================== ARCHIVE TESTS ====================
     
     def test_archive_draft_entry(self):

@@ -184,10 +184,10 @@ class JournalEntryUtils:
         
     def get_next_doc_no_for_journal(self, journal: Journal, tx_date=None) -> tuple[str, int]:
         """
-        Preview the next number without drawing it. ``tx_date`` is accepted for
-        existing callers, but numbering follows the creation month instead.
+        Preview the next number without drawing it, in the month of the voucher date
+        ``tx_date`` (today when omitted) — the same bucket JournalSequence.next_doc_no uses.
         """
-        period_key = JournalSequence.period_key()
+        period_key = JournalSequence.period_key(tx_date or None)
 
         user_company = self.user_access_service_utils.get_user_company()[0]
         if not user_company:
@@ -442,7 +442,7 @@ class JournalEntryUtils:
         serializer.is_valid(raise_exception=True)
         entry: JournalEntry = serializer.save(doc_no=doc_no)
         if not doc_no:
-            entry.doc_no = JournalSequence.next_doc_no(entry.journal, entry.created_at)
+            entry.doc_no = JournalSequence.next_doc_no(entry.journal, entry.date)
             entry.save(update_fields=['doc_no'])
         
         # Create Information for JournalEntryDraftUpdateInfo
@@ -496,7 +496,10 @@ class JournalEntryUtils:
         for payload_key, serializer_key in field_mapping.items():
             if payload_key in payload:
                 serializer_data[serializer_key] = payload[payload_key]
-        
+
+        # The numbering bucket before the edit — voucher type and voucher-date month.
+        numbering_bucket = (journal_entry.journal_id, JournalSequence.period_key(journal_entry.date))
+
         # Use serializer for validation and update
         serializer = JournalEntryUpdateSerializer(
             journal_entry,
@@ -510,19 +513,27 @@ class JournalEntryUtils:
             errors = serializer.errors
             first_error = next(iter(errors.values()))[0] if errors else "Validation failed"
             return False, str(first_error), None
-        
+
         # Save the instance
         instance = serializer.save()
+        # A draft moved to another month (or voucher type) is renumbered there, so its number
+        # keeps agreeing with its voucher date. The old number is not reused; the voucher
+        # numbering audit shows it as a gap.
+        if instance.doc_no and (
+            instance.journal_id, JournalSequence.period_key(instance.date)
+        ) != numbering_bucket:
+            instance.doc_no = JournalSequence.next_doc_no(instance.journal, instance.date)
+            instance.save(update_fields=['doc_no'])
         # validation
         self.posting_engine.post_entry(instance)
-        
+
         # Log audit action
         self.audit_logger.log_action(
             request=self.request,
             action='UPDATE',
             instance=instance
         )
-        
+
         # Return serialized data
         return_data = {
             'id': str(instance.id),

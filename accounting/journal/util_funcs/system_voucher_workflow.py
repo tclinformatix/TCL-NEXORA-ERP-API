@@ -132,7 +132,7 @@ def submit_reversal(original, reversal_date, reason, employee=None):
             # (REV:<source pk>, #n for a later attempt after an archived one).
             external_id=_reversal_external_id(original),
         )
-        reversal.doc_no = JournalSequence.next_doc_no(original.journal, reversal.created_at)
+        reversal.doc_no = JournalSequence.next_doc_no(original.journal, reversal.date)
         reversal.save(update_fields=['doc_no'])
         JournalLine.objects.bulk_create([
             JournalLine(

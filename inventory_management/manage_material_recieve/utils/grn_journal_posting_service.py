@@ -249,7 +249,7 @@ class GRNJournalPostingService:
 
         ct = ContentType.objects.get_for_model(GoodsReceiptNote)
 
-        # Number the saved voucher from its creation month. PostingEngine later
+        # Number the saved voucher in the month of its voucher date. PostingEngine later
         # leaves this code untouched when Finance submits or posts it.
         entry = JournalEntry.objects.create(
             company=self._get_company_snapshot(grn),
@@ -265,7 +265,7 @@ class GRNJournalPostingService:
             external_model_content_type=ct,
             external_id=str(grn.pk),
         )
-        entry.doc_no = JournalSequence.next_doc_no(journal, entry.created_at)
+        entry.doc_no = JournalSequence.next_doc_no(journal, entry.date)
         entry.save(update_fields=['doc_no'])
 
         line_objs = []

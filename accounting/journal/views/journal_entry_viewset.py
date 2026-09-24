@@ -45,7 +45,9 @@ class JournalEntryViewset(viewsets.ViewSet):
                 return Response({'error':'Journal ID is required'},status=STATUS.HTTP_400_BAD_REQUEST)
  
             journal=Journal.objects.get(pk=journal_pk)
-            doc_no=self.journal_entry_utils.get_next_doc_no_for_journal(journal=journal)[0]
+            doc_no=self.journal_entry_utils.get_next_doc_no_for_journal(
+                journal=journal, tx_date=request.query_params.get('tx_date'),
+            )[0]
             return Response(
                 doc_no,status=STATUS.HTTP_200_OK
             )

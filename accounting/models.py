@@ -1149,24 +1149,32 @@ class JournalSequence(models.Model):
     journal = models.OneToOneField(Journal, on_delete=models.CASCADE, related_name='sequence')
     reset = models.CharField(max_length=10, choices=RESET_CHOICES, default='MONTH')
     current_no = models.PositiveIntegerField(default=0)
-    # Legacy column name; the value is now a YYMM creation-month key (e.g. 2609).
+    # Legacy column name; the value is now the YYMM voucher-date key last issued (e.g. 2609).
     last_reset_year = models.PositiveIntegerField(default=0, verbose_name='Last reset month (YYMM)')
 
     def __str__(self):
         return f"Seq {self.journal.code}: {self.current_no}"
 
     @classmethod
-    def period_key(cls, created_at=None) -> int:
-        """Return the voucher creation month in the configured local timezone."""
-        if created_at is None:
-            created_at = timezone.localdate()
-        elif isinstance(created_at, datetime):
-            if timezone.is_aware(created_at):
-                created_at = timezone.localtime(created_at)
-            created_at = created_at.date()
-        if not isinstance(created_at, date):
-            raise ValidationError("A voucher creation date is required for numbering.")
-        return int(created_at.strftime('%y%m'))
+    def period_key(cls, voucher_date=None) -> int:
+        """
+        Return the YYMM numbering bucket for a voucher date — ``JournalEntry.date``, the date
+        the voucher hits the ledger. Defaults to today; a datetime is read in local time.
+        """
+        if voucher_date is None:
+            voucher_date = timezone.localdate()
+        elif isinstance(voucher_date, str):
+            try:
+                voucher_date = date.fromisoformat(voucher_date[:10])
+            except ValueError:
+                raise ValidationError(f"Invalid voucher date '{voucher_date}' for numbering.")
+        elif isinstance(voucher_date, datetime):
+            if timezone.is_aware(voucher_date):
+                voucher_date = timezone.localtime(voucher_date)
+            voucher_date = voucher_date.date()
+        if not isinstance(voucher_date, date):
+            raise ValidationError("A voucher date is required for numbering.")
+        return int(voucher_date.strftime('%y%m'))
 
     @classmethod
     def max_issued_number(cls, journal: Journal, period_key: int) -> int:
@@ -1180,13 +1188,15 @@ class JournalSequence(models.Model):
         return max(numbers, default=0)
 
     @classmethod
-    def next_doc_no(cls, journal: Journal, created_at=None) -> str:
+    def next_doc_no(cls, journal: Journal, voucher_date=None) -> str:
         """
-        Issue the next number for a voucher's creation month, not its ledger date.
+        Issue the next number in the month of the voucher date (``JournalEntry.date``), so a
+        backdated voucher is numbered in the month it posts to. ``created_at`` is never used:
+        it stays the audit record of when the voucher was keyed in.
         Existing monthly numbers set the high-water mark when the bucket changes.
         """
         from django.db import transaction
-        period_key = cls.period_key(created_at)
+        period_key = cls.period_key(voucher_date)
         stem = f"{journal.sequence_prefix}-{period_key:04d}-"
         with transaction.atomic():
             # get_or_create so a journal whose sequence row is somehow missing doesn't raise;

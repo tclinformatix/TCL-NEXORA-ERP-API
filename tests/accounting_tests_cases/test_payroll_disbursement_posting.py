@@ -19,6 +19,7 @@ from unittest import mock
 
 from django.core.exceptions import ValidationError
 from django.test import TestCase
+from django.utils import timezone
 
 from accounting.bank_management.models import Bank, BankAccount, TreasuryAccountingConfig
 from accounting.cheque_management.models import ChequeBook
@@ -333,3 +334,27 @@ class SalaryPaymentVoucherTypeTests(PayrollDisbursementBase):
         self.assertFalse(
             JournalEntry.objects.filter(external_id='PAYROLL_DISB:ROUTING-1:mixed').exists()
         )
+
+
+class PaymentDateIsTheVoucherDateTests(PayrollDisbursementBase):
+
+    def test_a_backdated_payment_is_dated_and_numbered_in_its_payment_month(self):
+        # A month other than today's, so the creation month cannot pass for it.
+        payment_date = date(TODAY.year, 1 if TODAY.month != 1 else 2, 15)
+        entry, _ = post_payroll_disbursement(
+            company=self.company,
+            payload={
+                'payroll_run_id': 'RUN-VD1',
+                'batch_seq': 'batch-1',
+                'run_label': 'Backdated Payroll',
+                'payment_date': payment_date.isoformat(),
+                'erp_bank_account_id': str(self.bank_account.pk),
+                'employees': [
+                    {'employee_id': 'D1', 'net_salary': '30000', 'payment_method': 'BANK'},
+                ],
+            },
+        )
+
+        self.assertEqual(entry.date, payment_date)
+        self.assertEqual(entry.doc_no, f"{entry.journal.sequence_prefix}-{payment_date:%y%m}-0001")
+        self.assertEqual(timezone.localdate(entry.created_at), timezone.localdate())  # audit: when keyed in
