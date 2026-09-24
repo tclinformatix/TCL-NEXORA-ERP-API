@@ -142,23 +142,16 @@ class AssetPostingService:
           3. Submits (posts through the engine)
           4. Returns the JournalEntry instance
         """
-        from accounting.models import JournalSequence, JournalEntry
+        from accounting.models import JournalEntry
 
         user_data    = self._get_user_data()
         header_payload = self._build_header_payload(
             company, journal, period, currency, narration, post_date
         )
 
-        # Generate doc_no without advancing the sequence yet
-        doc_no, _ = self.je_utils.get_next_doc_no_for_journal(journal=journal, tx_date=post_date)
-
-        # Advance the sequence atomically
-        JournalSequence.next_doc_no(journal=journal, tx_date=post_date)
-
-        # Create DRAFT entry
+        # The shared creation path numbers the saved entry from its creation month.
         entry_data = self.je_utils.create_draft_entry(
             header_payload=header_payload,
-            doc_no=doc_no,
             user_data=user_data
         )
         entry_id = entry_data["id"]

@@ -2,7 +2,6 @@ from django.utils import timezone
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import F
-from datetime import date, datetime
 from decimal import Decimal
 from dateutil import parser as dateparser
 from audit.models import CRUDLog
@@ -183,19 +182,12 @@ class JournalEntryUtils:
                 .select_related('company', 'journal', 'period', 'currency')
                 .prefetch_related('lines', 'lines__account'))
         
-    def get_next_doc_no_for_journal(self, journal: Journal, tx_date) -> str:
+    def get_next_doc_no_for_journal(self, journal: Journal, tx_date=None) -> tuple[str, int]:
         """
-        Preview the next number without drawing it. Read-only counterpart to
-        JournalSequence.next_doc_no, and it buckets by fiscal year exactly the
-        same way — hence a transaction *date* rather than a year.
+        Preview the next number without drawing it. ``tx_date`` is accepted for
+        existing callers, but numbering follows the creation month instead.
         """
-        # ---- sanity checks ----
-        if not isinstance(tx_date, (date, datetime)):
-            raise ValidationError("Invalid tx_date. Provide a transaction date.")
-        if isinstance(tx_date, datetime):
-            tx_date = tx_date.date()
-
-        tx_year = FiscalYear.label_for(journal.company, tx_date)
+        period_key = JournalSequence.period_key()
 
         user_company = self.user_access_service_utils.get_user_company()[0]
         if not user_company:
@@ -206,16 +198,17 @@ class JournalEntryUtils:
 
         prefix = journal.sequence_prefix
         seq = JournalSequence.objects.filter(journal=journal).first()
-        if seq and (seq.reset != 'YEAR' or seq.last_reset_year == tx_year):
-            next_no = seq.current_no + 1
+        if seq and (seq.reset not in ('MONTH', 'YEAR') or seq.last_reset_year == period_key):
+            current_no = seq.current_no
         else:
-            next_no = JournalSequence.max_issued_number(journal, tx_year) + 1
+            current_no = 0
+        next_no = max(current_no, JournalSequence.max_issued_number(journal, period_key)) + 1
 
         while JournalEntry.objects.filter(
-            company=journal.company, doc_no=f"{prefix}-{tx_year}-{next_no:06d}"
+            company=journal.company, doc_no=f"{prefix}-{period_key:04d}-{next_no:04d}"
         ).exists():
             next_no += 1
-        return f"{prefix}-{tx_year}-{next_no:06d}", next_no
+        return f"{prefix}-{period_key:04d}-{next_no:04d}", next_no
     
     def _update_journal_update_info(self,entry:JournalEntry,user_data:dict):
         try:
@@ -447,14 +440,10 @@ class JournalEntryUtils:
         SystemManager._check_user_company_permission(self.user_companies,header_payload['company'])
         serializer = JournalEntryCreateSerializer(data=header_payload)
         serializer.is_valid(raise_exception=True)
-        if not doc_no:
-            journal = Journal.objects.get(pk=header_payload['journal'])
-            raw_date = header_payload.get('date')
-            tx_date = raw_date if isinstance(raw_date, date) else dateparser.parse(str(raw_date)).date()
-            if isinstance(tx_date, datetime):
-                tx_date = tx_date.date()
-            doc_no = JournalSequence.next_doc_no(journal, tx_date)
         entry: JournalEntry = serializer.save(doc_no=doc_no)
+        if not doc_no:
+            entry.doc_no = JournalSequence.next_doc_no(entry.journal, entry.created_at)
+            entry.save(update_fields=['doc_no'])
         
         # Create Information for JournalEntryDraftUpdateInfo
         self._update_journal_update_info(entry=entry,user_data=user_data)      

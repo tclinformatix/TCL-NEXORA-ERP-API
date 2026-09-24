@@ -1,7 +1,7 @@
 """
 Voucher Numbering Audit — gaps and duplicates in each voucher type's document number run.
 
-``JournalSequence.next_doc_no`` issues numbers as ``{prefix}-{year}-{000001}`` under
+``JournalSequence.next_doc_no`` issues numbers as ``{prefix}-{YYMM}-{0001}`` under
 ``select_for_update``, so the run is dense by construction. A gap therefore means a number was
 issued and its voucher never persisted — a rolled-back transaction, an abandoned draft that was
 hard-deleted, or something written around the engine.
@@ -36,7 +36,7 @@ GAP = 'Gap'
 DUPLICATE = 'Duplicate'
 UNNUMBERED = 'Unnumbered'
 
-#: ``{prefix}-{year}-{000001}`` — the shape ``JournalSequence.next_doc_no`` produces.
+#: ``{prefix}-{YYMM}-{0001}`` — the shape ``JournalSequence.next_doc_no`` produces.
 DOC_NO_PATTERN = re.compile(r'^(?P<stem>.+)-(?P<number>\d+)$')
 
 

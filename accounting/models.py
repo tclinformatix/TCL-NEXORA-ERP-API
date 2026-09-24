@@ -1,9 +1,12 @@
+from datetime import date, datetime
+
 from django.db import models,transaction
 from django.db.models import Q
 from django.contrib.contenttypes.models import ContentType
 from django.contrib.contenttypes.fields import GenericForeignKey
 from django.core.validators import MinValueValidator, MaxValueValidator, RegexValidator
 from django.forms import ValidationError
+from django.utils import timezone
 
 from cost_center.models import CostCenter
 from accounting.subsidiary_ledger_management.models import SubLedgerStrictness,SubsidiaryEntity,AccountSubLedgerPolicy
@@ -1141,19 +1144,33 @@ class Journal(models.Model):
 
 
 class JournalSequence(models.Model):
-    RESET_CHOICES = [('YEAR', 'Yearly'), ('NEVER', 'Never')]
+    RESET_CHOICES = [('MONTH', 'Monthly'), ('NEVER', 'Never')]
 
     journal = models.OneToOneField(Journal, on_delete=models.CASCADE, related_name='sequence')
-    reset = models.CharField(max_length=10, choices=RESET_CHOICES, default='YEAR')
+    reset = models.CharField(max_length=10, choices=RESET_CHOICES, default='MONTH')
     current_no = models.PositiveIntegerField(default=0)
-    last_reset_year = models.PositiveIntegerField(default=0)
+    # Legacy column name; the value is now a YYMM creation-month key (e.g. 2609).
+    last_reset_year = models.PositiveIntegerField(default=0, verbose_name='Last reset month (YYMM)')
 
     def __str__(self):
         return f"Seq {self.journal.code}: {self.current_no}"
 
     @classmethod
-    def max_issued_number(cls, journal: Journal, year: int) -> int:
-        prefix = f"{journal.sequence_prefix}-{year}-"
+    def period_key(cls, created_at=None) -> int:
+        """Return the voucher creation month in the configured local timezone."""
+        if created_at is None:
+            created_at = timezone.localdate()
+        elif isinstance(created_at, datetime):
+            if timezone.is_aware(created_at):
+                created_at = timezone.localtime(created_at)
+            created_at = created_at.date()
+        if not isinstance(created_at, date):
+            raise ValidationError("A voucher creation date is required for numbering.")
+        return int(created_at.strftime('%y%m'))
+
+    @classmethod
+    def max_issued_number(cls, journal: Journal, period_key: int) -> int:
+        prefix = f"{journal.sequence_prefix}-{period_key:04d}-"
         numbers = (
             int(suffix) for doc_no in
             JournalEntry.objects.filter(company=journal.company, doc_no__startswith=prefix)
@@ -1163,33 +1180,34 @@ class JournalSequence(models.Model):
         return max(numbers, default=0)
 
     @classmethod
-    def next_doc_no(cls, journal: Journal, tx_date) -> str:
+    def next_doc_no(cls, journal: Journal, created_at=None) -> str:
         """
-        Issue the next number for ``journal``, bucketed by FISCAL year.
-
-        Takes the transaction *date* rather than a year: the bucket is the
-        fiscal year containing that date (see FiscalYear.label_for), and passing
-        a year in would silently reinstate calendar-year numbering. Despite its
-        name, ``last_reset_year`` therefore holds the fiscal-year label.
+        Issue the next number for a voucher's creation month, not its ledger date.
+        Existing monthly numbers set the high-water mark when the bucket changes.
         """
         from django.db import transaction
-        tx_year = FiscalYear.label_for(journal.company, tx_date)
+        period_key = cls.period_key(created_at)
+        stem = f"{journal.sequence_prefix}-{period_key:04d}-"
         with transaction.atomic():
             # get_or_create so a journal whose sequence row is somehow missing doesn't raise;
             # re-fetch with select_for_update to serialize concurrent number issuance.
             cls.objects.get_or_create(journal=journal)
             seq = cls.objects.select_for_update().get(journal=journal)
-            if seq.reset == 'YEAR' and seq.last_reset_year != tx_year:
-                seq.current_no = cls.max_issued_number(journal, tx_year)
-                seq.last_reset_year = tx_year
+            # Accept legacy YEAR rows until the MONTH migration has run.
+            if seq.reset in ('MONTH', 'YEAR') and seq.last_reset_year != period_key:
+                seq.current_no = 0
+                seq.last_reset_year = period_key
+            # A late import or administrator correction may have added a larger
+            # monthly number since this sequence row was last used.
+            seq.current_no = max(seq.current_no, cls.max_issued_number(journal, period_key))
             seq.current_no += 1
             while JournalEntry.objects.filter(
                 company=journal.company,
-                doc_no=f"{journal.sequence_prefix}-{tx_year}-{seq.current_no:06d}",
+                doc_no=f"{stem}{seq.current_no:04d}",
             ).exists():
                 seq.current_no += 1
             seq.save(update_fields=['current_no', 'last_reset_year'])
-            return f"{journal.sequence_prefix}-{tx_year}-{seq.current_no:06d}"
+            return f"{stem}{seq.current_no:04d}"
 
 class JournalEntry(models.Model):
     
@@ -1459,5 +1477,3 @@ class JournalLine(models.Model):
             self.subsidiary_code = self.subsidiary_entity.code or ""
             self.subsidiary_name = self.subsidiary_entity.display_name or ""
         super().save(*args, **kwargs)
-
-
