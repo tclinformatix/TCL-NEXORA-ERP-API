@@ -175,8 +175,10 @@ class PayrollAccountingConfigViewSet(viewsets.ViewSet):
     @require_hrm_permission(FEATURE, 'create')
     @action(detail=False, methods=['POST'], url_path='set-payment-config', permission_classes=[IsAuthenticated])
     def set_payment_config(self, request):
-        """Create or update the payment group: disbursement journal, default payroll bank
-        account, default cash account, default cost center."""
+        """Create or update the payment group: the disbursement journal, the bank / cash /
+        cheque payment journals (the voucher types for salary, loan and advance payments by
+        each method), default payroll bank account, default cash account, default cost
+        center."""
         try:
             data, created = self.config_utils.set_payment_config()
             return Response(

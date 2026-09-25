@@ -251,7 +251,7 @@ def post_employee_control_disbursement(
         payroll_location_ref,
         require_account,
         resolve_cost_center_for_employee,
-        resolve_disbursement_journal,
+        resolve_payment_journal,
     )
     from accounting.payroll_accounting.utils.employee_subsidiary_resolver import (
         get_employee_subsidiary,
@@ -289,7 +289,6 @@ def post_employee_control_disbursement(
         )
 
     config = get_payroll_config(company)
-    journal = resolve_disbursement_journal(config)
     currency = get_base_currency(company)
     disbursement_date = to_date(payload.get('disbursement_date'))
     if not disbursement_date:
@@ -315,6 +314,9 @@ def post_employee_control_disbursement(
         erp_bank_account_id=payload.get('erp_bank_account_id'),
         erp_cash_account_id=payload.get('erp_cash_account_id'),
     )
+    # The voucher type follows how the money actually left — the same bank / cash / cheque
+    # payment journals salary uses — so it is resolved after the method is settled, not before.
+    journal = resolve_payment_journal(config, funding.method)
     cheque_config = payload.get('cheque') or {}
     cheque_number = cheque_config.get('cheque_number')
 
@@ -849,9 +851,21 @@ def post_employee_control_disbursement_batch(
     case that shape cannot cover: paying out an approved batch of loans in one go, where a
     voucher each would mean hundreds of vouchers for one act of paying people.
 
-    Employees are grouped by what actually pays them — method and account — exactly as the
-    salary disbursement service groups them, so each account's balance stays true when a
-    batch mixes bank and cash. Each group produces its own ``BankTransaction``; cheque groups
+    **One voucher per payment method.** A voucher carries one voucher type, and the type
+    follows the method — the bank, cash and cheque payment journals on
+    ``PayrollAccountingConfig`` that salary already uses (see ``resolve_payment_journal``). A
+    batch that mixes methods therefore posts one voucher per method, all inside this one
+    call, so they commit or fail together. The split lives here rather than in HRM on
+    purpose: the batch key is derived from HRM disbursement rows that HRM rolls back when a
+    call fails, so an HRM-side split that failed on its second method would leave the first
+    voucher orphaned under a key no retry could ever produce again.
+
+    A single-method batch keeps the key it always had (``SOURCE:{batch_id}``); each voucher of
+    a mixed batch is keyed ``SOURCE:{batch_id}-{method}``. The first key is still checked
+    first, so a mixed batch posted before the split existed is returned, not posted again.
+
+    Within one method, employees are grouped by the account that pays them so each account's
+    balance stays true. Each bank group produces its own ``BankTransaction``; cheque items
     write a cheque per employee, because a cheque is made out to a person.
 
     ``payload``:
@@ -877,35 +891,14 @@ def post_employee_control_disbursement_batch(
           ],
         }
 
-    Returns ``(JournalEntry|None, total, results)``. ``results`` carries each member's
-    outcome, and for a cheque or bank payment the instrument that was created for it, so HRM
-    can store the ids against its own rows.
+    Returns ``(JournalEntry|None, total, results)``. The entry is the first voucher posted;
+    every voucher is on its ``_payroll_vouchers``. ``results`` carries each member's outcome,
+    the voucher that covers it, and for a cheque or bank payment the instrument created for
+    it, so HRM can store the ids against its own rows.
     """
-    from accounting.bank_management.utils.posting_common import post_entry_lines, to_date
+    from accounting.bank_management.utils.posting_common import to_date
 
-    from accounting.payroll_accounting.utils.config_resolver import (
-        build_cost_center_map,
-        get_base_currency,
-        get_payroll_config,
-        payroll_location_ref,
-        require_account,
-        resolve_cost_center_for_employee,
-        resolve_disbursement_journal,
-    )
-    from accounting.payroll_accounting.utils.employee_subsidiary_resolver import (
-        get_employee_subsidiaries,
-        get_employees_by_id,
-    )
-    from accounting.payroll_accounting.utils.narration_builder import (
-        control_batch_narration,
-        control_funding_line,
-        control_receivable_line,
-        who_is,
-    )
-    from accounting.payroll_accounting.utils.payment_mechanism import (
-        CASH, CHEQUE, create_bank_transaction, issue_cheque, live_linked_object_ids,
-        record_document_links, record_source_link, resolve_funding_for_methods,
-    )
+    from accounting.payroll_accounting.utils.payment_mechanism import METHODS, normalise_method
 
     disbursement_date = to_date(payload.get('disbursement_date'))
     if not disbursement_date:
@@ -925,15 +918,126 @@ def post_employee_control_disbursement_batch(
     external_id = build_external_id(source, batch_id)
     existing = find_existing_entry(external_id)
     if existing:
+        # Either an exact retry of a single-method batch, or a mixed batch posted as one
+        # voucher before vouchers were split by method. Both are answered with what exists.
+        results = _covered_results(candidates, existing)
         existing._payroll_batch_id = batch_id
-        existing._payroll_batch_items = [
-            {
-                'id': c['object_id'], 'employee_id': c['employee_id'],
-                'amount': str(c['amount']), 'outcome': 'POSTED',
-                'detail': f"Already posted on voucher {existing.doc_no}.",
-            }
-            for c in candidates
-        ]
+        existing._payroll_batch_items = results
+        existing._payroll_vouchers = [existing]
+        return existing, entry_debit_total(existing), results
+
+    by_method = OrderedDict()
+    for candidate in candidates:
+        method = normalise_method(
+            candidate['raw'].get('payment_method') or payload.get('payment_method') or 'BANK'
+        )
+        by_method.setdefault(method, []).append(candidate)
+
+    common = dict(
+        company=company, payload=payload, source=source,
+        control_account_field=control_account_field, control_purpose=control_purpose,
+        document_label=document_label, disbursement_date=disbursement_date,
+    )
+
+    if len(by_method) == 1:
+        (method, members), = by_method.items()
+        entry, total, results = _post_control_batch_group(
+            members=members, method=method, batch_id=batch_id, external_id=external_id,
+            **common,
+        )
+        if entry is not None:
+            entry._payroll_vouchers = [entry]
+        return entry, total, results
+
+    posted, results, total = [], [], ZERO
+    for method in METHODS:
+        members = by_method.get(method)
+        if not members:
+            continue
+        group_batch_id = f"{batch_id}-{method.lower()}"
+        entry, group_total, group_results = _post_control_batch_group(
+            members=members, method=method, batch_id=group_batch_id,
+            external_id=build_external_id(source, group_batch_id), **common,
+        )
+        results.extend(group_results)
+        total += group_total
+        if entry is not None:
+            posted.append(entry)
+
+    if not posted:
+        return None, ZERO, results
+
+    primary = posted[0]
+    primary._payroll_batch_id = batch_id
+    primary._payroll_batch_items = results
+    primary._payroll_vouchers = posted
+    return primary, total, results
+
+
+def _voucher_fields(entry):
+    """What a batch member needs to know about the voucher that covers it."""
+    return {
+        'voucher_no': entry.doc_no,
+        'journal_entry_id': str(entry.pk),
+        'voucher_status': entry.status,
+    }
+
+
+def _covered_results(members, entry):
+    """Every member reported as already posted on ``entry`` — the idempotent-return answer."""
+    return [
+        {
+            'id': m['object_id'], 'employee_id': m['employee_id'],
+            'amount': str(m['amount']), 'outcome': 'POSTED',
+            'detail': f"Already posted on voucher {entry.doc_no}.",
+            **_voucher_fields(entry),
+        }
+        for m in members
+    ]
+
+
+def _post_control_batch_group(
+    *, company, payload, source, control_account_field, control_purpose,
+    document_label, disbursement_date, members, method, batch_id, external_id,
+):
+    """
+    Post the voucher for one payment method's share of a loan or advance batch.
+
+    ``members`` are already validated and all paid by ``method``; the voucher type is that
+    method's payment journal. Returns ``(JournalEntry|None, total, results)`` exactly as the
+    public batch service does, for this group alone.
+    """
+    from accounting.bank_management.utils.posting_common import post_entry_lines, to_date
+
+    from accounting.payroll_accounting.utils.config_resolver import (
+        build_cost_center_map,
+        get_base_currency,
+        get_payroll_config,
+        payroll_location_ref,
+        require_account,
+        resolve_cost_center_for_employee,
+        resolve_payment_journal,
+    )
+    from accounting.payroll_accounting.utils.employee_subsidiary_resolver import (
+        get_employee_subsidiaries,
+        get_employees_by_id,
+    )
+    from accounting.payroll_accounting.utils.narration_builder import (
+        control_batch_narration,
+        control_funding_line,
+        control_receivable_line,
+        who_is,
+    )
+    from accounting.payroll_accounting.utils.payment_mechanism import (
+        CASH, CHEQUE, create_bank_transaction, issue_cheque, live_linked_object_ids,
+        record_document_links, record_source_link, resolve_funding_for_methods,
+    )
+
+    candidates = members
+    existing = find_existing_entry(external_id)
+    if existing:
+        existing._payroll_batch_id = batch_id
+        existing._payroll_batch_items = _covered_results(candidates, existing)
         return existing, entry_debit_total(existing), existing._payroll_batch_items
 
     members, results = _drop_live_linked(
@@ -943,7 +1047,7 @@ def post_employee_control_disbursement_batch(
         return None, ZERO, results
 
     config = get_payroll_config(company)
-    journal = resolve_disbursement_journal(config)
+    journal = resolve_payment_journal(config, method)
     currency = get_base_currency(company)
     control_account = require_account(config, control_account_field, control_purpose)
 
@@ -1144,6 +1248,7 @@ def post_employee_control_disbursement_batch(
             'amount': str(member['amount']),
             'outcome': 'POSTED',
             'detail': '',
+            **_voucher_fields(entry),
             **(instruments.get(member['object_id']) or {}),
         })
 

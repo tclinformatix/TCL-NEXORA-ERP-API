@@ -269,16 +269,29 @@ def resolve_disbursement_journal(config):
     return journal
 
 
-def resolve_salary_payment_journal(config, method):
-    """Select the configured voucher type for one salary payment method."""
+def resolve_payment_journal(config, method):
+    """
+    The configured voucher type for one payment method.
+
+    One answer for every payment HRM makes to an employee — salary, loan and advance alike.
+    The three per-method journals were first added for salary, but a loan paid by cheque is
+    the same act of writing a cheque, and finance keeps one cheque-payment voucher series,
+    not one per reason the cheque was written. Before loans and advances were routed here
+    they all landed on ``disbursement_journal`` whatever the method, which is also where an
+    unset method journal still falls back to.
+    """
     field = {
         'BANK': 'bank_payment_journal',
         'CASH': 'cash_payment_journal',
         'CHEQUE': 'cheque_payment_journal',
     }.get(method)
     if field is None:
-        raise ValidationError(f"Unsupported salary payment method: {method}.")
+        raise ValidationError(f"Unsupported payment method: {method}.")
     return getattr(config, field) or resolve_disbursement_journal(config)
+
+
+#: The name this carried while only salary used it. Kept so nothing importing it breaks.
+resolve_salary_payment_journal = resolve_payment_journal
 
 
 # =============================================================================

@@ -77,7 +77,7 @@ voucher**. That is why a loan repayment row in the UI links to the month's accru
 
 | Group | Fields |
 |---|---|
-| Journals | `payroll_journal`, `disbursement_journal` |
+| Journals | `payroll_journal`, `disbursement_journal`, `bank_payment_journal`, `cash_payment_journal`, `cheque_payment_journal` |
 | Expense | `basic_salary_expense`, `allowance_expense_default`, `overtime_expense`, `bonus_expense` |
 | Liability | `salary_payable`, `tax_payable`, `other_deductions_payable_default` |
 | Employee control | `employee_loan_receivable`, `employee_advance` |
@@ -86,6 +86,16 @@ voucher**. That is why a loan repayment row in the UI links to the month's accru
 
 `REQUIRED_CONFIG_FIELDS` — the three without which nothing posts at all — are
 `payroll_journal`, `basic_salary_expense`, `salary_payable`.
+
+**Payment voucher types.** Every payment to an employee — salary, loan disbursement, advance
+disbursement — is posted under the voucher type of the method that paid it:
+`bank_payment_journal`, `cash_payment_journal` or `cheque_payment_journal`
+(`config_resolver.resolve_payment_journal`), falling back to `disbursement_journal` when that
+method's journal is unset. A voucher carries one voucher type, so a loan or advance batch that
+mixes methods is posted as one voucher per method in the same request — keyed
+`SOURCE:{batch_id}-{method}`; a single-method batch keeps `SOURCE:{batch_id}` — and each item
+in the response names the voucher that covers it. HRM splits a mixed salary batch itself
+before calling, as the salary batch key is derived from records that persist.
 
 **There is deliberately no company-wide default cost center.** A catch-all would absorb exactly
 the employees who need a human decision, and absorb them silently: the run would post and nobody

@@ -71,6 +71,7 @@ from accounting.payroll_accounting.utils.payroll_disbursement_posting_service im
 from accounting.payroll_accounting.utils.posting_reversal_service import (
     reverse_payroll_voucher,
 )
+from accounting.payroll_accounting.utils.posting_support import entry_debit_total
 
 from .authentication import ServiceAuthentication
 
@@ -271,12 +272,20 @@ class HRMPayrollBaseView(APIView):
                     },
                     status=STATUS.HTTP_200_OK,
                 )
+            # A disbursement batch that mixes payment methods posts one voucher per method
+            # (see post_employee_control_disbursement_batch). The top-level fields describe
+            # the first; ``vouchers`` lists them all, and each item names its own.
+            vouchers = getattr(entry, '_payroll_vouchers', None) or [entry]
             return Response(
                 {
                     'success': True,
                     **_voucher_payload(entry, amount),
                     'batch_id': getattr(entry, '_payroll_batch_id', ''),
                     'items': items,
+                    'vouchers': [
+                        _voucher_payload(voucher, entry_debit_total(voucher))
+                        for voucher in vouchers
+                    ],
                 },
                 status=STATUS.HTTP_200_OK,
             )
@@ -401,7 +410,7 @@ class HRMPayrollPostAdvanceDisbursementView(HRMPayrollBaseView):
 
 class HRMPayrollPostLoanDisbursementBatchView(HRMPayrollBaseView):
     """
-    POST — pay out many approved loans on **one** voucher.
+    POST — pay out many approved loans on one voucher per payment method.
 
     Body: ``company_reference_id``, ``disbursement_date``, batch-default ``payment_method`` /
     ``erp_bank_account_id`` / ``erp_cash_account_id`` / ``cheque``, and ``items[]`` of
@@ -410,9 +419,10 @@ class HRMPayrollPostLoanDisbursementBatchView(HRMPayrollBaseView):
 
     The single-disbursement endpoint above is unchanged and remains the right shape for one
     payment made deliberately. This is for paying an approved batch, where a voucher each
-    would be hundreds of vouchers for one act of paying people. Employees are grouped by what
-    actually pays them, so a mixed batch credits each account correctly; cheque items still
-    get a cheque each.
+    would be hundreds of vouchers for one act of paying people. Each payment method gets its
+    own voucher under that method's payment voucher type (the same bank / cash / cheque
+    journals salary uses), all posted in this one request; within a method, employees are
+    grouped by the account that pays them. Cheque items still get a cheque each.
 
     Idempotent on a digest of the batch's members, and each member is checked against the
     vouchers already standing, so no disbursement can be paid on two vouchers. ``items`` in
