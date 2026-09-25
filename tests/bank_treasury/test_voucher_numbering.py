@@ -1,7 +1,7 @@
 """Voucher (JournalEntry) numbering: doc_no is committed at creation and post_entry is
 idempotent — it assigns a code only when missing, never overwrites, never burns numbers."""
 
-from datetime import date
+from datetime import date, datetime, timezone as dt_timezone
 from decimal import Decimal
 
 from accounting.models import FiscalYear, JournalEntry, JournalLine, JournalSequence
@@ -46,15 +46,15 @@ class TestVoucherNumbering(BankTreasuryBase):
         return first, second
 
     def test_next_doc_no_is_consecutive(self):
-        a = JournalSequence.next_doc_no(self.cheque_journal, TODAY)
-        b = JournalSequence.next_doc_no(self.cheque_journal, TODAY)
-        self.assertTrue(a.endswith('000001'), a)
-        self.assertTrue(b.endswith('000002'), b)
+        a = JournalSequence.next_doc_no(self.cheque_journal, date(2026, 9, 24))
+        b = JournalSequence.next_doc_no(self.cheque_journal, date(2026, 9, 24))
+        self.assertEqual(a, f'{self.cheque_journal.sequence_prefix}-2609-0001')
+        self.assertEqual(b, f'{self.cheque_journal.sequence_prefix}-2609-0002')
 
     def test_next_doc_no_recreates_missing_sequence(self):
         JournalSequence.objects.filter(journal=self.cheque_journal).delete()
-        code = JournalSequence.next_doc_no(self.cheque_journal, TODAY)
-        self.assertTrue(code.endswith('000001'), code)
+        code = JournalSequence.next_doc_no(self.cheque_journal, date(2026, 9, 24))
+        self.assertEqual(code, f'{self.cheque_journal.sequence_prefix}-2609-0001')
 
     def test_label_is_the_fiscal_year_end_year(self):
         self._july_to_june_calendar()
@@ -62,24 +62,51 @@ class TestVoucherNumbering(BankTreasuryBase):
         self.assertEqual(FiscalYear.label_for(self.company, date(2026, 6, 30)), 2026)
         self.assertEqual(FiscalYear.label_for(self.company, date(2026, 7, 1)), 2027)
 
-    def test_numbering_resets_on_the_fiscal_year_boundary_not_the_calendar_one(self):
-        self._july_to_june_calendar()
+    def test_numbering_resets_on_voucher_date_month_and_resumes_without_reuse(self):
         prefix = self.cheque_journal.sequence_prefix
 
-        # Same fiscal year, either side of 1 January: the run continues.
-        first = JournalSequence.next_doc_no(self.cheque_journal, date(2025, 8, 10))
-        second = JournalSequence.next_doc_no(self.cheque_journal, date(2026, 5, 30))
-        self.assertEqual(first, f"{prefix}-2026-000001")
-        self.assertEqual(second, f"{prefix}-2026-000002")
+        def issue(voucher_date):
+            number = JournalSequence.next_doc_no(self.cheque_journal, voucher_date)
+            JournalEntry.objects.create(
+                company=self.company, journal=self.cheque_journal, date=TODAY,
+                period=self.period, currency=self.currency, doc_no=number,
+            )
+            return number
 
-        # Next fiscal year: back to 1.
-        third = JournalSequence.next_doc_no(self.cheque_journal, date(2026, 7, 2))
-        self.assertEqual(third, f"{prefix}-2027-000001")
+        self.assertEqual(issue(date(2026, 9, 24)), f'{prefix}-2609-0001')
+        self.assertEqual(issue(date(2026, 10, 1)), f'{prefix}-2610-0001')
+        self.assertEqual(issue(date(2026, 9, 25)), f'{prefix}-2609-0002')
 
-    def test_date_outside_every_fiscal_year_falls_back_to_the_calendar_year(self):
-        self._july_to_june_calendar()
-        code = JournalSequence.next_doc_no(self.cheque_journal, date(2019, 3, 4))
-        self.assertEqual(code, f"{self.cheque_journal.sequence_prefix}-2019-000001")
+    def test_existing_monthly_numbers_set_the_next_serial(self):
+        JournalEntry.objects.create(
+            company=self.company, journal=self.cheque_journal, date=TODAY,
+            period=self.period, currency=self.currency,
+            doc_no=f'{self.cheque_journal.sequence_prefix}-2609-0179',
+        )
+        code = JournalSequence.next_doc_no(self.cheque_journal, date(2026, 9, 24))
+        self.assertEqual(code, f'{self.cheque_journal.sequence_prefix}-2609-0180')
+
+    def test_late_import_advances_an_active_monthly_sequence(self):
+        prefix = self.cheque_journal.sequence_prefix
+        self.assertEqual(
+            JournalSequence.next_doc_no(self.cheque_journal, date(2026, 9, 24)),
+            f'{prefix}-2609-0001',
+        )
+        JournalEntry.objects.create(
+            company=self.company, journal=self.cheque_journal, date=TODAY,
+            period=self.period, currency=self.currency, doc_no=f'{prefix}-2609-0179',
+        )
+        self.assertEqual(
+            JournalSequence.next_doc_no(self.cheque_journal, date(2026, 9, 24)),
+            f'{prefix}-2609-0180',
+        )
+
+    def test_timestamp_uses_local_month(self):
+        created_at = datetime(2026, 8, 31, 19, 30, tzinfo=dt_timezone.utc)
+        self.assertEqual(JournalSequence.period_key(created_at), 2609)
+
+    def test_period_key_reads_an_iso_voucher_date(self):
+        self.assertEqual(JournalSequence.period_key('2026-03-15'), 2603)
 
     def test_post_entry_assigns_doc_no_when_missing(self):
         before = self._seq()
@@ -88,6 +115,18 @@ class TestVoucherNumbering(BankTreasuryBase):
         entry.refresh_from_db()
         self.assertTrue(entry.doc_no)                 # a code was assigned
         self.assertEqual(self._seq(), before + 1)     # exactly one number drawn
+
+    def test_post_entry_numbers_from_voucher_date_not_creation_month(self):
+        entry = self._submitted_entry()
+        entry.date = date(2026, 8, 9)
+        entry.save(update_fields=['date'])
+        created_at = datetime(2026, 9, 24, 8, tzinfo=dt_timezone.utc)
+        JournalEntry.objects.filter(pk=entry.pk).update(created_at=created_at)
+        entry.refresh_from_db()
+        self.engine.post_entry(entry, create=True)
+        self.assertEqual(entry.doc_no, f'{self.cheque_journal.sequence_prefix}-2608-0001')
+        entry.refresh_from_db()
+        self.assertEqual(entry.created_at, created_at)  # audit timestamp is untouched
 
     def test_post_entry_idempotent_keeps_existing_code_without_burning(self):
         before = self._seq()

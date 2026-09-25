@@ -249,9 +249,8 @@ class GRNJournalPostingService:
 
         ct = ContentType.objects.get_for_model(GoodsReceiptNote)
 
-        # Commit the voucher number at creation so the DRAFT already carries a stable code,
-        # consistent with manual vouchers. PostingEngine.post_entry (at the deferred submit/post
-        # step) is idempotent and leaves this doc_no untouched.
+        # Number the saved voucher in the month of its voucher date. PostingEngine later
+        # leaves this code untouched when Finance submits or posts it.
         entry = JournalEntry.objects.create(
             company=self._get_company_snapshot(grn),
             journal=journal,
@@ -261,12 +260,13 @@ class GRNJournalPostingService:
             narration=narration,
             reference=reference,
             status='SUBMITTED',
-            doc_no=JournalSequence.next_doc_no(journal, grn.receive_date),
             is_system_generated=True,
             system_source='GRN',
             external_model_content_type=ct,
             external_id=str(grn.pk),
         )
+        entry.doc_no = JournalSequence.next_doc_no(journal, entry.date)
+        entry.save(update_fields=['doc_no'])
 
         line_objs = []
         cost_center = self._resolve_cost_center(grn)

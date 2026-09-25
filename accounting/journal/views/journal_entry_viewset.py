@@ -17,7 +17,6 @@ from ...models import Journal,Currency,CompanyAccountingConfig,JournalSequence,J
 from ..util_funcs.journal_entry_line_utils import JournalEntryLineUtils
 from audit.utils import get_model_class_history
 from django.db import DatabaseError
-from datetime import datetime
 from django.utils.timezone import now
 
 import logging
@@ -31,7 +30,7 @@ class JournalEntryViewset(viewsets.ViewSet):
     @property
     def journal_entry_line_utils(self):
         return JournalEntryLineUtils(self.request)
-    
+
     @property
     def user_handler(self):
         return UserHandler(self.request)
@@ -41,15 +40,14 @@ class JournalEntryViewset(viewsets.ViewSet):
     def get_next_journal_doc_no(self,request):
         try:
             journal_pk=request.query_params.get('journal_pk')
-            tx_date=request.query_params.get('tx_date')
 
-            if not journal_pk or not tx_date:
-                return Response({'error':'Journal ID and transaction date is required'},status=STATUS.HTTP_400_BAD_REQUEST)
+            if not journal_pk:
+                return Response({'error':'Journal ID is required'},status=STATUS.HTTP_400_BAD_REQUEST)
  
             journal=Journal.objects.get(pk=journal_pk)
-            # Numbers bucket by fiscal year, so the util needs the date itself.
-            transaction_date = datetime.fromisoformat(tx_date).date()
-            doc_no=self.journal_entry_utils.get_next_doc_no_for_journal(journal=journal,tx_date=transaction_date)[0]
+            doc_no=self.journal_entry_utils.get_next_doc_no_for_journal(
+                journal=journal, tx_date=request.query_params.get('tx_date'),
+            )[0]
             return Response(
                 doc_no,status=STATUS.HTTP_200_OK
             )
@@ -759,4 +757,3 @@ class JournalEntryViewset(viewsets.ViewSet):
             )
             
             
-    

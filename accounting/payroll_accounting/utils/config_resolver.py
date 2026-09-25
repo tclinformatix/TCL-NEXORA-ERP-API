@@ -54,6 +54,7 @@ DISBURSEMENT_CONFIG_FIELDS = (
 _ACCOUNT_SELECT_RELATED = (
     'company',
     'payroll_journal', 'disbursement_journal',
+    'bank_payment_journal', 'cash_payment_journal', 'cheque_payment_journal',
     'basic_salary_expense', 'allowance_expense_default', 'overtime_expense', 'bonus_expense',
     'salary_payable', 'tax_payable', 'other_deductions_payable_default', 'mess_fooding_payable',
     'employee_loan_receivable', 'employee_advance', 'loan_interest_income',
@@ -266,6 +267,18 @@ def resolve_disbursement_journal(config):
     if not journal:
         journal = resolve_payroll_journal(config)
     return journal
+
+
+def resolve_salary_payment_journal(config, method):
+    """Select the configured voucher type for one salary payment method."""
+    field = {
+        'BANK': 'bank_payment_journal',
+        'CASH': 'cash_payment_journal',
+        'CHEQUE': 'cheque_payment_journal',
+    }.get(method)
+    if field is None:
+        raise ValidationError(f"Unsupported salary payment method: {method}.")
+    return getattr(config, field) or resolve_disbursement_journal(config)
 
 
 # =============================================================================

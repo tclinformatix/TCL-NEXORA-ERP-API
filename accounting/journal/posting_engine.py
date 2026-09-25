@@ -62,7 +62,7 @@ class PostingEngine:
             - period open
             - balanced
             - COA context consistent
-            - assign doc_no from JournalSequence
+            - assign doc_no from JournalSequence in the month of the entry's voucher date
         """
         if create:
             self._ensure_create_validation(entry)

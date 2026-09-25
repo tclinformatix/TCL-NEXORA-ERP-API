@@ -15,9 +15,11 @@ Three behaviours are pinned here:
 
 from datetime import date
 from decimal import Decimal
+from unittest import mock
 
 from django.core.exceptions import ValidationError
 from django.test import TestCase
+from django.utils import timezone
 
 from accounting.bank_management.models import Bank, BankAccount, TreasuryAccountingConfig
 from accounting.cheque_management.models import ChequeBook
@@ -243,3 +245,116 @@ class ExceptionChequeConfigTests(TestCase):
     def test_an_exception_with_no_block_of_its_own_falls_back_to_the_batch(self):
         payload = {'cheque': self.PAYLOAD['cheque']}
         self.assertEqual(cheque_config_for(payload, True)['cheque_book_id'], 'BATCH-BOOK')
+
+
+class SalaryPaymentVoucherTypeTests(PayrollDisbursementBase):
+    def setUp(self):
+        self.bank_journal = Journal.objects.create(
+            company=self.company, name='Bank Payment Voucher', category='BANK',
+            default_currency=self.currency,
+        )
+        self.cash_journal = Journal.objects.create(
+            company=self.company, name='Cash Payment Voucher', category='CASH',
+            default_currency=self.currency,
+        )
+        self.cheque_journal = Journal.objects.create(
+            company=self.company, name='Cheque Payment Voucher', category='BANK',
+            default_currency=self.currency,
+        )
+        self.cash_ledger = Account.objects.create(
+            company=self.company, code='1010', name='Cash on Hand',
+            account_type='ASSET', normal_balance='DEBIT',
+            created_by_user_type='SYSTEM', updated_by_user_type='SYSTEM',
+        )
+        self.config.bank_payment_journal = self.bank_journal
+        self.config.cash_payment_journal = self.cash_journal
+        self.config.cheque_payment_journal = self.cheque_journal
+        self.config.default_cash_account = self.cash_ledger
+        self.config.save()
+
+    def _pay(self, method, employee='D1'):
+        kwargs = {'erp_bank_account_id': str(self.bank_account.pk)}
+        if method == 'CHEQUE':
+            kwargs['cheque'] = {
+                'mode': 'PER_EMPLOYEE', 'cheque_book_id': str(self.cheque_book.pk),
+            }
+        return post_payroll_disbursement(
+            company=self.company,
+            payload={
+                'payroll_run_id': 'ROUTING-1', 'batch_seq': method.lower(),
+                'payment_date': TODAY.isoformat(),
+                'employees': [
+                    {'employee_id': employee, 'net_salary': '100',
+                     'payment_method': method},
+                ],
+                **kwargs,
+            },
+        )
+
+    def test_bank_and_cash_payments_use_their_selected_voucher_types(self):
+        bank_entry, _ = self._pay('BANK', 'D1')
+        cash_entry, _ = self._pay('CASH', 'D2')
+        self.assertEqual(bank_entry.journal_id, self.bank_journal.pk)
+        self.assertEqual(cash_entry.journal_id, self.cash_journal.pk)
+        self.assertTrue(bank_entry.doc_no.startswith(self.bank_journal.sequence_prefix))
+        self.assertTrue(cash_entry.doc_no.startswith(self.cash_journal.sequence_prefix))
+
+    def test_cheque_payment_uses_its_selected_voucher_type(self):
+        # Instrument issuance itself is covered separately; this fixture has no project
+        # on its cost center, which real cheque issuance requires.
+        with mock.patch(
+            'accounting.payroll_accounting.utils.payroll_disbursement_posting_service.issue_cheque'
+        ):
+            entry, _ = self._pay('CHEQUE')
+        self.assertEqual(entry.journal_id, self.cheque_journal.pk)
+        self.assertTrue(entry.doc_no.startswith(self.cheque_journal.sequence_prefix))
+
+    def test_an_unset_method_journal_keeps_the_old_default(self):
+        self.config.cash_payment_journal = None
+        self.config.save(update_fields=['cash_payment_journal'])
+        entry, _ = self._pay('CASH')
+        self.assertEqual(entry.journal_id, self.disbursement_journal.pk)
+
+    def test_mixed_methods_are_refused_before_any_voucher_is_written(self):
+        from accounting.models import JournalEntry
+        with self.assertRaisesMessage(ValidationError, 'one payment method'):
+            post_payroll_disbursement(
+                company=self.company,
+                payload={
+                    'payroll_run_id': 'ROUTING-1', 'batch_seq': 'mixed',
+                    'payment_date': TODAY.isoformat(),
+                    'employees': [
+                        {'employee_id': 'D1', 'net_salary': '100',
+                         'payment_method': 'BANK'},
+                        {'employee_id': 'D2', 'net_salary': '100',
+                         'payment_method': 'CASH'},
+                    ],
+                },
+            )
+        self.assertFalse(
+            JournalEntry.objects.filter(external_id='PAYROLL_DISB:ROUTING-1:mixed').exists()
+        )
+
+
+class PaymentDateIsTheVoucherDateTests(PayrollDisbursementBase):
+
+    def test_a_backdated_payment_is_dated_and_numbered_in_its_payment_month(self):
+        # A month other than today's, so the creation month cannot pass for it.
+        payment_date = date(TODAY.year, 1 if TODAY.month != 1 else 2, 15)
+        entry, _ = post_payroll_disbursement(
+            company=self.company,
+            payload={
+                'payroll_run_id': 'RUN-VD1',
+                'batch_seq': 'batch-1',
+                'run_label': 'Backdated Payroll',
+                'payment_date': payment_date.isoformat(),
+                'erp_bank_account_id': str(self.bank_account.pk),
+                'employees': [
+                    {'employee_id': 'D1', 'net_salary': '30000', 'payment_method': 'BANK'},
+                ],
+            },
+        )
+
+        self.assertEqual(entry.date, payment_date)
+        self.assertEqual(entry.doc_no, f"{entry.journal.sequence_prefix}-{payment_date:%y%m}-0001")
+        self.assertEqual(timezone.localdate(entry.created_at), timezone.localdate())  # audit: when keyed in

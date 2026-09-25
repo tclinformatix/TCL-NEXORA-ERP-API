@@ -216,37 +216,37 @@ class VoucherMigrator:
 
     # ─── Journal sequence ─────────────────────────────────────────────────────
 
-    def _update_journal_sequence(self, journal_obj, year: int, current_no: int) -> None:
+    def _update_journal_sequence(self, journal_obj, period_key: int, current_no: int) -> None:
         from accounting.models import JournalSequence
 
         seq, created = JournalSequence.objects.get_or_create(
             journal=journal_obj,
-            defaults={'reset': 'YEAR', 'current_no': current_no, 'last_reset_year': year},
+            defaults={'reset': 'MONTH', 'current_no': current_no, 'last_reset_year': period_key},
         )
         if not created:
-            if year > seq.last_reset_year or (
-                year == seq.last_reset_year and current_no > seq.current_no
+            if period_key > seq.last_reset_year or (
+                period_key == seq.last_reset_year and current_no > seq.current_no
             ):
                 seq.current_no = current_no
-                seq.last_reset_year = year
+                seq.last_reset_year = period_key
                 seq.save(update_fields=['current_no', 'last_reset_year'])
 
     # ─── Voucher number parsing ───────────────────────────────────────────────
 
     @staticmethod
     def _parse_voucher_no(voucher_no: str) -> Dict[str, Any]:
-        """Parse 'CPV-2502-0001' → {prefix, year, current_no}."""
+        """Parse 'CPV-2502-0001' → {prefix, period_key, current_no}."""
         try:
             parts = voucher_no.split('-')
             if len(parts) == 3:
                 return {
                     'prefix': parts[0],
-                    'year': int(parts[1]),
+                    'period_key': int(parts[1]),
                     'current_no': int(parts[2]),
                 }
         except Exception:
             pass
-        return {'prefix': '', 'year': 0, 'current_no': 0}
+        return {'prefix': '', 'period_key': 0, 'current_no': 0}
 
     # ─── Old DB fetch ─────────────────────────────────────────────────────────
 
@@ -337,8 +337,8 @@ class VoucherMigrator:
             )
 
             # ── Update JournalSequence ────────────────────────────────────
-            if parsed['year'] > 0 and parsed['current_no'] > 0:
-                self._update_journal_sequence(journal_obj, parsed['year'], parsed['current_no'])
+            if parsed['period_key'] > 0 and parsed['current_no'] > 0:
+                self._update_journal_sequence(journal_obj, parsed['period_key'], parsed['current_no'])
 
             # ── Migrate VoucherDetail → JournalLine ───────────────────────
             details = self._fetch_voucher_details(old_id)

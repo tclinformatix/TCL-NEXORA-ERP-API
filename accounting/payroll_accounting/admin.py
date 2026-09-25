@@ -34,7 +34,10 @@ class PayrollAccountingConfigAdmin(admin.ModelAdmin):
 
     fieldsets = (
         ('Company', {'fields': ('id', 'company')}),
-        ('Journals', {'fields': ('payroll_journal', 'disbursement_journal')}),
+        ('Journals', {'fields': (
+            'payroll_journal', 'disbursement_journal',
+            'bank_payment_journal', 'cash_payment_journal', 'cheque_payment_journal',
+        )}),
         ('Expense accounts', {
             'fields': (
                 'basic_salary_expense', 'allowance_expense_default',

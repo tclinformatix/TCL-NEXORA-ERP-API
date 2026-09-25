@@ -2,7 +2,6 @@ from django.utils import timezone
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import F
-from datetime import date, datetime
 from decimal import Decimal
 from dateutil import parser as dateparser
 from audit.models import CRUDLog
@@ -183,19 +182,12 @@ class JournalEntryUtils:
                 .select_related('company', 'journal', 'period', 'currency')
                 .prefetch_related('lines', 'lines__account'))
         
-    def get_next_doc_no_for_journal(self, journal: Journal, tx_date) -> str:
+    def get_next_doc_no_for_journal(self, journal: Journal, tx_date=None) -> tuple[str, int]:
         """
-        Preview the next number without drawing it. Read-only counterpart to
-        JournalSequence.next_doc_no, and it buckets by fiscal year exactly the
-        same way — hence a transaction *date* rather than a year.
+        Preview the next number without drawing it, in the month of the voucher date
+        ``tx_date`` (today when omitted) — the same bucket JournalSequence.next_doc_no uses.
         """
-        # ---- sanity checks ----
-        if not isinstance(tx_date, (date, datetime)):
-            raise ValidationError("Invalid tx_date. Provide a transaction date.")
-        if isinstance(tx_date, datetime):
-            tx_date = tx_date.date()
-
-        tx_year = FiscalYear.label_for(journal.company, tx_date)
+        period_key = JournalSequence.period_key(tx_date or None)
 
         user_company = self.user_access_service_utils.get_user_company()[0]
         if not user_company:
@@ -204,37 +196,19 @@ class JournalEntryUtils:
         if journal.company.id != getattr(user_company, "id", None):
             raise ValidationError("voucher does not belong to the current user's company.")
 
-        # Use sequence_prefix if set, otherwise fall back to first word of journal name
-        first_word_prefix = journal.name.split()[0].upper() if journal.name and journal.name.split() else "JRNL"
-        prefix = journal.sequence_prefix or first_word_prefix
-
-        try:
-            seq = JournalSequence.objects.select_related('journal').get(journal=journal)
-        except JournalSequence.DoesNotExist:
-            logger.warning(
-                "Sequence missing for voucher %s (%s). Suggesting first number without persisting.",
-                journal.id, journal.code or journal.name,
-            )
-            next_no = 1
-        except Exception as e:
-            logger.error("Unable to get next document no for Voucher. %s", str(e), exc_info=True)
-            raise
+        prefix = journal.sequence_prefix
+        seq = JournalSequence.objects.filter(journal=journal).first()
+        if seq and (seq.reset not in ('MONTH', 'YEAR') or seq.last_reset_year == period_key):
+            current_no = seq.current_no
         else:
-            if seq.reset == 'YEAR' and seq.last_reset_year != tx_year:
-                next_no = 1
-            else:
-                next_no = (seq.current_no or 0) + 1
+            current_no = 0
+        next_no = max(current_no, JournalSequence.max_issued_number(journal, period_key)) + 1
 
-        while True:
-            doc_no = f"{prefix}-{tx_year}-{next_no:06d}"
-            if not JournalEntry.objects.filter(journal=journal, doc_no=doc_no).exists():
-                break
-            if first_word_prefix != prefix:
-                prefix = first_word_prefix 
-            else:
-                next_no += 1               
-
-        return doc_no, next_no
+        while JournalEntry.objects.filter(
+            company=journal.company, doc_no=f"{prefix}-{period_key:04d}-{next_no:04d}"
+        ).exists():
+            next_no += 1
+        return f"{prefix}-{period_key:04d}-{next_no:04d}", next_no
     
     def _update_journal_update_info(self,entry:JournalEntry,user_data:dict):
         try:
@@ -466,14 +440,10 @@ class JournalEntryUtils:
         SystemManager._check_user_company_permission(self.user_companies,header_payload['company'])
         serializer = JournalEntryCreateSerializer(data=header_payload)
         serializer.is_valid(raise_exception=True)
-        if not doc_no:
-            journal = Journal.objects.get(pk=header_payload['journal'])
-            raw_date = header_payload.get('date')
-            tx_date = raw_date if isinstance(raw_date, date) else dateparser.parse(str(raw_date)).date()
-            if isinstance(tx_date, datetime):
-                tx_date = tx_date.date()
-            doc_no = JournalSequence.next_doc_no(journal, tx_date)
         entry: JournalEntry = serializer.save(doc_no=doc_no)
+        if not doc_no:
+            entry.doc_no = JournalSequence.next_doc_no(entry.journal, entry.date)
+            entry.save(update_fields=['doc_no'])
         
         # Create Information for JournalEntryDraftUpdateInfo
         self._update_journal_update_info(entry=entry,user_data=user_data)      
@@ -526,7 +496,10 @@ class JournalEntryUtils:
         for payload_key, serializer_key in field_mapping.items():
             if payload_key in payload:
                 serializer_data[serializer_key] = payload[payload_key]
-        
+
+        # The numbering bucket before the edit — voucher type and voucher-date month.
+        numbering_bucket = (journal_entry.journal_id, JournalSequence.period_key(journal_entry.date))
+
         # Use serializer for validation and update
         serializer = JournalEntryUpdateSerializer(
             journal_entry,
@@ -540,19 +513,27 @@ class JournalEntryUtils:
             errors = serializer.errors
             first_error = next(iter(errors.values()))[0] if errors else "Validation failed"
             return False, str(first_error), None
-        
+
         # Save the instance
         instance = serializer.save()
+        # A draft moved to another month (or voucher type) is renumbered there, so its number
+        # keeps agreeing with its voucher date. The old number is not reused; the voucher
+        # numbering audit shows it as a gap.
+        if instance.doc_no and (
+            instance.journal_id, JournalSequence.period_key(instance.date)
+        ) != numbering_bucket:
+            instance.doc_no = JournalSequence.next_doc_no(instance.journal, instance.date)
+            instance.save(update_fields=['doc_no'])
         # validation
         self.posting_engine.post_entry(instance)
-        
+
         # Log audit action
         self.audit_logger.log_action(
             request=self.request,
             action='UPDATE',
             instance=instance
         )
-        
+
         # Return serialized data
         return_data = {
             'id': str(instance.id),

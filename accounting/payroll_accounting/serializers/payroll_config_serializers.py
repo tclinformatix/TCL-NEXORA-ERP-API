@@ -49,6 +49,9 @@ class PayrollAccountingConfigDetailSerializer(serializers.ModelSerializer):
     payroll_journal_category = serializers.CharField(source='payroll_journal.category', read_only=True, default=None)
     disbursement_journal_name = serializers.CharField(source='disbursement_journal.name', read_only=True, default=None)
     disbursement_journal_category = serializers.CharField(source='disbursement_journal.category', read_only=True, default=None)
+    bank_payment_journal_name = serializers.CharField(source='bank_payment_journal.name', read_only=True, default=None)
+    cash_payment_journal_name = serializers.CharField(source='cash_payment_journal.name', read_only=True, default=None)
+    cheque_payment_journal_name = serializers.CharField(source='cheque_payment_journal.name', read_only=True, default=None)
 
     # Expense
     basic_salary_expense_name = serializers.CharField(source='basic_salary_expense.name', read_only=True, default=None)
@@ -99,6 +102,9 @@ class PayrollAccountingConfigDetailSerializer(serializers.ModelSerializer):
             # Journals
             'payroll_journal', 'payroll_journal_name', 'payroll_journal_category',
             'disbursement_journal', 'disbursement_journal_name', 'disbursement_journal_category',
+            'bank_payment_journal', 'bank_payment_journal_name',
+            'cash_payment_journal', 'cash_payment_journal_name',
+            'cheque_payment_journal', 'cheque_payment_journal_name',
             # Expense
             'basic_salary_expense', 'basic_salary_expense_name', 'basic_salary_expense_code',
             'allowance_expense_default', 'allowance_expense_default_name', 'allowance_expense_default_code',
@@ -214,7 +220,10 @@ class _PayrollConfigValidationMixin:
         if company:
             # Every referenced object must belong to the same company. Without this an admin
             # could point payroll at another company's ledger through a stray id.
-            for field in list(self.ACCOUNT_TYPE_RULES) + ['payroll_journal', 'disbursement_journal']:
+            for field in list(self.ACCOUNT_TYPE_RULES) + [
+                'payroll_journal', 'disbursement_journal',
+                'bank_payment_journal', 'cash_payment_journal', 'cheque_payment_journal',
+            ]:
                 obj = attrs.get(field)
                 if obj is not None and getattr(obj, 'company_id', None) not in (None, company.id):
                     errors[field] = f"That {field.replace('_', ' ')} belongs to a different company."
@@ -232,6 +241,7 @@ class _PayrollConfigValidationMixin:
 
 _ALL_WRITABLE_FIELDS = [
     'payroll_journal', 'disbursement_journal',
+    'bank_payment_journal', 'cash_payment_journal', 'cheque_payment_journal',
     'basic_salary_expense', 'allowance_expense_default', 'overtime_expense', 'bonus_expense',
     'salary_payable', 'tax_payable', 'other_deductions_payable_default', 'mess_fooding_payable',
     'employee_loan_receivable', 'employee_advance', 'loan_interest_income',
@@ -266,7 +276,8 @@ _LIABILITY_FIELDS = [
     'employee_control_opening_balance',
 ]
 _PAYMENT_FIELDS = [
-    'disbursement_journal', 'default_payroll_bank_account', 'default_cash_account',
+    'disbursement_journal', 'bank_payment_journal', 'cash_payment_journal',
+    'cheque_payment_journal', 'default_payroll_bank_account', 'default_cash_account',
 ]
 
 
