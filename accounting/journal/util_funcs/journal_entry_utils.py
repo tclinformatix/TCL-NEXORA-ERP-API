@@ -1,7 +1,6 @@
 from django.utils import timezone
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import F
 from decimal import Decimal
 from dateutil import parser as dateparser
 from audit.models import CRUDLog
@@ -894,12 +893,8 @@ class JournalEntryUtils:
             instance=journal_line
         )
         
-        # Reorder remaining lines with line_no greater than deleted line
-        # Decrement their line_no by 1
-        JournalLine.objects.filter(
-            entry=entry,
-            line_no__gt=deleted_line_no
-        ).update(line_no=F('line_no') - 1)
+        # Close the gap the deleted line left.
+        JournalLine.renumber(entry)
         
         return True, f"Voucher Line no {deleted_line_no} was deleted successfully." 
     

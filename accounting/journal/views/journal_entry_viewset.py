@@ -622,6 +622,35 @@ class JournalEntryViewset(viewsets.ViewSet):
                 {'error':f"Error varifying if journal entry can be resubmitted. {message}"},status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
+    # No module permission on top: revising is part of acting on the approval, and who may do
+    # that is the signatory rule the service checks — the same gate approving itself has.
+    @action(detail=True, methods=['POST'], url_path='revise', permission_classes=[IsAuthenticated])
+    def revise_journal_entry(self, request, pk):
+        """The pending signatory corrects a submitted voucher before approving it."""
+        from ..util_funcs.voucher_revision import VoucherRevisionService
+        try:
+            journal_entry = JournalEntry.objects.get(id=pk)
+            result = VoucherRevisionService(request).revise(
+                journal_entry,
+                header=request.data.get('header') or {},
+                lines=request.data.get('lines') or [],
+                reason=request.data.get('reason', ''),
+            )
+            message = (f"Voucher {journal_entry.doc_no} was revised. Approval starts again from "
+                       "the first layer." if result['chain_restarted']
+                       else f"Voucher {journal_entry.doc_no} was revised.")
+            return Response({'message': message, **result}, status=STATUS.HTTP_200_OK)
+        except JournalEntry.DoesNotExist:
+            return Response({'error': f"Journal entry with ID: {pk} was not found."},
+                            status=STATUS.HTTP_404_NOT_FOUND)
+        except (DjangoValidationError, ValidationError) as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Error revising journal entry {pk}. {message}", exc_info=True)
+            return Response({'error': f"Error revising voucher. {message}"},
+                            status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
     @require_hrm_permission('voucher-management', 'resubmit')
     @action(detail=True,methods=['POST'],url_path='resubmit-journal-entry',permission_classes=[IsAuthenticated])
     def resubmit_journal(self,request,pk):

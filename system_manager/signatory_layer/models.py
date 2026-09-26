@@ -517,6 +517,34 @@ class ERPSignatoryApproval(models.Model):
 
         return False, "No approvals available for action at this time."
 
+    @staticmethod
+    def has_override_reach(employee, task):
+        """
+        Can ``employee`` act on ``task`` ahead of their turn through an override layer?
+
+        A signatory in a layer marked can_override (engine.allow_roles_to_override) may act
+        on pending layers below their own before it is their turn — the same reach
+        ``can_be_actioned_by`` grants for approving. ``can_employee_action_now`` only looks
+        at the employee's own rows, so it never reports this.
+        """
+        content_type = ContentType.objects.get_for_model(task)
+        own_override_rows = ERPSignatoryApproval.objects.filter(
+            task_content_type=content_type,
+            task_object_id=str(task.pk),
+            role_approvers__employee_id=employee.employee_id,
+            layer__can_override=True,
+            layer__engine__allow_roles_to_override=True,
+        ).values_list('sequence', flat=True)
+        highest = max(own_override_rows, default=None)
+        if highest is None:
+            return False
+        return ERPSignatoryApproval.objects.filter(
+            task_content_type=content_type,
+            task_object_id=str(task.pk),
+            sequence__lt=highest,
+            status='Pending',
+        ).exists()
+
     def _is_next_layer_acted(self, siblings=None):
         """Check if the immediate next layer has been acted upon (Approved/Rejected)."""
         if siblings is not None:

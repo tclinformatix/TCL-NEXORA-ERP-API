@@ -1487,3 +1487,18 @@ class JournalLine(models.Model):
             self.subsidiary_code = self.subsidiary_entity.code or ""
             self.subsidiary_name = self.subsidiary_entity.display_name or ""
         super().save(*args, **kwargs)
+
+    @classmethod
+    def renumber(cls, entry):
+        """
+        Close the gaps deleted lines left, keeping the order: 1, 2, 3, ...
+
+        One row at a time, lowest first, so each line moves into a number already freed.
+        A bulk ``line_no - 1`` is checked against the unique (entry, line_no) row by row in
+        the order Postgres stores the rows, and a line edited earlier is stored last — so
+        line 3 could move onto 2 before 2 had moved.
+        """
+        lines = cls.objects.filter(entry=entry).order_by('line_no').values_list('pk', 'line_no')
+        for number, (pk, line_no) in enumerate(list(lines), start=1):
+            if line_no != number:
+                cls.objects.filter(pk=pk).update(line_no=number)

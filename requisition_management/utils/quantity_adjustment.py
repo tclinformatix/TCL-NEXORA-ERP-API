@@ -66,33 +66,9 @@ class RequisitionQuantityAdjustmentService:
             return True, None
         if ERPSignatoryApproval._is_last_layer_signatory(self.employee, content_type, str(requisition.pk)):
             return True, None
-        if self._has_override_reach(requisition, content_type):
+        if ERPSignatoryApproval.has_override_reach(self.employee, requisition):
             return True, None
         return False, 'Only the signatory whose approval is pending can adjust quantities.'
-
-    def _has_override_reach(self, requisition, content_type):
-        """
-        A signatory in a layer marked can_override (engine.allow_roles_to_override) may act on
-        pending layers below their own before it is their turn - the same reach
-        ERPSignatoryApproval.can_be_actioned_by grants for approving. can_employee_action_now
-        only looks at the employee's own rows, so it never reports this.
-        """
-        own_override_rows = ERPSignatoryApproval.objects.filter(
-            task_content_type=content_type,
-            task_object_id=str(requisition.pk),
-            role_approvers__employee_id=self.employee.employee_id,
-            layer__can_override=True,
-            layer__engine__allow_roles_to_override=True,
-        ).values_list('sequence', flat=True)
-        highest = max(own_override_rows, default=None)
-        if highest is None:
-            return False
-        return ERPSignatoryApproval.objects.filter(
-            task_content_type=content_type,
-            task_object_id=str(requisition.pk),
-            sequence__lt=highest,
-            status='Pending',
-        ).exists()
 
     @staticmethod
     def _current_round(requisition):

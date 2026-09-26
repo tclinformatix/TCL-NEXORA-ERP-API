@@ -66,7 +66,9 @@ class JournalLineCreateSerializer(serializers.ModelSerializer):
         credit = data.get('credit') or 0
         entry=data.get('entry')
         # TODO: Validate coa context, that account is being entried based on COA Context in journal entry.
-        if entry.status != "DRAFT":
+        # A signatory's revision adds lines to a submitted voucher; its rights are checked by
+        # the revision service before it gets here.
+        if entry.status != "DRAFT" and not self.context.get('revision'):
             raise serializers.ValidationError(f"Cannot add lines to this journal as it is a {entry.get_status_display()} journal. Make this journal a Draft entry to add lines into it")
         if debit < 0 or credit < 0:
             raise serializers.ValidationError("Debit/Credit cannot be negative.")
@@ -104,20 +106,15 @@ class JournalLineUpdateSerializer(serializers.ModelSerializer):
         status = self.instance.entry.status.lower()
         if status == 'draft':
             return attrs
-        elif status in ['posted','reversed','archived']:
+        if status in ['posted','reversed','archived']:
             raise serializers.ValidationError(f"Journal Entry cannot be edited as its status is {status}.")
-        else:
-            # Submitted: only the signatory whose turn it is (or the last layer) may correct it.
-            request = self.context.get('request')
-            employee = EmployeeModelSnapshot.objects.filter(
-                employee_id=getattr(request.user, 'employee_id', None)).first()
-            if employee is None:
-                # No employee profile, so not a signatory — refuse rather than crash below.
-                raise serializers.ValidationError("You are not allowed to edit this voucher now.")
-            content_type = ContentType.objects.get_for_model(self.instance.entry)
-            if ERPSignatoryApproval.can_employee_action_now(employee,self.instance.entry,allow_time=False)[0] or ERPSignatoryApproval._is_last_layer_signatory(employee,content_type,self.instance.entry.pk):
-                return attrs
-            raise serializers.ValidationError("You are not allowed to edit this voucher now.")
+        # Submitted: changed only through a signatory's revision, which checks who may revise,
+        # re-validates the whole voucher and restarts approval where it must. Editing one line
+        # here did none of that.
+        if self.context.get('revision'):
+            return attrs
+        raise serializers.ValidationError(
+            "A submitted voucher can only be changed with Revise, by the signatory whose approval is pending.")
 
 ################################## JournalLine Serializer ############################################
 class JournalLineSerializer(serializers.ModelSerializer):
@@ -140,7 +137,35 @@ class JournalLineSerializer(serializers.ModelSerializer):
 
 ################################## JournalDetailSerializer ############################################
 
-class JournalEntryDetailSerializer(serializers.ModelSerializer):
+
+################################## Revision fields ############################################
+class VoucherRevisionFields(serializers.Serializer):
+    """What the voucher page needs to offer a signatory's revision (see voucher_revision)."""
+    REVISION_FIELDS = ['can_revise', 'amounts_locked', 'revision_restarts_chain']
+
+    can_revise = serializers.SerializerMethodField()
+    amounts_locked = serializers.SerializerMethodField()
+    revision_restarts_chain = serializers.SerializerMethodField()
+
+    def get_can_revise(self, obj):
+        # Whether the viewer may revise it now: the pending signatory, before approving.
+        from .util_funcs.voucher_revision import VoucherRevisionService
+        request = self.context.get('request')
+        if request is None or obj.status not in ('SUBMITTED', 'RESUBMITTED'):
+            return False
+        return VoucherRevisionService(request).revision_rights(obj)[0]
+
+    def get_amounts_locked(self, obj):
+        from .util_funcs.voucher_revision import amounts_locked
+        return amounts_locked(obj)
+
+    def get_revision_restarts_chain(self, obj):
+        # A revision now would send it back to layer 1: someone already approved this round.
+        from .util_funcs.voucher_revision import someone_approved
+        return obj.status in ('SUBMITTED', 'RESUBMITTED') and someone_approved(obj)
+
+
+class JournalEntryDetailSerializer(VoucherRevisionFields, serializers.ModelSerializer):
     journal_code = serializers.CharField(source='journal.code', read_only=True)
     journal_name = serializers.CharField(source='journal.name', read_only=True)
     currency_code = serializers.CharField(source='currency.code', read_only=True)
@@ -167,7 +192,7 @@ class JournalEntryDetailSerializer(serializers.ModelSerializer):
             'is_system_generated','system_source','source_document','related_documents',
             'total_debit','total_credit','can_resubmit',
             'lines','signatory_details','signatory_history',
-        ]
+        ] + VoucherRevisionFields.REVISION_FIELDS
 
     def get_source_document(self, obj):
         from accounting.utility_funcs.source_link_resolver import resolve_source_document
@@ -274,7 +299,7 @@ class JournalEntryUpdateSerializer(serializers.ModelSerializer):
     def validate(self, attrs):
         from django.contrib.contenttypes.models import ContentType
         instance = self.instance
-        if instance.status != 'DRAFT':
+        if instance.status != 'DRAFT' and not self.context.get('revision'):
             raise serializers.ValidationError(
                 f"Cannot update journal entry. "
                 f"Status is {instance.get_status_display()}. "
@@ -301,27 +326,15 @@ class JournalEntryUpdateSerializer(serializers.ModelSerializer):
             attrs['reference_id'] = ''
         # In multiple COA policy, Must include COA Context
         elif cfg and cfg.coa_type=='MULTIPLE':
-            if attrs['coa_entity_type'] == '' or attrs['coa_entity_id'] == '' or attrs['reference_id'] == '':
+            # A partial update (a signatory revising the narration) sends none of these; the
+            # voucher's own context then stands. Indexing attrs raised KeyError instead.
+            context = [attrs.get(key, getattr(instance, key)) for key in
+                       ('coa_entity_type', 'coa_entity_id', 'reference_id')]
+            if any(value in ('', None) for value in context):
                 raise serializers.ValidationError("COA context is necessary as company follows multiple COA configuration.")
 
-        status = instance.status.lower()
-        if status == 'draft':
-            return attrs
-        elif status in ['posted','reversed','archived']:
-            raise serializers.ValidationError(f"Journal Entry cannot be eddited as status is in {status}.")
-        else:
-            #submitted status
-            request = self.context.get('request')
-            employee = EmployeeModelSnapshot.objects.filter(
-                employee_id=getattr(request.user, 'employee_id', None)
-                ).first()
-            if employee is None:
-                # No employee profile, so not a signatory — refuse rather than crash below.
-                raise serializers.ValidationError("You are not allowed to edit this voucher now.")
-            content_type = ContentType.objects.get_for_model(instance)
-            if ERPSignatoryApproval.can_employee_action_now(employee,self.instance,allow_time=False)[0] or ERPSignatoryApproval._is_last_layer_signatory(employee,content_type,self.instance.pk):
-                return attrs
-            raise serializers.ValidationError(f"You are now allowed to edit now.")
+        # Not DRAFT here means a signatory's revision (checked by the revision service).
+        return attrs
 
 ################################## JournalEntry Serializer ############################################
 class JournalEntryListSerializer(serializers.ModelSerializer):
@@ -366,7 +379,7 @@ class JournalEntryListSerializer(serializers.ModelSerializer):
         return sum(line.credit for line in obj.lines.all())
     
 
-class JournalEntrySerializer(serializers.ModelSerializer):
+class JournalEntrySerializer(VoucherRevisionFields, serializers.ModelSerializer):
     journal_code = serializers.CharField(source='journal.code', read_only=True)
     journal_name = serializers.CharField(source='journal.name', read_only=True)
     currency_code = serializers.CharField(source='currency.code', read_only=True)
@@ -397,7 +410,7 @@ class JournalEntrySerializer(serializers.ModelSerializer):
             'can_submit','can_resubmit','can_reverse',
             'created_at',
             'lines','signatory_details','signatory_history'
-        ]
+        ] + VoucherRevisionFields.REVISION_FIELDS
         read_only_fields = [
             'id', 'doc_no', 'status',
             'journal_code', 'journal_name', 'currency_code', 'period_name',
