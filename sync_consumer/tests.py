@@ -89,7 +89,8 @@ class ServiceAuthenticationTests(TestCase):
 
     def test_valid_signature_passes(self):
         body = json.dumps({'entity_type': 'company'}).encode()
-        self.assertEqual(self.auth.authenticate(self._request(body)), (None, None))
+        # request.auth marks a verified service call; there is no user object.
+        self.assertEqual(self.auth.authenticate(self._request(body)), (None, 'service'))
 
     def test_bad_signature_rejected(self):
         body = json.dumps({'x': 1}).encode()

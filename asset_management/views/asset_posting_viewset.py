@@ -1,3 +1,4 @@
+from permission_manager.decorators import require_hrm_permission
 import logging
 from decimal import Decimal, InvalidOperation
 from django.core.exceptions import ValidationError
@@ -62,6 +63,7 @@ class AssetPostingViewSet(viewsets.ViewSet):
     # ------------------------------------------------------------------
     # POST /asset/{asset_pk}/posting/post-acquisition/
     # ------------------------------------------------------------------
+    @require_hrm_permission('asset', 'update')
     @action(detail=False, methods=["POST"], url_path="post-acquisition", permission_classes=[IsAuthenticated])
     def post_acquisition(self, request, asset_pk=None):
         """
@@ -105,6 +107,7 @@ class AssetPostingViewSet(viewsets.ViewSet):
     # ------------------------------------------------------------------
     # POST /asset/{asset_pk}/posting/post-depreciation/
     # ------------------------------------------------------------------
+    @require_hrm_permission('asset', 'update')
     @action(detail=False, methods=["POST"], url_path="post-depreciation", permission_classes=[IsAuthenticated])
     def post_depreciation(self, request, asset_pk=None):
         """
@@ -148,6 +151,7 @@ class AssetPostingViewSet(viewsets.ViewSet):
     # ------------------------------------------------------------------
     # POST /asset/{asset_pk}/posting/post-fuel/
     # ------------------------------------------------------------------
+    @require_hrm_permission('asset', 'update')
     @action(detail=False, methods=["POST"], url_path="post-fuel", permission_classes=[IsAuthenticated])
     def post_fuel(self, request, asset_pk=None):
         """
@@ -202,6 +206,7 @@ class AssetPostingViewSet(viewsets.ViewSet):
     # ------------------------------------------------------------------
     # POST /asset/{asset_pk}/posting/post-maintenance/
     # ------------------------------------------------------------------
+    @require_hrm_permission('asset', 'update')
     @action(detail=False, methods=["POST"], url_path="post-maintenance", permission_classes=[IsAuthenticated])
     def post_maintenance(self, request, asset_pk=None):
         """
@@ -256,6 +261,7 @@ class AssetPostingViewSet(viewsets.ViewSet):
     # ------------------------------------------------------------------
     # POST /asset/{asset_pk}/posting/post-disposal/
     # ------------------------------------------------------------------
+    @require_hrm_permission('asset', 'update')
     @action(detail=False, methods=["POST"], url_path="post-disposal", permission_classes=[IsAuthenticated])
     def post_disposal(self, request, asset_pk=None):
         """
@@ -322,6 +328,7 @@ class AssetPostingViewSet(viewsets.ViewSet):
     # ------------------------------------------------------------------
     # GET /asset/{asset_pk}/posting/gl-links/
     # ------------------------------------------------------------------
+    @require_hrm_permission('asset', 'view')
     @action(detail=False, methods=["GET"], url_path="gl-links", permission_classes=[IsAuthenticated])
     def gl_links(self, request, asset_pk=None):
         """

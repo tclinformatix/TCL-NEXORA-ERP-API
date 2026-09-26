@@ -24,6 +24,7 @@ from snapshot.serializers import CompanyModelSnapshotListSerializer
 from audit.mixins import AuditLogMixin
 from audit.utils import get_model_class_history
 from permission_manager.decorators import require_hrm_permission
+from system_manager.utils.company_scope import scoped_get, scoped_queryset
 
 logger = logging.getLogger(__name__)
 
@@ -94,7 +95,7 @@ class EFTInstructionViewSet(viewsets.ViewSet):
     def get_one(self, request, pk=None):
         try:
             return Response(EFTInstructionDetailSerializer(
-                EFTInstruction.objects.prefetch_related('items').get(pk=pk)).data)
+                scoped_queryset(request, EFTInstruction, EFTInstruction.objects.prefetch_related('items')).get(pk=pk)).data)
         except EFTInstruction.DoesNotExist:
             return Response({'error': 'EFT instruction not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
 
@@ -128,7 +129,7 @@ class EFTInstructionViewSet(viewsets.ViewSet):
     @action(detail=True, methods=['POST'], url_path='settle')
     def settle(self, request, pk=None):
         try:
-            inst = EFTInstruction.objects.get(pk=pk)
+            inst = scoped_get(request, EFTInstruction, pk=pk)
             old_status = inst.status
             self._service.settle(inst, settlement_ref=request.data.get('settlement_ref', ''),
                                  employee=get_acting_employee(request))
@@ -154,7 +155,7 @@ class EFTInstructionViewSet(viewsets.ViewSet):
 
     def _do(self, request, pk, method, audit_action='UPDATE', **kwargs):
         try:
-            inst = EFTInstruction.objects.get(pk=pk)
+            inst = scoped_get(request, EFTInstruction, pk=pk)
             old_status = inst.status
             getattr(self._service, method)(inst, **kwargs)
             inst.refresh_from_db()

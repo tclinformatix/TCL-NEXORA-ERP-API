@@ -23,6 +23,7 @@ from accounting.subsidiary_ledger_management.serializers import SubsidiaryEntity
 from requisition_management.pagination import CustomPageNumberPagination
 
 import logging
+from system_manager.utils.company_scope import scoped_get
 
 logger = logging.getLogger(__name__)
 
@@ -153,7 +154,7 @@ class SubsidiaryEntityViewSet(viewsets.ViewSet):
     def update_entity(self, request, pk=None):
         """Update an existing subsidiary entity"""
         try:
-            entity = SubsidiaryEntity.objects.get(id=pk)
+            entity = scoped_get(request, SubsidiaryEntity, id=pk)
             payload = request.data.copy()
 
             is_updated, message, data = self.entity_utils.update_subsidiary_entity(entity, payload)
@@ -189,7 +190,7 @@ class SubsidiaryEntityViewSet(viewsets.ViewSet):
     def deactivate_entity(self, request, pk=None):
         """Deactivate a subsidiary entity (soft delete)"""
         try:
-            entity = SubsidiaryEntity.objects.get(id=pk)
+            entity = scoped_get(request, SubsidiaryEntity, id=pk)
             is_deactivated, message = self.entity_utils.deactivate_subsidiary_entity(entity)
 
             if is_deactivated:

@@ -67,8 +67,11 @@ class TestAccountViewset(TestBaseDatabase):
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
 
     # GET SINGLE ACCOUNT TESTS
-    def test_get_account_success(self):
+    @patch('system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company')
+    def test_get_account_success(self, mock_get_user_company):
         """Test successful retrieval of single account"""
+        # Lookups are scoped to the caller's companies.
+        mock_get_user_company.return_value = self.mock_get_user_company
         response = self.client.get(f'{self.base_url}{self.asset_account.id}/get-account/')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data['id'], self.asset_account.id)

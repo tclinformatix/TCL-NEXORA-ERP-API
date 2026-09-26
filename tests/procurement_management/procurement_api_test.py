@@ -28,8 +28,8 @@ import requests
 HRM_BASE   = "http://127.0.0.1:8000/api"
 ERP_BASE   = "http://127.0.0.1:4000/api"
 ERP_ROOT   = "E:\\Projects\\NEXORA\\TCL ERP API"
-IDENTIFIER = "TCL10095"
-PASSWORD   = "TCL@tcl10095"
+IDENTIFIER = os.environ.get("NEXORA_TEST_IDENTIFIER", "")
+PASSWORD   = os.environ.get("NEXORA_TEST_PASSWORD", "")  # never commit a real password
 EMPLOYEE_ID = "TCL10095"
 
 # Reference IDs

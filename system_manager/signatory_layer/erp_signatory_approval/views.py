@@ -9,7 +9,9 @@ from system_manager.error_flattener import flatten_error
 from authentication.permissions import IsAuthenticated
 from authentication.user_handler import UserHandler
 from .utils import ERPSignatoryApprovalUtils
-from ..models import ERPSignatoryApproval
+from ..models import ERPSignatoryApproval, ERPSignatoryEngine
+from ...utils.system_manager_utils import SystemManager
+from system_manager.utils.company_scope import scoped_queryset
 from django.db import DatabaseError
 from audit.utils import get_model_class_history
 
@@ -42,7 +44,30 @@ class ERPSignatoryApprovalViewSet(viewsets.ViewSet):
     @property
     def user_handler(self):
         return UserHandler(self.request)
-    
+
+    def _ensure_task_in_callers_company(self, payload):
+        """The engine and the task record must both be in one of the caller's companies.
+
+        Any signed-in user may start approvals for their own submissions, so this
+        endpoint has no feature permission; without this check they could also
+        start them for another company's records by id. Out-of-scope ids get the
+        same "not found" as missing ones.
+        """
+        engine_id = payload.get('signatory_engine_id')
+        task_object_id = payload.get('task_object_id')
+        model_name = payload.get('model_name')
+        try:
+            engine_found = scoped_queryset(self.request, ERPSignatoryEngine).filter(pk=engine_id).exists()
+            task_model = SystemManager._get_content_type(model_name).model_class()
+            task_found = task_model is not None and scoped_queryset(
+                self.request, task_model).filter(pk=task_object_id).exists()
+        except (ValueError, TypeError):
+            raise DjangoValidationError("Invalid signatory_engine_id or task_object_id.")
+        if not engine_found:
+            raise DjangoValidationError(f"ERP Signatory Engine with key: {engine_id} not found.")
+        if not task_found:
+            raise DjangoValidationError(f"{model_name} with id {task_object_id} not found.")
+
     @action(detail=False, methods=['POST'], url_path='create-task-approvals', permission_classes=[IsAuthenticated])
     def create_task_approvals(self, request):
         """Create all approvals for a specific task"""
@@ -56,7 +81,8 @@ class ERPSignatoryApprovalViewSet(viewsets.ViewSet):
                     {'error': f"Missing required fields: {', '.join(missing)}"},
                     status=STATUS.HTTP_400_BAD_REQUEST
                 )
-            
+
+            self._ensure_task_in_callers_company(payload)
             data = self.approval_utils.create_approvals_for_task(payload)
             return Response(data, status=STATUS.HTTP_201_CREATED)
         except ValidationError as e:

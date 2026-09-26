@@ -29,6 +29,7 @@ from system_manager.serializers.signatory_layer.erp_signatory_approval_serialize
 )
 
 from .authentication import ServiceAuthentication
+from sync_consumer.authentication import IsVerifiedService
 
 logger = logging.getLogger(__name__)
 
@@ -154,7 +155,7 @@ def _get_or_create_snapshot(data):
 class HRMSignatoryBaseView(APIView):
     authentication_classes = [ServiceAuthentication]
     # HMAC service auth is the security control here — see WebhookReceiverView.
-    permission_classes = [AllowAny]
+    permission_classes = [IsVerifiedService]
 
     def _error(self, e, code=STATUS.HTTP_400_BAD_REQUEST):
         """Turn an exception into an error Response — and undo whatever it half-did.

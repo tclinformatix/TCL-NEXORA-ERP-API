@@ -1,0 +1,4 @@
+-r requirements.txt
+
+# Test tooling (not needed on servers)
+coverage>=7.6

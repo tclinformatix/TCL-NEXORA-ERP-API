@@ -37,6 +37,7 @@ from django.http import JsonResponse
 from .client import HRMAuthClient, AuthenticationError
 from .models import ERPUser
 from .report_token_utils import resolve_report_token
+from .session_context import reset_current_sid, set_current_sid
 
 # Configure loggers for different types of events
 logger = logging.getLogger(__name__)
@@ -123,7 +124,7 @@ class HRMAuthenticationMiddleware(MiddlewareMixin):
         
         # Step 1: Check if authentication should be skipped for this path
         if self._should_skip_auth(request.path):
-            logger.info(f"Skipping authentication for path: {request.path}")
+            logger.debug(f"Skipping authentication for path: {request.path}")
             return None
         
         if hasattr(request, 'user') and request.user.is_authenticated:
@@ -164,6 +165,8 @@ class HRMAuthenticationMiddleware(MiddlewareMixin):
             # Create ERPUser instance from validated data
             request.user = ERPUser(user_data)
             request.auth_method = 'hrm_jwt'
+            # Permission caches are keyed per login (session_context).
+            request._erp_sid_token = set_current_sid(user_data.get('sid'))
             
             # Log successful authentication
             auth_logger.debug("Authentication successful", extra={
@@ -196,7 +199,6 @@ class HRMAuthenticationMiddleware(MiddlewareMixin):
                 'ip': self._get_client_ip(request),
                 'path': request.path,
                 'method': request.method,
-                'token_preview': token[:20] + '...' if len(token) > 20 else token,
                 'user_agent': request.META.get('HTTP_USER_AGENT', '')[:200]
             })
             
@@ -287,7 +289,7 @@ class HRMAuthenticationMiddleware(MiddlewareMixin):
         # Fallback for PDF export hyperlinks: resolve short-lived report token
         report_token_id = request.GET.get('report_token', '').strip()
         if report_token_id:
-            return resolve_report_token(report_token_id)
+            return resolve_report_token(report_token_id, request)
 
         return None
     
@@ -330,6 +332,13 @@ class HRMAuthenticationMiddleware(MiddlewareMixin):
             ip = request.META.get('REMOTE_ADDR', 'unknown')
         
         return ip
+
+    def process_response(self, request, response):
+        """Forget this request's login so a reused worker thread cannot inherit it."""
+        token = getattr(request, '_erp_sid_token', None)
+        if token is not None:
+            reset_current_sid(token)
+        return response
 
 
 class AuthenticationExceptionMiddleware(MiddlewareMixin):

@@ -18,6 +18,7 @@ from accounting.models import JournalLine
 from accounting.bank_management.models import BankAccount
 from accounting.bank_management.utils.bank_account_service import BankAccountService
 from permission_manager.decorators import require_hrm_permission
+from system_manager.utils.company_scope import scoped_get
 
 logger = logging.getLogger(__name__)
 ZERO = Decimal("0")
@@ -33,7 +34,7 @@ class BankTreasuryReportViewSet(viewsets.ViewSet):
     def bank_book(self, request):
         """Ledger movement on a bank account with running balance."""
         try:
-            acc = BankAccount.objects.get(pk=request.query_params['bank_account'])
+            acc = scoped_get(request, BankAccount, pk=request.query_params['bank_account'])
         except BankAccount.DoesNotExist:
             return Response({'error': 'Bank account not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
         qs = JournalLine.objects.filter(

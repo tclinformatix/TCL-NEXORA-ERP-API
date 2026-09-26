@@ -13,6 +13,7 @@ from accounting.fx_management.models import RevaluationRun
 from accounting.fx_management.serializers.fx_serializers import RevaluationRunSerializer
 from accounting.fx_management.utils.fx_revaluation_service import FXRevaluationService
 from permission_manager.decorators import require_hrm_permission
+from system_manager.utils.company_scope import scoped_get, scoped_queryset
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +38,7 @@ class FXRevaluationViewSet(viewsets.ViewSet):
     def get_one(self, request, pk=None):
         try:
             return Response(RevaluationRunSerializer(
-                RevaluationRun.objects.prefetch_related('lines').get(pk=pk)).data)
+                scoped_queryset(request, RevaluationRun, RevaluationRun.objects.prefetch_related('lines')).get(pk=pk)).data)
         except RevaluationRun.DoesNotExist:
             return Response({'error': 'Run not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
 
@@ -45,7 +46,7 @@ class FXRevaluationViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['POST'], url_path='create-run')
     def create_run(self, request):
         try:
-            company = CompanyModelSnapShot.objects.get(pk=request.data['company'])
+            company = scoped_get(request, CompanyModelSnapShot, pk=request.data['company'])
             run = self._service.create_run(company, request.data.copy(), get_acting_employee(request))
             return Response(RevaluationRunSerializer(run).data, status=STATUS.HTTP_201_CREATED)
         except CompanyModelSnapShot.DoesNotExist:
@@ -57,9 +58,9 @@ class FXRevaluationViewSet(viewsets.ViewSet):
     @action(detail=True, methods=['POST'], url_path='add-line')
     def add_line(self, request, pk=None):
         try:
-            run = RevaluationRun.objects.get(pk=pk)
+            run = scoped_get(request, RevaluationRun, pk=pk)
             self._service.add_line(run, request.data.copy(), get_acting_employee(request))
-            return Response(RevaluationRunSerializer(RevaluationRun.objects.get(pk=pk)).data)
+            return Response(RevaluationRunSerializer(scoped_get(request, RevaluationRun, pk=pk)).data)
         except RevaluationRun.DoesNotExist:
             return Response({'error': 'Run not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
         except Exception as e:
@@ -69,9 +70,9 @@ class FXRevaluationViewSet(viewsets.ViewSet):
     @action(detail=True, methods=['POST'], url_path='post-run')
     def post_run(self, request, pk=None):
         try:
-            run = RevaluationRun.objects.get(pk=pk)
+            run = scoped_get(request, RevaluationRun, pk=pk)
             self._service.post_run(run, get_acting_employee(request))
-            return Response(RevaluationRunSerializer(RevaluationRun.objects.get(pk=pk)).data)
+            return Response(RevaluationRunSerializer(scoped_get(request, RevaluationRun, pk=pk)).data)
         except RevaluationRun.DoesNotExist:
             return Response({'error': 'Run not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
         except Exception as e:

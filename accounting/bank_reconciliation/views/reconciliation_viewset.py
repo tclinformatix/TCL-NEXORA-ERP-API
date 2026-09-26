@@ -23,6 +23,7 @@ from snapshot.serializers import CompanyModelSnapshotListSerializer
 from django.db.models import Q
 from django.db.models import F
 from permission_manager.decorators import require_hrm_permission
+from system_manager.utils.company_scope import scoped_get, scoped_queryset
 
 logger = logging.getLogger(__name__)
 
@@ -109,7 +110,7 @@ class ReconciliationViewSet(viewsets.ViewSet):
     @action(detail=True, methods=['GET'], url_path='get-statement')
     def get_statement(self, request, pk=None):
         try:
-            stmt = BankStatement.objects.prefetch_related('lines').get(pk=pk)
+            stmt = scoped_queryset(request, BankStatement, BankStatement.objects.prefetch_related('lines')).get(pk=pk)
             return Response(BankStatementDetailSerializer(stmt).data)
         except BankStatement.DoesNotExist:
             return Response({'error': 'Statement not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
@@ -118,7 +119,7 @@ class ReconciliationViewSet(viewsets.ViewSet):
     @action(detail=True, methods=['GET'], url_path='export-statement')
     def export_statement(self, request, pk=None):
         try:
-            stmt = BankStatement.objects.select_related('bank_account', 'bank_account__bank').get(pk=pk)
+            stmt = scoped_queryset(request, BankStatement, BankStatement.objects.select_related('bank_account', 'bank_account__bank')).get(pk=pk)
             content, content_type, ext = export_statement(stmt, request.query_params.get('format', 'pdf'))
             resp = HttpResponse(content, content_type=content_type)
             resp['Content-Disposition'] = f'attachment; filename="reconciliation_{pk}.{ext}"'
@@ -133,7 +134,7 @@ class ReconciliationViewSet(viewsets.ViewSet):
     @action(detail=True, methods=['POST'], url_path='auto-match')
     def auto_match(self, request, pk=None):
         try:
-            stmt = BankStatement.objects.get(pk=pk)
+            stmt = scoped_get(request, BankStatement, pk=pk)
             result = self._service.auto_match(stmt)
             return Response(result)
         except BankStatement.DoesNotExist:

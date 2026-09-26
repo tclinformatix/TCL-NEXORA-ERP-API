@@ -133,6 +133,8 @@ class ERPUser:
         self.username = user_data.get('username', '')
         self.email = user_data.get('email', '')
         self.employee_id = user_data.get('employee_id', '')
+        # The HRM login this token belongs to (see authentication/session_context.py).
+        self.sid = user_data.get('sid') or ''
         self.company_reference_id= user_data.get('company_reference_id', None)
         self.location_reference_id= user_data.get('location_reference_id',None)
         
@@ -394,15 +396,6 @@ class ERPUser:
             str: Employee ID or empty string if not available
         """
         return self.employee_id
-    
-    def is_account_active(self):
-        """
-        Check if user account is active and not blocked
-        
-        Returns:
-            bool: True if account is active and not blocked
-        """
-        return self.is_active and not self.is_blocked
 
 
 class CustomUserManager(BaseUserManager):

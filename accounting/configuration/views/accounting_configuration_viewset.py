@@ -12,6 +12,7 @@ import logging
 from system_manager.error_flattener import flatten_error
 from audit.utils import get_model_class_history
 from permission_manager.decorators import require_hrm_permission
+from system_manager.utils.company_scope import scoped_get
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +53,7 @@ class CompanyAccountingConfigViewSet(viewsets.ViewSet):
     def get_config(self, request, pk):
         """Get specific accounting configuration by ID"""
         try:
-            config_obj = CompanyAccountingConfig.objects.get(pk=pk)
+            config_obj = scoped_get(request, CompanyAccountingConfig, pk=pk)
             data = self.config_utils.get_particular_config(config_obj)
             return Response(
                 data,

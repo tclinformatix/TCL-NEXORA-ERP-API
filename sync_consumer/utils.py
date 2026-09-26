@@ -6,6 +6,7 @@ import logging
 from django.conf import settings
 
 from authentication.http_session import get_session
+from authentication.service_signing import sign_headers
 
 logger = logging.getLogger(__name__)
 
@@ -24,47 +25,24 @@ class HRMServiceClient:
         self.service_secret = settings.SERVICE_AUTH_SECRET
         self.base_url = settings.HRM_API_BASE_URL
     
-    def _generate_signature(self, service_name, timestamp, body=''):
-        """
-        Generate HMAC signature matching HRM's authentication format
-        
-        Signature format: HMAC-SHA256(service_name:timestamp:request_body)
-        
-        Args:
-            service_name (str): Name of this service
-            timestamp (str): Unix timestamp as string
-            body (str): Request body content
-            
-        Returns:
-            str: Hex-encoded HMAC signature
-        """
-        message = f"{service_name}:{timestamp}:{body}"
-        return hmac.new(
-            self.service_secret.encode(),
-            message.encode(),
-            hashlib.sha256
-        ).hexdigest()
-    
-    def _get_auth_headers(self, body=''):
+    def _get_auth_headers(self, body='', method='POST', params=None):
         """
         Generate authentication headers for HRM service request
-        
+
         Args:
             body (str): Request body content (for signature generation)
-            
+            method (str): HTTP method, part of the v2 signature
+            params (dict): query parameters, part of the v2 signature
+
         Returns:
             dict: Headers containing service authentication
         """
-        timestamp = str(int(time.time()))
-        signature = self._generate_signature(self.service_name, timestamp, body)
-        
-        return {
-            'Content-Type': 'application/json',
-            'X-Service-Name': self.service_name,
-            'X-Service-Signature': signature,
-            'X-Timestamp': timestamp
-        }
-    
+        headers = sign_headers(
+            self.service_name, self.service_secret, body, method=method, params=params,
+        )
+        headers['Content-Type'] = 'application/json'
+        return headers
+
     def get(self, endpoint, params=None, timeout=DEFAULT_TIMEOUT):
         """
         Make authenticated GET request to HRM API
@@ -80,7 +58,7 @@ class HRMServiceClient:
         url = f"{self.base_url}{endpoint}"
 
         # For GET requests, body is empty string
-        headers = self._get_auth_headers(body='')
+        headers = self._get_auth_headers(body='', method='GET', params=params)
         try:
             logger.debug(f"Making GET request to HRM: {endpoint} params={params}")
             response = get_session().get(url, headers=headers, params=params, timeout=timeout)

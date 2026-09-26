@@ -20,6 +20,7 @@ from accounting.bank_management.utils.bank_transaction_service import BankTransa
 from accounting.bank_management.utils.request_context import get_acting_employee
 from accounting.bank_management.utils.history_service import BankHistoryService
 from permission_manager.decorators import require_hrm_permission
+from system_manager.utils.company_scope import scoped_get, scoped_queryset
 
 logger = logging.getLogger(__name__)
 
@@ -71,7 +72,7 @@ class BankTransactionViewSet(viewsets.ViewSet):
     @action(detail=True, methods=['GET'], url_path='get')
     def get_one(self, request, pk=None):
         try:
-            txn = BankTransaction.objects.prefetch_related('status_history').get(pk=pk)
+            txn = scoped_queryset(request, BankTransaction, BankTransaction.objects.prefetch_related('status_history')).get(pk=pk)
             return Response(BankTransactionDetailSerializer(txn).data)
         except BankTransaction.DoesNotExist:
             return Response({'error': 'Transaction not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
@@ -111,7 +112,7 @@ class BankTransactionViewSet(viewsets.ViewSet):
     @action(detail=True, methods=['POST'], url_path='reverse')
     def reverse(self, request, pk=None):
         try:
-            txn = BankTransaction.objects.get(pk=pk)
+            txn = scoped_get(request, BankTransaction, pk=pk)
             reversal_date = request.data.get('reversal_date') or txn.txn_date
             mirror = self._service.reverse(
                 txn, reversal_date, reason=request.data.get('reason', ''),
@@ -158,7 +159,7 @@ class BankTransactionViewSet(viewsets.ViewSet):
 
     def _transition(self, request, pk, method, **kwargs):
         try:
-            txn = BankTransaction.objects.get(pk=pk)
+            txn = scoped_get(request, BankTransaction, pk=pk)
             from_status = txn.status
             getattr(self._service, method)(txn, employee=get_acting_employee(request), **kwargs)
             txn.refresh_from_db()

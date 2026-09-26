@@ -8,6 +8,11 @@ from rest_framework.permissions import IsAuthenticated,AllowAny
 from rest_framework import status, views, permissions
 from rest_framework import viewsets
 from rest_framework.decorators import action
+from django.utils.decorators import method_decorator
+from django.views.decorators.csrf import csrf_exempt
+
+from sync_consumer.authentication import IsVerifiedService, ServiceAuthentication
+from .session_context import revoke_sid
 
 from .decorators import (
     require_auth, 
@@ -49,3 +54,22 @@ def user_profile(request, *args, **kwargs):
         'permissions': request.user.permissions,
         'groups': request.user.groups
     })
+
+@method_decorator(csrf_exempt, name='dispatch')
+class SessionRevokedView(views.APIView):
+    """
+    POST /api/auth/session-revoked/  body: {"sid": "..."}  (HMAC-signed by HRM)
+
+    HRM calls this when a login ends (logout, password change). Token
+    validations cached for that login are refused from now on, and permission
+    and access answers cached under its sid become unreachable.
+    """
+    authentication_classes = [ServiceAuthentication]
+    permission_classes = [IsVerifiedService]
+
+    def post(self, request):
+        sid = (request.data.get('sid') or '').strip()
+        if not sid or len(sid) > 64:
+            return Response({'error': 'sid is required'}, status=status.HTTP_400_BAD_REQUEST)
+        revoke_sid(sid)
+        return Response({'revoked': True}, status=status.HTTP_200_OK)

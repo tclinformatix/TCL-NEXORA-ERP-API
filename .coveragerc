@@ -1,0 +1,16 @@
+# python -m coverage run manage.py test <labels> --keepdb && python -m coverage report
+[run]
+branch = True
+source = .
+omit =
+    */migrations/*
+    */tests/*
+    */tests.py
+    */test_*.py
+    .venv/*
+    manage.py
+    */settings/*
+
+[report]
+skip_empty = True
+show_missing = True

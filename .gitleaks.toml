@@ -1,0 +1,61 @@
+# Secret scanning rules (gitleaks). Used by the pre-commit hook and by the
+# "Secret scan" GitHub workflow. Built-in rules plus the patterns that have
+# actually leaked in NEXORA before.
+title = "NEXORA secret scanning"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "django-insecure-secret-key"
+description = "Django placeholder SECRET_KEY (was committed in a deploy workflow)"
+regex = '''django-insecure-[^\s'"]{20,}'''
+keywords = ["django-insecure"]
+
+[[rules]]
+id = "nexora-default-password"
+description = "Default employee password {PREFIX}@{prefix}{employee id} (was committed in test scripts)"
+regex = '''\b[A-Z]{2,6}@[a-z]{2,6}\d{3,}\b'''
+
+[[rules]]
+id = "hardcoded-password"
+description = "Password literal assigned or typed into a form (was committed in a Playwright test)"
+regex = '''(?i)(?:password|passwd|pwd)[\w'"\]]*\s*(?:[:=]|,)\s*['"]([^'"\s$\{<]{8,})['"]'''
+secretGroup = 1
+entropy = 3.0
+keywords = ["password", "passwd", "pwd"]
+[rules.allowlist]
+description = "Test dummies and identifiers (password123, user_not_found, ...)"
+stopwords = ["password", "passw0rd", "pass123"]
+regexes = ['''^[a-z_]+$''']
+
+[[rules]]
+id = "playwright-password-fill"
+description = "Literal typed into a password field"
+regex = '''(?is)password['"][^\n]{0,80}\)\s*\n?\s*\.fill\(\s*['"]([^'"$\{]{6,})['"]'''
+secretGroup = 1
+keywords = ["password"]
+
+[[rules]]
+id = "dotenv-file-secret"
+description = "Secret value in a committed .env-style file"
+path = '''(^|/)\.env(\.[\w.-]+)?$'''
+regex = '''(?im)^\s*[A-Z0-9_]*(?:SECRET|PASSWORD|KEY|TOKEN)[A-Z0-9_]*\s*=\s*['"]?([^'"\s#]{8,})'''
+secretGroup = 1
+
+[allowlist]
+description = "Vendored code, logs and lock files"
+paths = [
+  '''(^|/)node_modules/''',
+  '''(^|/)(\.venv|venv|env)/''',
+  '''(^|/)logs?/''',
+  '''\.log(\.\d+)?$''',
+  '''(^|/)package-lock\.json$''',
+  '''(^|/)\.gitleaks\.toml$''',
+]
+stopwords = ["***removed***", "example", "placeholder", "changeme", "your-", "your_", "dummy", "fake", "securepass123", "string"]
+# Truncated example tokens in documentation ("eyJ0eXAi...", "erp_auth:a1b2c3...").
+regexes = [
+  '''^eyJ[A-Za-z0-9_-]{10,40}(\.\.\.)?$''',
+  '''^a1b2c3d4e5f6''',
+]

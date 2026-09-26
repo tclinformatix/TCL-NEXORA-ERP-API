@@ -20,6 +20,7 @@ from django.db import DatabaseError
 from django.utils.timezone import now
 
 import logging
+from system_manager.utils.company_scope import scoped_get, scoped_queryset
 logger=logging.getLogger(__name__)
 
 class JournalEntryViewset(viewsets.ViewSet):
@@ -44,7 +45,7 @@ class JournalEntryViewset(viewsets.ViewSet):
             if not journal_pk:
                 return Response({'error':'Journal ID is required'},status=STATUS.HTTP_400_BAD_REQUEST)
  
-            journal=Journal.objects.get(pk=journal_pk)
+            journal=scoped_get(request, Journal, pk=journal_pk)
             doc_no=self.journal_entry_utils.get_next_doc_no_for_journal(
                 journal=journal, tx_date=request.query_params.get('tx_date'),
             )[0]
@@ -107,7 +108,7 @@ class JournalEntryViewset(viewsets.ViewSet):
                     status=STATUS.HTTP_400_BAD_REQUEST
                 )
             try:
-                journal = Journal.objects.get(id=data.get('journal'), company=company)
+                journal = scoped_get(request, Journal, id=data.get('journal'), company=company)
             except Journal.DoesNotExist:
                 raise ValidationError("Invalid journal for this company.")
 
@@ -187,9 +188,9 @@ class JournalEntryViewset(viewsets.ViewSet):
         """Update a journal entry if it's in DRAFT status."""
         try:
             # Use select_related to optimize database queries
-            journal_entry = JournalEntry.objects.select_related(
+            journal_entry = scoped_queryset(request, JournalEntry, JournalEntry.objects.select_related(
                 'company', 'journal', 'period', 'currency'
-            ).get(id=pk)
+            )).get(id=pk)
             
             # Pass to utils function
             is_updated, message, data = self.journal_entry_utils.update_journal_entry(
@@ -227,9 +228,9 @@ class JournalEntryViewset(viewsets.ViewSet):
     def delete_journal_entry(self, request, pk=None):
         try:
             # Use select_related to optimize database queries
-            journal_entry = JournalEntry.objects.select_related(
+            journal_entry = scoped_queryset(request, JournalEntry, JournalEntry.objects.select_related(
                 'company', 'journal', 'period', 'currency'
-            ).get(id=pk)
+            )).get(id=pk)
             
             # Pass to utils function
             is_updated, message = self.journal_entry_utils.archive_journal_entry(
@@ -361,7 +362,7 @@ class JournalEntryViewset(viewsets.ViewSet):
         expense outside every balance.
         """
         try:
-            entry = JournalEntry.objects.get(id=pk)
+            entry = scoped_get(request, JournalEntry, id=pk)
             ok, message = self.journal_entry_utils.post_journal_entry(entry)
             if not ok:
                 return Response({'error': message}, status=STATUS.HTTP_400_BAD_REQUEST)
@@ -385,7 +386,7 @@ class JournalEntryViewset(viewsets.ViewSet):
     @action(detail=True,methods=['GET'],url_path='fetch-journal-lines',permission_classes=[IsAuthenticated])
     def fetch_journal_lines(self,request,pk):
         try:
-            get_journal_entry=JournalEntry.objects.get(id=pk)
+            get_journal_entry=scoped_get(request, JournalEntry, id=pk)
             journal_lines,total_debit,total_credit=self.journal_entry_utils.fetch_journal_lines(entry=get_journal_entry)
             return Response(
                 data=
@@ -496,7 +497,7 @@ class JournalEntryViewset(viewsets.ViewSet):
     def update_journal_line(self, request, pk):
         """Update a journal line if the parent journal entry is in DRAFT status."""
         try:
-            journal_line = JournalLine.objects.select_related('entry').get(id=pk)
+            journal_line = scoped_queryset(request, JournalLine, JournalLine.objects.select_related('entry')).get(id=pk)
             
             # Pass raw request data to utils - let utils handle validation
             is_updated, message = self.journal_entry_utils.update_journal_lines(
@@ -534,7 +535,7 @@ class JournalEntryViewset(viewsets.ViewSet):
         """Delete a journal line if the parent journal entry is in DRAFT status."""
         try:
             # Use select_related to optimize database queries
-            journal_line = JournalLine.objects.select_related('entry').get(id=pk)
+            journal_line = scoped_queryset(request, JournalLine, JournalLine.objects.select_related('entry')).get(id=pk)
             
             # Pass to utils function
             is_deleted, message = self.journal_entry_utils.delete_journal_line(
@@ -569,7 +570,7 @@ class JournalEntryViewset(viewsets.ViewSet):
     @action(detail=True,methods=['POST'],url_path='submit-journal-entry',permission_classes=[IsAuthenticated])
     def submit_journal(self,request,pk):
         try:
-            journal_entry=JournalEntry.objects.get(id=pk)
+            journal_entry=scoped_get(request, JournalEntry, id=pk)
             submitted,message=self.journal_entry_utils.submit_journal(entry=journal_entry)
             if submitted:
                 return Response(
@@ -600,7 +601,7 @@ class JournalEntryViewset(viewsets.ViewSet):
     @action(detail=True,methods=['GET'],url_path='can-resubmit-journal-entry',permission_classes=[IsAuthenticated])
     def can_resubmit_journal(self,request,pk):
         try:
-            journal_entry=JournalEntry.objects.get(id=pk)
+            journal_entry=scoped_get(request, JournalEntry, id=pk)
             can_resubmit,message=self.journal_entry_utils.can_resubmit_journal(entry=journal_entry)
             if can_resubmit:
                 return Response(
@@ -629,7 +630,7 @@ class JournalEntryViewset(viewsets.ViewSet):
         """The pending signatory corrects a submitted voucher before approving it."""
         from ..util_funcs.voucher_revision import VoucherRevisionService
         try:
-            journal_entry = JournalEntry.objects.get(id=pk)
+            journal_entry = scoped_get(request, JournalEntry, id=pk)
             result = VoucherRevisionService(request).revise(
                 journal_entry,
                 header=request.data.get('header') or {},
@@ -655,7 +656,7 @@ class JournalEntryViewset(viewsets.ViewSet):
     @action(detail=True,methods=['POST'],url_path='resubmit-journal-entry',permission_classes=[IsAuthenticated])
     def resubmit_journal(self,request,pk):
         try:
-            journal_entry=JournalEntry.objects.get(id=pk)
+            journal_entry=scoped_get(request, JournalEntry, id=pk)
             resubmitted,message=self.journal_entry_utils.resubmit_journal(entry=journal_entry)
             if resubmitted:
                 return Response(
@@ -681,7 +682,7 @@ class JournalEntryViewset(viewsets.ViewSet):
     @action(detail=True,methods=['PATCH'],url_path='reverse-journal-entry',permission_classes=[IsAuthenticated])
     def reverse_journal_entry(self,request,pk):
         try:
-            journal_entry=JournalEntry.objects.get(id=pk)
+            journal_entry=scoped_get(request, JournalEntry, id=pk)
             is_reversed,message=self.journal_entry_utils.reverse_journal_entry(entry=journal_entry)
             if is_reversed:
                 return Response(
@@ -711,7 +712,7 @@ class JournalEntryViewset(viewsets.ViewSet):
     @action(detail=True,methods=['PATCH'],url_path='archive-journal-entry',permission_classes=[IsAuthenticated])
     def archive_journal_entry(self,request,pk):
         try:
-            journal_entry=JournalEntry.objects.get(id=pk)
+            journal_entry=scoped_get(request, JournalEntry, id=pk)
             is_archived,message=self.journal_entry_utils.archive_journal_entry(entry=journal_entry)
             if is_archived:
                 return Response(

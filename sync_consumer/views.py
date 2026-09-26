@@ -8,6 +8,7 @@ from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_exempt
 
 from .authentication import ServiceAuthentication
+from sync_consumer.authentication import IsVerifiedService
 from .tasks import process_webhook_batch, process_webhook_event
 
 logger = logging.getLogger(__name__)
@@ -33,7 +34,7 @@ class WebhookReceiverView(APIView):
     authentication_classes = [ServiceAuthentication]
     # HMAC service auth (above) is the security control; there is no end-user, so
     # override the project default of IsAuthenticated which would 403 the webhook.
-    permission_classes = [AllowAny]
+    permission_classes = [IsVerifiedService]
 
     def post(self, request):
         entity_type = request.data.get('entity_type')
@@ -87,7 +88,7 @@ class WebhookBatchReceiverView(APIView):
     ``202`` once queued, ``5xx`` if not, so HRM's outbox retries the whole batch.
     """
     authentication_classes = [ServiceAuthentication]
-    permission_classes = [AllowAny]
+    permission_classes = [IsVerifiedService]
 
     def post(self, request):
         events = request.data.get('events')

@@ -434,7 +434,9 @@ def clear_user_permission_cache(user):
         clear_user_permission_cache(user)
     """
     
-    user_id = user.employee_id if hasattr(user, 'id') else user
+    # Cache keys are built from resolve_hrm_user_id (the HRM username). This
+    # used to pass employee_id, which never matched a key and cleared nothing.
+    user_id = resolve_hrm_user_id(user) if hasattr(user, 'id') else user
     HRMPermissionClient.clear_user_cache(user_id)
     logger.info(f"Permission cache cleared for user {user_id}")
 

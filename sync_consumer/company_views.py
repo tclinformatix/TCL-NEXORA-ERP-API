@@ -16,6 +16,7 @@ from rest_framework.views import APIView
 from snapshot.models import CompanyModelSnapShot
 
 from .authentication import ServiceAuthentication
+from sync_consumer.authentication import IsVerifiedService
 
 logger = logging.getLogger(__name__)
 
@@ -30,7 +31,7 @@ class CompanyLookupView(APIView):
     """
     authentication_classes = [ServiceAuthentication]
     # HMAC service auth (above) is the security control; there is no end-user.
-    permission_classes = [AllowAny]
+    permission_classes = [IsVerifiedService]
 
     def get(self, request):
         reference_id = request.query_params.get('reference_id')

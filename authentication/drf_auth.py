@@ -11,6 +11,7 @@ with your custom HRM token validation.
 from rest_framework import authentication, exceptions
 from authentication.client import HRMAuthClient, AuthenticationError
 from authentication.models import ERPUser
+from authentication.session_context import set_current_sid
 import logging
 
 logger = logging.getLogger(__name__)
@@ -88,6 +89,7 @@ class HRMJWTAuthentication(authentication.BaseAuthentication):
             
             # Create ERPUser instance from validated data
             user = ERPUser(user_data)
+            set_current_sid(user_data.get('sid'))
             
             logger.debug(f"DRF authentication successful for user: {user.username}")
             

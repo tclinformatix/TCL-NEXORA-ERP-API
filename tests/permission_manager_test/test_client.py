@@ -15,6 +15,8 @@ import hashlib
 import hmac
 import json
 import time
+
+from authentication.service_signing import legacy_signature
 from unittest.mock import patch, MagicMock, Mock
 from django.test import TestCase, override_settings
 from django.core.cache import cache
@@ -32,6 +34,9 @@ class HRMPermissionClientTestCase(TestCase):
         # Every cache key embeds HRM's permission version. Pin it so the client
         # doesn't spend a (mocked) HRM call fetching it before the call under test.
         cache.set(VERSION_CACHE_KEY, 1, None)
+        # ...and drop the in-process copy an earlier test may have left.
+        from permission_manager.client import _local_version_cache
+        _local_version_cache.clear()
         self.user_id = 123
         self.feature = 'Projects'
         self.action = 'Create'
@@ -47,53 +52,32 @@ class HRMPermissionClientTestCase(TestCase):
     # HMAC Signature Tests
     # ========================================================================
     
-    @override_settings(SERVICE_AUTH_SECRET='test-secret-key')
-    def test_generate_signature_success(self):
-        """Test HMAC signature generation with valid inputs"""
-        service_name = 'erp-service'
-        timestamp = '1642345678.123'
-        body = '{"user_id": 123}'
-        signature = HRMPermissionClient._generate_signature(
-            service_name, timestamp, body
+    # Signing now lives in authentication.service_signing (shared with HRM).
+
+    def test_legacy_signature_is_reproducible(self):
+        """The v1 signature is a deterministic HMAC-SHA256 hex digest"""
+        signature = legacy_signature('test-secret-key', 'erp-service', '1642345678', '{"user_id": 123}')
+        self.assertEqual(len(signature), 64)
+        self.assertEqual(
+            signature,
+            legacy_signature('test-secret-key', 'erp-service', '1642345678', '{"user_id": 123}'),
         )
-        
-        # Verify signature is valid HMAC-SHA256
-        self.assertIsInstance(signature, str)
-        self.assertEqual(len(signature), 64)  # SHA256 hex is 64 chars
-        
-        # Verify signature is reproducible
-        signature2 = HRMPermissionClient._generate_signature(
-            service_name, timestamp, body
-        )
-        self.assertEqual(signature, signature2)
-    
-    @override_settings(SERVICE_AUTH_SECRET='test-secret-key')
-    def test_generate_signature_different_inputs(self):
-        """Test that different inputs produce different signatures"""
-        timestamp = str(time.time())
-        
-        sig1 = HRMPermissionClient._generate_signature(
-            'service1', timestamp, '{"test": 1}'
-        )
-        sig2 = HRMPermissionClient._generate_signature(
-            'service2', timestamp, '{"test": 1}'
-        )
-        sig3 = HRMPermissionClient._generate_signature(
-            'service1', timestamp, '{"test": 2}'
-        )
-        
-        self.assertNotEqual(sig1, sig2)
-        self.assertNotEqual(sig1, sig3)
-        self.assertNotEqual(sig2, sig3)
-    
+
+    def test_signatures_depend_on_every_input(self):
+        """Different service, body or secret give different signatures"""
+        timestamp = str(int(time.time()))
+        base = legacy_signature('k', 'service1', timestamp, '{"test": 1}')
+        self.assertNotEqual(base, legacy_signature('k', 'service2', timestamp, '{"test": 1}'))
+        self.assertNotEqual(base, legacy_signature('k', 'service1', timestamp, '{"test": 2}'))
+        self.assertNotEqual(base, legacy_signature('other', 'service1', timestamp, '{"test": 1}'))
+
     @override_settings(SERVICE_AUTH_SECRET=None)
-    def test_generate_signature_no_secret(self):
-        """Test signature generation fails without secret"""
-        with self.assertRaises(AttributeError):
-            HRMPermissionClient._generate_signature(
-                'service', '123', 'body'
-            )
-    
+    def test_request_fails_without_secret(self):
+        """No secret, no request (and no unsigned call to HRM)"""
+        with patch('permission_manager.client.get_session') as session:
+            self.assertIsNone(HRMPermissionClient._make_hrm_request('permission-check/version/', {}))
+        session.assert_not_called()
+
     # ========================================================================
     # Cache Key Tests
     # ========================================================================

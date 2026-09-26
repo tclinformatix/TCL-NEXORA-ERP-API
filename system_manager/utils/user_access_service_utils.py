@@ -13,6 +13,25 @@ CACHE_TIMEOUT = 60 * 30 # 30 minutes
 # older revision are ignored instead of misread.
 CACHE_VERSION = 'v2'
 
+
+
+def _access_cache_key(kind, user):
+    """
+    Keyed by HRM's permission version and the login (sid) as well as the user,
+    so a change to someone's company/location access in HRM, or a new login,
+    is seen at once instead of after the 30-minute timeout.
+    """
+    from authentication.session_context import current_sid
+    from permission_manager.client import HRMPermissionClient
+
+    try:
+        version = HRMPermissionClient.get_permission_version()
+    except Exception:
+        version = 0
+    sid = getattr(user, 'sid', '') or current_sid()
+    return f"user_{kind}_{CACHE_VERSION}_{user.id}_p{version}_s{sid}"
+
+
 #: Attribute on the Django request holding this request's resolved access, so
 #: the dozens of utils instantiated per request resolve it once between them.
 REQUEST_MEMO_ATTR = '_erp_user_access_memo'
@@ -115,7 +134,7 @@ class UserAccessServiceUtils:
     def _get_user_company(self):
         try:
             user = self.request.user
-            cache_key = f"user_company_{CACHE_VERSION}_{user.id}"
+            cache_key = _access_cache_key('company', user)
 
             cached = cache.get(cache_key)
             if cached is not None:
@@ -124,11 +143,9 @@ class UserAccessServiceUtils:
                     return hydrated
                 cache.delete(cache_key)
 
-            all_companies = list(CompanyModelSnapShot.objects.all())
-
             # ERP super user
             if getattr(user, 'is_superuser', False):
-                result = (None, all_companies)
+                result = (None, list(CompanyModelSnapShot.objects.all()))
 
             # HRM User
             elif UserHandler.is_HRM_USER(user):
@@ -136,7 +153,7 @@ class UserAccessServiceUtils:
                 result = (user_company, list(companies))
             # User already authenticated, so must be HRM super user
             else:
-                result = (None, all_companies)
+                result = (None, list(CompanyModelSnapShot.objects.all()))
 
             cache.set(cache_key, self._dump_access(result), CACHE_TIMEOUT)
             return result
@@ -211,7 +228,7 @@ class UserAccessServiceUtils:
     def _get_user_location(self):
         try:
             user = self.request.user
-            cache_key = f"user_location_{CACHE_VERSION}_{user.id}"
+            cache_key = _access_cache_key('location', user)
 
             cached = cache.get(cache_key)
             if cached is not None:
@@ -220,17 +237,15 @@ class UserAccessServiceUtils:
                     return hydrated
                 cache.delete(cache_key)
 
-            all_locations = list(LocationModelSnapshot.objects.all())
-
             if getattr(user, 'is_superuser', False):
-                result = (None, all_locations)
+                result = (None, list(LocationModelSnapshot.objects.all()))
 
             elif UserHandler.is_HRM_USER(user):
                 user_location, locations = UserHandler.get_HRM_user_location(user)
                 result = (user_location, list(locations))
 
             else:
-                result = (None, all_locations)
+                result = (None, list(LocationModelSnapshot.objects.all()))
 
             cache.set(cache_key, self._dump_access(result), CACHE_TIMEOUT)
             return result

@@ -29,7 +29,7 @@ class HRMPayrollBankAccountsTests(BankTreasuryBase):
         # Authentication off: the HMAC signature is ServiceAuthentication's contract
         # with HRM, not this payload's, and signing here would test that class twice
         # over while telling us nothing about the rows.
-        view = HRMPayrollBankAccountsView.as_view(authentication_classes=[])
+        view = HRMPayrollBankAccountsView.as_view(authentication_classes=[], permission_classes=[])
         response = view(request)
         self.assertEqual(response.status_code, 200)
         return response.data

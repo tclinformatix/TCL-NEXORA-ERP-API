@@ -13,6 +13,7 @@ from permission_manager.decorators import require_hrm_permission
 import logging
 from system_manager.error_flattener import flatten_error
 from audit.utils import get_model_class_history
+from system_manager.utils.company_scope import scoped_get
 
 logger=logging.getLogger(__name__)
 
@@ -51,7 +52,7 @@ class FxRateViewset(viewsets.ViewSet):
     @action(detail=True,methods=['GET'],url_path='get-fxrate',permission_classes=[IsAuthenticated])
     def get_fxrate(self,request,pk):
         try:
-            fxrate_obj=FxRate.objects.get(pk=pk)
+            fxrate_obj=scoped_get(request, FxRate, pk=pk)
             data=self.fx_rate_funcs.get_particular_fxRates(fxrate_obj)
             return Response(
                 data,status=status.HTTP_200_OK

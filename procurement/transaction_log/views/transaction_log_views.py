@@ -4,6 +4,7 @@ from rest_framework import viewsets, status as STATUS
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+from permission_manager.decorators import require_hrm_permission
 
 from system_manager.error_flattener import flatten_error
 from requisition_management.pagination import CustomPageNumberPagination
@@ -27,6 +28,7 @@ class TransactionLogViewSet(viewsets.ViewSet):
 
     # List
 
+    @require_hrm_permission('purchase-order', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch')
     def fetch_logs(self, request):
         """
@@ -55,6 +57,7 @@ class TransactionLogViewSet(viewsets.ViewSet):
 
     # Procurement Chain Timeline
 
+    @require_hrm_permission('purchase-order', 'view')
     @action(detail=True, methods=['GET'], url_path='procurement-chain')
     def get_procurement_chain(self, request, pk=None):
         """

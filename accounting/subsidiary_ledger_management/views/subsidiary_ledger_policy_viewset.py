@@ -19,6 +19,7 @@ from accounting.subsidiary_ledger_management.utils.subsidiary_policy_utils impor
 )
 
 import logging
+from system_manager.utils.company_scope import scoped_get, scoped_queryset
 
 logger = logging.getLogger(__name__)
 
@@ -162,9 +163,9 @@ class AccountSubLedgerPolicyViewSet(viewsets.ViewSet):
     def update_policy(self, request, pk=None):
         """Update an existing policy"""
         try:
-            policy = AccountSubLedgerPolicy.objects.select_related(
+            policy = scoped_queryset(request, AccountSubLedgerPolicy, AccountSubLedgerPolicy.objects.select_related(
                 'company', 'account'
-            ).get(id=pk)
+            )).get(id=pk)
             payload = request.data.copy()
 
             is_updated, message, data = self.policy_utils.update_policy(policy, payload)
@@ -200,7 +201,7 @@ class AccountSubLedgerPolicyViewSet(viewsets.ViewSet):
     def deactivate_policy(self, request, pk=None):
         """Deactivate a policy (soft delete)"""
         try:
-            policy = AccountSubLedgerPolicy.objects.get(id=pk)
+            policy = scoped_get(request, AccountSubLedgerPolicy, id=pk)
             is_deactivated, message = self.policy_utils.deactivate_policy(policy)
 
             if is_deactivated:

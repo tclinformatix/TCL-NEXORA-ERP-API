@@ -37,7 +37,7 @@ class HRMPayrollVoucherStatusTests(BankTreasuryBase):
             {'company_reference_id': company_reference_id or self.company.reference_id,
              'journal_entry_ids': ids})
         response = (view or HRMPayrollVoucherStatusView).as_view(
-            authentication_classes=[])(request)
+            authentication_classes=[], permission_classes=[])(request)
         return response
 
     def _rows(self, ids):

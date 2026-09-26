@@ -37,6 +37,7 @@ from project_management.models import Project
 from accounting.subsidiary_ledger_management.models import SubsidiaryEntity
 from django.db.models import F
 from permission_manager.decorators import require_hrm_permission
+from system_manager.utils.company_scope import scoped_get, scoped_queryset
 
 logger = logging.getLogger(__name__)
 
@@ -116,14 +117,14 @@ class ChequeBookViewSet(viewsets.ViewSet):
     @action(detail=True, methods=['GET'], url_path='get')
     def get_one(self, request, pk=None):
         try:
-            return Response(ChequeBookSerializer(ChequeBook.objects.get(pk=pk)).data)
+            return Response(ChequeBookSerializer(scoped_get(request, ChequeBook, pk=pk)).data)
         except ChequeBook.DoesNotExist:
             return Response({'error': 'Cheque book not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
 
     @require_hrm_permission('cheque-book', 'view')
     @action(detail=True, methods=['GET'], url_path='leaves')
     def leaves(self, request, pk=None):
-        book = ChequeBook.objects.get(pk=pk)
+        book = scoped_get(request, ChequeBook, pk=pk)
         return Response({'results': ChequeLeafSerializer(book.leaves.all(), many=True).data})
 
     @require_hrm_permission('cheque-book', 'create')
@@ -147,7 +148,7 @@ class ChequeBookViewSet(viewsets.ViewSet):
         """Edit a cheque book's descriptive fields. Page range / bank account are
         immutable once leaves exist, so only safe fields are editable here."""
         try:
-            book = ChequeBook.objects.get(pk=pk)
+            book = scoped_get(request, ChequeBook, pk=pk)
         except ChequeBook.DoesNotExist:
             return Response({'error': 'Cheque book not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
         try:
@@ -173,7 +174,7 @@ class ChequeBookViewSet(viewsets.ViewSet):
     @action(detail=True, methods=['POST'], url_path='close')
     def close_book(self, request, pk=None):
         try:
-            book_obj = ChequeBook.objects.get(pk=pk)
+            book_obj = scoped_get(request, ChequeBook, pk=pk)
             from_status = book_obj.status
             book = ChequeBookService().close_book(book_obj)
             AuditLogMixin().log_action(
@@ -315,7 +316,7 @@ class ChequeViewSet(viewsets.ViewSet):
     @action(detail=True, methods=['GET'], url_path='get')
     def get_one(self, request, pk=None):
         try:
-            cheque = Cheque.objects.prefetch_related('history').get(pk=pk)
+            cheque = scoped_queryset(request, Cheque, Cheque.objects.prefetch_related('history')).get(pk=pk)
             return Response(ChequeDetailSerializer(cheque).data)
         except Cheque.DoesNotExist:
             return Response({'error': 'Cheque not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
@@ -374,7 +375,7 @@ class ChequeViewSet(viewsets.ViewSet):
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update')
     def update_cheque(self, request, pk=None):
         try:
-            cheque = Cheque.objects.get(pk=pk)
+            cheque = scoped_get(request, Cheque, pk=pk)
         except Cheque.DoesNotExist:
             return Response({'error': 'Cheque not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
         try:
@@ -387,7 +388,7 @@ class ChequeViewSet(viewsets.ViewSet):
                     instance=cheque,
                     changes={'before': old_data},
                 )
-            return Response(ChequeDetailSerializer(Cheque.objects.get(pk=pk)).data)
+            return Response(ChequeDetailSerializer(scoped_get(request, Cheque, pk=pk)).data)
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
@@ -445,7 +446,7 @@ class ChequeViewSet(viewsets.ViewSet):
 
     def _do(self, request, pk, method, **kwargs):
         try:
-            cheque = Cheque.objects.get(pk=pk)
+            cheque = scoped_get(request, Cheque, pk=pk)
             from_status = cheque.status
             getattr(self._service, method)(cheque, **self._ctx(request), **kwargs)
             AuditLogMixin().log_action(
@@ -454,7 +455,7 @@ class ChequeViewSet(viewsets.ViewSet):
                 instance=cheque,
                 changes={'status': {'old': from_status, 'new': cheque.status}, **kwargs},
             )
-            return Response(ChequeDetailSerializer(Cheque.objects.get(pk=pk)).data)
+            return Response(ChequeDetailSerializer(scoped_get(request, Cheque, pk=pk)).data)
         except Cheque.DoesNotExist:
             return Response({'error': 'Cheque not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
         except Exception as e:
@@ -466,7 +467,7 @@ class ChequeViewSet(viewsets.ViewSet):
     def print_preview(self, request, pk=None):
         """Positioned field payload for the on-screen preview — no count increment."""
         try:
-            cheque = Cheque.objects.select_related('bank_account__bank').get(pk=pk)
+            cheque = scoped_queryset(request, Cheque, Cheque.objects.select_related('bank_account__bank')).get(pk=pk)
         except Cheque.DoesNotExist:
             return Response({'error': 'Cheque not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
         template = _resolve_template(cheque, request.query_params.get('template'))
@@ -480,7 +481,7 @@ class ChequeViewSet(viewsets.ViewSet):
     def print_cheque(self, request, pk=None):
         """First print → returns the overlay PDF, increments print_count, logs it."""
         try:
-            cheque = Cheque.objects.select_related('bank_account__bank').get(pk=pk)
+            cheque = scoped_queryset(request, Cheque, Cheque.objects.select_related('bank_account__bank')).get(pk=pk)
         except Cheque.DoesNotExist:
             return Response({'error': 'Cheque not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
         if (cheque.print_count or 0) > 0:
@@ -511,7 +512,7 @@ class ChequeViewSet(viewsets.ViewSet):
             return Response({'error': 'A reason is required to reprint a cheque.'},
                             status=STATUS.HTTP_400_BAD_REQUEST)
         try:
-            cheque = Cheque.objects.select_related('bank_account__bank').get(pk=pk)
+            cheque = scoped_queryset(request, Cheque, Cheque.objects.select_related('bank_account__bank')).get(pk=pk)
         except Cheque.DoesNotExist:
             return Response({'error': 'Cheque not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
         template = _resolve_template(cheque, request.data.get('template'))
@@ -533,7 +534,7 @@ class ChequeViewSet(viewsets.ViewSet):
     @action(detail=True, methods=['GET'], url_path='print-log')
     def print_log(self, request, pk=None):
         try:
-            cheque = Cheque.objects.get(pk=pk)
+            cheque = scoped_get(request, Cheque, pk=pk)
         except Cheque.DoesNotExist:
             return Response({'error': 'Cheque not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
         logs = cheque.print_logs.all()
@@ -625,7 +626,7 @@ class DepositSlipViewSet(viewsets.ViewSet):
     @action(detail=True, methods=['GET'], url_path='get')
     def get_one(self, request, pk=None):
         try:
-            return Response(DepositSlipSerializer(DepositSlip.objects.get(pk=pk)).data)
+            return Response(DepositSlipSerializer(scoped_get(request, DepositSlip, pk=pk)).data)
         except DepositSlip.DoesNotExist:
             return Response({'error': 'Deposit slip not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
 
@@ -649,7 +650,7 @@ class DepositSlipViewSet(viewsets.ViewSet):
     @action(detail=True, methods=['POST'], url_path='add-cheques')
     def add_cheques(self, request, pk=None):
         try:
-            slip = DepositSlip.objects.get(pk=pk)
+            slip = scoped_get(request, DepositSlip, pk=pk)
             cheque_ids = request.data.get('cheques', [])
             DepositSlipService().add_cheques(
                 slip, cheque_ids, user=request.user,

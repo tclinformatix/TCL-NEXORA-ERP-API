@@ -68,6 +68,7 @@ class AccountingMovementViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @require_hrm_permission('accounting-reports', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-accounting-movement', permission_classes=[IsAuthenticated])
     def fetch_accounting_movement(self, request):
         """
@@ -90,6 +91,7 @@ class AccountingMovementViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
+    @require_hrm_permission('accounting-reports', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-accounting-movement-journal-lines', permission_classes=[IsAuthenticated])
     def fetch_account_journal_lines(self, request):
         """
@@ -112,6 +114,7 @@ class AccountingMovementViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
         
+    @require_hrm_permission('accounting-reports', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-accounting-movement-journal-entry', permission_classes=[IsAuthenticated])
     def fetch_account_journal_entry(self, request):
         """

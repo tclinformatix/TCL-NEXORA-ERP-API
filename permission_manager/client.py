@@ -37,6 +37,8 @@ from django.core.cache import cache
 from typing import List, Dict, Optional, Set
 
 from authentication.http_session import get_session
+from authentication.service_signing import sign_headers
+from authentication.session_context import current_sid
 from authentication.local_cache import LocalTTLCache
 
 logger = logging.getLogger(__name__)
@@ -151,6 +153,10 @@ class PermissionError(Exception):
     def __str__(self):
         return f"PermissionError({self.status_code}): {self.message}"
     
+
+LOCAL_VERSION_TTL = 5
+_local_version_cache = LocalTTLCache(maxsize=4, ttl=LOCAL_VERSION_TTL)
+
 class HRMPermissionClient:
     """
     Client for communicating with HRM permission service
@@ -176,37 +182,6 @@ class HRMPermissionClient:
     CACHE_PREFIX_FEATURE_CHECK = "erp_perm_check"
     CACHE_PREFIX_USER_COMPANIES = "erp_perm_companies"
     
-    @staticmethod
-    def _generate_signature(service_name: str, timestamp: str, body: str) -> str:
-        """
-        Generate HMAC-SHA256 signature for service authentication
-        
-        Args:
-            service_name: Name of the requesting service
-            timestamp: Unix timestamp as string
-            body: JSON request body as string
-        
-        Returns:
-            Hexadecimal HMAC-SHA256 signature
-        """
-        try:
-            service_secret = settings.SERVICE_AUTH_SECRET
-            if not service_secret:
-                raise AttributeError("SERVICE_AUTH_SECRET not configured")
-            message = f"{service_name}:{timestamp}:{body}"
-            signature = hmac.new(
-                service_secret.encode('utf-8'),
-                message.encode('utf-8'),
-                hashlib.sha256
-            ).hexdigest()
-            
-            logger.debug(f"Generated signature for service: {service_name}")
-            return signature
-            
-        except Exception as e:
-            logger.error(f"Failed to generate signature: {str(e)}")
-            raise
-    
     @classmethod
     def _get_cache_key(cls, key_type: str, *args) -> str:
         """
@@ -219,7 +194,9 @@ class HRMPermissionClient:
         Returns:
             Cache key string
         """
-        key_components = [key_type] + [str(arg) for arg in args]
+        # Per login: a new login never reuses what an earlier one cached, and a
+        # logout leaves its entries unreachable (authentication/session_context).
+        key_components = [key_type, f"sid={current_sid()}"] + [str(arg) for arg in args]
         key_data = ":".join(key_components)
         # Full digest, not the first 16 hex chars: a collision here returns a
         # WRONG authorization decision rather than an error.
@@ -242,8 +219,16 @@ class HRMPermissionClient:
         PERMISSION_CACHE_TTL (5 min), without needing a webhook whose delivery
         we would have to guarantee.
         """
+        # Every permission check reads this. A few seconds in-process spares a
+        # remote Redis round trip per check; the staleness it adds is bounded
+        # by LOCAL_VERSION_TTL on top of VERSION_CACHE_TTL.
+        version = _local_version_cache.get(VERSION_CACHE_KEY)
+        if version is not None:
+            return version
+
         version = cache.get(VERSION_CACHE_KEY)
         if version is not None:
+            _local_version_cache.set(VERSION_CACHE_KEY, version, LOCAL_VERSION_TTL)
             return version
 
         last = cache.get(f"{VERSION_CACHE_KEY}:last")
@@ -264,6 +249,7 @@ class HRMPermissionClient:
 
             cache.set(VERSION_CACHE_KEY, version, VERSION_CACHE_TTL)
             cache.set(f"{VERSION_CACHE_KEY}:last", version, None)
+            _local_version_cache.set(VERSION_CACHE_KEY, version, LOCAL_VERSION_TTL)
             return version
         finally:
             if locked:
@@ -288,6 +274,7 @@ class HRMPermissionClient:
         # Feature-check entries are keyed by (user, feature, action, company) and
         # cannot be enumerated. Forcing a version refresh retires them instead.
         cache.delete(VERSION_CACHE_KEY)
+        _local_version_cache.clear()
         logger.info("Cleared ERP permission cache for user %s", user_id)
 
     @classmethod
@@ -312,21 +299,15 @@ class HRMPermissionClient:
             hrm_url = f"{settings.HRM_API_BASE_URL}service_permission/{endpoint}"
             
             # Prepare signed request
-            timestamp = str(time.time())
             body = json.dumps(data)
-            
-            signature = cls._generate_signature(
-                settings.SERVICE_NAME,
-                timestamp,
-                body
-            )
-            headers = {
+
+            if not settings.SERVICE_AUTH_SECRET:
+                raise AttributeError("SERVICE_AUTH_SECRET not configured")
+            headers = sign_headers(settings.SERVICE_NAME, settings.SERVICE_AUTH_SECRET, body)
+            headers.update({
                 'Content-Type': 'application/json',
-                'X-Service-Name': settings.SERVICE_NAME,
-                'X-Service-Signature': signature,
-                'X-Timestamp': timestamp,
                 'User-Agent': f'{settings.SERVICE_NAME}-PermissionClient/1.0'
-            }
+            })
             
             # Make request
             timeout = getattr(settings, 'PERMISSION_REQUEST_TIMEOUT', 10)

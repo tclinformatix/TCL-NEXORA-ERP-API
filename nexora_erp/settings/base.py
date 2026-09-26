@@ -35,6 +35,11 @@ def _as_list(env_value: str | None):
     return [x.strip() for x in env_value.split(",") if x.strip()]
 
 SECRET_KEY = os.environ.get('SECRET_KEY')
+if not SECRET_KEY:
+    # Never fall back to a built-in key: anyone who knows it can forge sessions
+    # (and, in HRM, login tokens).
+    from django.core.exceptions import ImproperlyConfigured
+    raise ImproperlyConfigured('SECRET_KEY is not set. Put a long random value in the .env file.')
 
 
 # Application definition
@@ -481,8 +486,27 @@ if not SERVICE_NAME or not SERVICE_AUTH_SECRET:
         "HRM's ALLOWED_SERVICES entry and SERVICE_AUTH_SECRET respectively."
     )
 
+def _env_flag(name, default):
+    value = os.environ.get(name)
+    if value is None or value.strip() == '':
+        return default
+    return value.strip().lower() in ('1', 'true', 'yes', 'on')
+
+
+# Accept service calls that carry only the old v1 signature (no nonce). Turn off
+# once HRM and ERP both run the v2 signer (authentication/service_signing.py).
+SERVICE_AUTH_ACCEPT_LEGACY = _env_flag('SERVICE_AUTH_ACCEPT_LEGACY', True)
+
+# Uploads of browser-executable or program files are refused before they are
+# stored (authentication/upload_guard.py); the defaults then handle the rest.
+FILE_UPLOAD_HANDLERS = [
+    'authentication.upload_guard.BlockedFileTypeUploadHandler',
+    'django.core.files.uploadhandler.MemoryFileUploadHandler',
+    'django.core.files.uploadhandler.TemporaryFileUploadHandler',
+]
+
 # CACHE TTLs and Timeouts (Seconds)
-AUTH_CACHE_TTL = int(os.environ.get('AUTH_CACHE_TTL'))
+AUTH_CACHE_TTL = int(os.environ.get('AUTH_CACHE_TTL') or 60)
 # Token validation runs inline on every uncached request. A long wait here parks
 # the worker, and when HRM is slow because the shared database is busy, parked
 # workers pile up and make it worse; environments have had this set to 85s.

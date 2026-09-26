@@ -15,6 +15,7 @@ from accounting.loan_management.serializers.loan_serializers import (
 )
 from accounting.loan_management.utils.loan_service import LoanService
 from permission_manager.decorators import require_hrm_permission
+from system_manager.utils.company_scope import scoped_get, scoped_queryset
 
 logger = logging.getLogger(__name__)
 
@@ -49,7 +50,7 @@ class LoanViewSet(viewsets.ViewSet):
     def get_one(self, request, pk=None):
         try:
             return Response(LoanDetailSerializer(
-                LoanAccount.objects.prefetch_related('schedule', 'accruals').get(pk=pk)).data)
+                scoped_queryset(request, LoanAccount, LoanAccount.objects.prefetch_related('schedule', 'accruals')).get(pk=pk)).data)
         except LoanAccount.DoesNotExist:
             return Response({'error': 'Loan not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
 
@@ -90,9 +91,9 @@ class LoanViewSet(viewsets.ViewSet):
 
     def _do(self, request, pk, method, **kwargs):
         try:
-            loan = LoanAccount.objects.get(pk=pk)
+            loan = scoped_get(request, LoanAccount, pk=pk)
             self._service.__getattribute__(method)(loan, employee=get_acting_employee(request), **kwargs)
-            return Response(LoanDetailSerializer(LoanAccount.objects.get(pk=pk)).data)
+            return Response(LoanDetailSerializer(scoped_get(request, LoanAccount, pk=pk)).data)
         except LoanAccount.DoesNotExist:
             return Response({'error': 'Loan not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
         except Exception as e:

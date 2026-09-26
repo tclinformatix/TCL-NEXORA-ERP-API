@@ -39,6 +39,7 @@ class CostCenterTypeViewSet(viewsets.ViewSet):
             logger.error('cost center type fetch failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @require_hrm_permission('accounting-configuration', 'create')
     @action(detail=False, methods=['POST'], url_path='create', permission_classes=[IsAuthenticated])
     def create_type(self, request):
         try:
@@ -51,6 +52,7 @@ class CostCenterTypeViewSet(viewsets.ViewSet):
             logger.error('cost center type create failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @require_hrm_permission('accounting-configuration', 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update', permission_classes=[IsAuthenticated])
     def update_type(self, request, pk=None):
         try:
@@ -67,6 +69,7 @@ class CostCenterTypeViewSet(viewsets.ViewSet):
             logger.error('cost center type update failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @require_hrm_permission('accounting-configuration', 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete', permission_classes=[IsAuthenticated])
     def delete_type(self, request, pk=None):
         try:
@@ -166,6 +169,7 @@ class CostCenterViewSet(AuditLogMixin, viewsets.ViewSet):
             logger.error('cost center create failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @require_hrm_permission('accounting-configuration', 'update')
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update', permission_classes=[IsAuthenticated])
     @transaction.atomic
     def update_center(self, request, pk=None):
@@ -195,6 +199,7 @@ class CostCenterViewSet(AuditLogMixin, viewsets.ViewSet):
             logger.error('cost center update failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @require_hrm_permission('accounting-configuration', 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete', permission_classes=[IsAuthenticated])
     def delete_center(self, request, pk=None):
         try:
@@ -211,6 +216,7 @@ class CostCenterViewSet(AuditLogMixin, viewsets.ViewSet):
             return Response({'error': 'Cost center is referenced by transactions and cannot be deleted; '
                                       'deactivate it instead.'}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    @require_hrm_permission('accounting-configuration', 'update')
     @action(detail=True, methods=['POST'], url_path='deactivate', permission_classes=[IsAuthenticated])
     def deactivate_center(self, request, pk=None):
         try:

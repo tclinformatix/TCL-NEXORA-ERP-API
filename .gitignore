@@ -155,3 +155,9 @@ Media_Files/
 # Logs
 logs/
 *.log
+
+# Database dumps and exports never belong in git
+*.sql
+*.sql.gz
+*.dump
+*.dump.gz

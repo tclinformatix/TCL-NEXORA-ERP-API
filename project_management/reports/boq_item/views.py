@@ -5,6 +5,7 @@ from rest_framework.response import Response
 from rest_framework.exceptions import ValidationError
 
 from authentication.permissions import IsAuthenticated
+from permission_manager.decorators import require_hrm_permission
 from system_manager.error_flattener import flatten_error
 from project_management.reports.boq_item.utils import BOQBudgetingItemAndHeaderExportUtils
 import logging
@@ -18,6 +19,7 @@ class BOQItemStatementReportViewSet(viewsets.ViewSet):
     def export_utils(self):
         return BOQBudgetingItemAndHeaderExportUtils(self.request)
 
+    @require_hrm_permission('boq-items', 'view')
     @action(detail=False, methods=['GET'], url_path='pdf', permission_classes=[IsAuthenticated])
     def export_boq_item_statement_pdf(self, request):
         try:

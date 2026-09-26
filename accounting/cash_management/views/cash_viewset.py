@@ -20,6 +20,7 @@ from system_manager.utils.user_access_service_utils import UserAccessServiceUtil
 from snapshot.serializers import CompanyModelSnapshotListSerializer
 from django.db.models import Q,F
 from permission_manager.decorators import require_hrm_permission
+from system_manager.utils.company_scope import scoped_get
 
 logger = logging.getLogger(__name__)
 
@@ -65,7 +66,7 @@ class CashManagementViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='bank-position')
     def bank_position(self, request):
         try:
-            acc = BankAccount.objects.get(pk=request.query_params['bank_account'])
+            acc = scoped_get(request, BankAccount, pk=request.query_params['bank_account'])
             return Response(self._service.bank_position(acc, request.query_params.get('as_of')))
         except BankAccount.DoesNotExist:
             return Response({'error': 'Bank account not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
@@ -79,7 +80,7 @@ class CashManagementViewSet(viewsets.ViewSet):
             company_id = request.query_params.get('company_id')
             if not company_id:
                 return Response({'error':'Company ID is required'},status=STATUS.HTTP_400_BAD_REQUEST)
-            company = CompanyModelSnapShot.objects.get(pk=company_id)
+            company = scoped_get(request, CompanyModelSnapShot, pk=company_id)
             data = self._service.company_position(company, request.query_params.get('as_of'))
             page = self.paginator.paginate_queryset(data.get('accounts', []), request)
             if page is not None:
@@ -106,7 +107,7 @@ class CashManagementViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='concentration')
     def concentration(self, request):
         try:
-            company = CompanyModelSnapShot.objects.get(pk=request.query_params['company'])
+            company = scoped_get(request, CompanyModelSnapShot, pk=request.query_params['company'])
             return Response({'results': self._service.concentration(company, request.query_params.get('as_of'))})
         except CompanyModelSnapShot.DoesNotExist:
             return Response({'error': 'Company not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
@@ -115,7 +116,7 @@ class CashManagementViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['POST'], url_path='restrict')
     def restrict(self, request):
         try:
-            acc = BankAccount.objects.get(pk=request.data['bank_account'])
+            acc = scoped_get(request, BankAccount, pk=request.data['bank_account'])
             tag = RestrictedCashTag.objects.create(
                 bank_account=acc, reason=request.data.get('reason', ''),
                 amount=request.data['amount'], release_date=request.data.get('release_date'),
@@ -141,7 +142,7 @@ class CashManagementViewSet(viewsets.ViewSet):
     @action(detail=True, methods=['POST'], url_path='release-restriction')
     def release_restriction(self, request, pk=None):
         try:
-            tag = RestrictedCashTag.objects.get(pk=pk)
+            tag = scoped_get(request, RestrictedCashTag, pk=pk)
             tag.is_active = False
             tag.save(update_fields=['is_active'])
             AuditLogMixin().log_action(

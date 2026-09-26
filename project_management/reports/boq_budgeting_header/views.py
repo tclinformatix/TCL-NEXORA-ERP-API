@@ -7,6 +7,7 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 
 from authentication.permissions import IsAuthenticated
+from permission_manager.decorators import require_hrm_permission
 from project_management.budgeting_and_estimation.boq_budgeting_header.utils import BOQBudgetingHeaderUtils
 from project_management.budgeting_and_estimation.models import BOQBudgetingHeader
 from project_management.reports.boq_budgeting_header.budget_versioning_breakdown.pdf_export_utils import (
@@ -23,6 +24,7 @@ class BOQBudgetingHeaderReportViewSet(viewsets.ViewSet):
     def _header_utils(self):
         return BOQBudgetingHeaderUtils(self.request)
 
+    @require_hrm_permission('budget-management', 'view')
     @action(detail=False, methods=['GET'], url_path='version-breakdown/pdf', permission_classes=[IsAuthenticated])
     def export_version_breakdown_pdf(self, request):
         try:

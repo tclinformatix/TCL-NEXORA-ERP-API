@@ -20,6 +20,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from sync_consumer.authentication import ServiceAuthentication
+from sync_consumer.authentication import IsVerifiedService
 
 from .registry import load_all_permission_modules, snapshot
 
@@ -39,7 +40,7 @@ class PermissionRegistryView(APIView):
     """
 
     authentication_classes = [ServiceAuthentication]
-    permission_classes = [AllowAny]  # the signature is the authorisation
+    permission_classes = [IsVerifiedService]  # the signature is the authorisation
 
     # The default throttles read the Redis cache in `initial()`, before this
     # view runs at all. A cache outage therefore raised ConnectionInterrupted —

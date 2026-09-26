@@ -74,6 +74,7 @@ from accounting.payroll_accounting.utils.posting_reversal_service import (
 from accounting.payroll_accounting.utils.posting_support import entry_debit_total
 
 from .authentication import ServiceAuthentication
+from sync_consumer.authentication import IsVerifiedService
 
 logger = logging.getLogger(__name__)
 
@@ -199,7 +200,7 @@ class HRMPayrollBaseView(APIView):
     authentication_classes = [ServiceAuthentication]
     # HMAC service auth is the security control here — the project default IsAuthenticated
     # would 403 a service call, which has no ERP user session. Same as WebhookReceiverView.
-    permission_classes = [AllowAny]
+    permission_classes = [IsVerifiedService]
 
     # Named by the subclass so failures are greppable to one endpoint.
     log_label = 'hrm-payroll'

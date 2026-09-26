@@ -14,6 +14,8 @@ class PermissionVersionRefreshTests(TestCase):
 
     def setUp(self):
         cache.clear()
+        # The version also sits in a few-second in-process layer.
+        permission_client._local_version_cache.clear()
 
     def test_while_another_worker_refreshes_the_last_version_is_used(self):
         cache.set(f'{permission_client.VERSION_CACHE_KEY}:last', 4, None)

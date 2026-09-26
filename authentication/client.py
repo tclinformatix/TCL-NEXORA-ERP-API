@@ -32,6 +32,8 @@ from django.conf import settings
 from django.core.cache import cache
 
 from .http_session import get_session
+from .service_signing import sign_headers
+from .session_context import is_sid_revoked
 from .local_cache import LocalTTLCache
 
 # Configure logging for authentication events
@@ -114,53 +116,6 @@ class HRMAuthClient:
         All methods are thread-safe and can be called concurrently from
         multiple threads or processes.
     """
-    
-    @staticmethod
-    def _generate_signature(service_name, timestamp, body):
-        """
-        Generate HMAC-SHA256 signature for service authentication
-        
-        This method creates a secure signature that proves the request originates
-        from an authorized service. The signature is generated using the formula:
-        HMAC-SHA256(service_secret, "service_name:timestamp:body")
-        
-        Args:
-            service_name (str): Name of the requesting service
-            timestamp (str): Unix timestamp as string
-            body (str): JSON request body as string
-        
-        Returns:
-            str: Hexadecimal HMAC-SHA256 signature
-        
-        Raises:
-            AttributeError: If SERVICE_AUTH_SECRET is not configured
-            
-        Security Notes:
-            - The signature includes timestamp to prevent replay attacks
-            - The entire request body is included to ensure integrity
-            - Uses constant-time comparison on receiving end to prevent timing attacks
-        """
-        try:
-            service_secret = settings.SERVICE_AUTH_SECRET
-            if not service_secret:
-                raise AttributeError("SERVICE_AUTH_SECRET not configured")
-            
-            # Create message string: service_name:timestamp:body
-            message = f"{service_name}:{timestamp}:{body}"
-            
-            # Generate HMAC-SHA256 signature
-            signature = hmac.new(
-                service_secret.encode('utf-8'),
-                message.encode('utf-8'),
-                hashlib.sha256
-            ).hexdigest()
-            
-            logger.debug(f"Generated signature for service: {service_name}")
-            return signature
-            
-        except Exception as e:
-            logger.error(f"Failed to generate signature: {str(e)}")
-            raise
     
     @staticmethod
     def _get_cache_key(token):
@@ -272,6 +227,12 @@ class HRMAuthClient:
 
         cached_result = cache.get(cache_key)
 
+        if cached_result and is_sid_revoked(cached_result.get('sid')):
+            # HRM told us this login ended; its cached validation must not
+            # outlive the logout.
+            cache.delete(cache_key)
+            raise AuthenticationError("Your session has ended. Please sign in again.", 401)
+
         if cached_result:
             logger.debug(f"Authentication cache hit for user: {cached_result.get('username', 'unknown')}")
             _local_auth_cache.set(cache_key, cached_result, cls._cache_ttl_for(token, LOCAL_AUTH_CACHE_TTL))
@@ -281,28 +242,18 @@ class HRMAuthClient:
         
         # Step 2: Prepare request to HRM service
         try:
-            # Generate current timestamp for request
-            timestamp = str(time.time())
-            
             # Prepare request body
             request_data = {"token": token}
             body = json.dumps(request_data)
-            
-            # Generate HMAC signature for service authentication
-            signature = cls._generate_signature(
-                settings.SERVICE_NAME,
-                timestamp,
-                body
-            )
-            
-            # Prepare request headers
-            headers = {
+
+            if not settings.SERVICE_AUTH_SECRET:
+                raise AttributeError("SERVICE_AUTH_SECRET not configured")
+            # HMAC signature (v1 + v2) for service authentication
+            headers = sign_headers(settings.SERVICE_NAME, settings.SERVICE_AUTH_SECRET, body)
+            headers.update({
                 'Content-Type': 'application/json',
-                'X-Service-Name': settings.SERVICE_NAME,
-                'X-Service-Signature': signature,
-                'X-Timestamp': timestamp,
                 'User-Agent': f'{settings.SERVICE_NAME}-AuthClient/1.0'
-            }
+            })
             
         except Exception as e:
             logger.error(f"Failed to prepare authentication request: {str(e)}")
@@ -362,9 +313,21 @@ class HRMAuthClient:
                     if missing_fields:
                         logger.error(f"HRM service response missing required fields: {missing_fields}")
                         raise AuthenticationError("Authentication service returned incomplete data", 503)
+
+                    # HRM refuses these itself; checked again so an older HRM
+                    # cannot hand a blocked or deactivated login to ERP.
+                    if result.get('is_blocked') or result.get('is_active') is False:
+                        raise AuthenticationError("User not found or inactive", 401)
+                    if is_sid_revoked(result.get('sid')):
+                        raise AuthenticationError("Your session has ended. Please sign in again.", 401)
                     
-                    # Cache successful validation result, never past the token's own expiry
-                    cache_ttl = cls._cache_ttl_for(token, getattr(settings, 'AUTH_CACHE_TTL', 300))
+                    # Cache successful validation result, never past the token's own
+                    # expiry, and briefly: a block or password change in HRM must
+                    # reach ERP within a minute.
+                    cache_ttl = cls._cache_ttl_for(token, min(
+                        getattr(settings, 'AUTH_CACHE_TTL', 60) or 60,
+                        getattr(settings, 'AUTH_CACHE_MAX_TTL', 60),
+                    ))
                     if cache_ttl > 0:
                         cache.set(cache_key, result, cache_ttl)
                         _local_auth_cache.set(cache_key, result, min(cache_ttl, LOCAL_AUTH_CACHE_TTL))

@@ -1,10 +1,9 @@
-import hmac
-import hashlib
-import time
 import logging
-from django.conf import settings
 from rest_framework.authentication import BaseAuthentication
 from rest_framework.exceptions import AuthenticationFailed
+from rest_framework.permissions import BasePermission
+
+from authentication.service_signing import ServiceSignatureError, verify_request
 
 logger = logging.getLogger(__name__)
 
@@ -28,65 +27,29 @@ class ServiceAuthentication(BaseAuthentication):
             request: Django request object
             
         Returns:
-            tuple: (None, None) if valid
+            tuple: (None, SERVICE_AUTH) if valid
             
         Raises:
             AuthenticationFailed: If validation fails
         """
-        # Extract authentication headers
-        service_name = request.headers.get('X-Service-Name')
-        service_signature = request.headers.get('X-Service-Signature')
-        timestamp = request.headers.get('X-Timestamp')
-        
-        # Validate required headers
-        if not all([service_name, service_signature, timestamp]):
-            logger.warning("Webhook auth failed: Missing headers")
-            raise AuthenticationFailed('Missing authentication headers')
-        
-        # Validate timestamp (prevent replay attacks)
         try:
-            request_time = float(timestamp)
-            current_time = time.time()
-            time_diff = abs(current_time - request_time)
-            
-            if time_diff > 300:  # 5 minutes
-                logger.warning(f"Webhook auth failed: Expired request. Time diff: {time_diff}s")
-                raise AuthenticationFailed('Request expired')
-        except (ValueError, TypeError):
-            logger.warning("Webhook auth failed: Invalid timestamp")
-            raise AuthenticationFailed('Invalid timestamp')
-        
-        # Verify service is whitelisted
-        allowed_services = getattr(settings, 'ALLOWED_SERVICES', [])
-        if service_name not in allowed_services:
-            logger.warning(f"Webhook auth failed: Unauthorized service: {service_name}")
-            raise AuthenticationFailed('Unauthorized service')
-        
-        # Validate HMAC signature
-        service_secret = getattr(settings, 'SERVICE_AUTH_SECRET', '')
-        
-        if not service_secret:
-            logger.error("SERVICE_AUTH_SECRET not configured")
-            raise AuthenticationFailed('Service configuration error')
-        
-        try:
-            request_body = request.body.decode('utf-8')
-        except UnicodeDecodeError:
-            logger.warning("Webhook auth failed: Invalid request body encoding")
-            raise AuthenticationFailed('Invalid request body')
-        
-        # Generate expected signature
-        message = f"{service_name}:{timestamp}:{request_body}"
-        expected_signature = hmac.new(
-            service_secret.encode(),
-            message.encode(),
-            hashlib.sha256
-        ).hexdigest()
-        
-        # Constant-time comparison to prevent timing attacks
-        if not hmac.compare_digest(service_signature, expected_signature):
-            logger.warning(f"Webhook auth failed: Invalid signature from {service_name}")
-            raise AuthenticationFailed('Invalid signature')
-        
-        logger.info(f"Webhook auth successful from service: {service_name}")
-        return (None, None)
+            service_name = verify_request(request)
+        except ServiceSignatureError as e:
+            logger.warning("Webhook auth failed: %s", e)
+            raise AuthenticationFailed(str(e))
+
+        logger.debug(f"Webhook auth successful from service: {service_name}")
+        request.service_name = service_name
+        # No user object for a service; request.auth marks the request as one.
+        return (None, SERVICE_AUTH)
+
+
+# request.auth for a request authenticated by ServiceAuthentication.
+SERVICE_AUTH = 'service'
+
+
+class IsVerifiedService(BasePermission):
+    """Only a request that passed ServiceAuthentication."""
+
+    def has_permission(self, request, view):
+        return getattr(request, 'auth', None) == SERVICE_AUTH

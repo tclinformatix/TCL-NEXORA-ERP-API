@@ -15,6 +15,7 @@ from audit.utils import get_model_class_history
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from permission_manager.decorators import require_hrm_permission
 import logging
+from system_manager.utils.company_scope import scoped_get
 
 logger = logging.getLogger(__name__)
 
@@ -167,7 +168,7 @@ class AccountViewSet(viewsets.ViewSet):
     def get_account(self, request, pk):
         """Get specific account with full details"""
         try:
-            account_obj = Account.objects.get(pk=pk)
+            account_obj = scoped_get(request, Account, pk=pk)
             data = self.account_utils.get_particular_account(account_obj)
             return Response(
                 data,

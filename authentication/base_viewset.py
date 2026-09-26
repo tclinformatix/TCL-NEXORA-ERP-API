@@ -96,11 +96,11 @@ class BaseViewSet(viewsets.ModelViewSet):
             filter_kwargs = {self.company_field: company}
             filtered_queryset = queryset.filter(**filter_kwargs)
             
-            logger.info(f"HRM user {user.username} filtered to company: {company.id}")
+            logger.debug(f"HRM user {user.username} filtered to company: {company.id}")
             return filtered_queryset
         
         # Django auth users see all data (no company restriction)
-        logger.info(f"Django auth user {user.username} accessing all data")
+        logger.debug(f"Django auth user {user.username} accessing all data")
         return queryset
     
     def perform_create(self, serializer):

@@ -15,6 +15,7 @@ from accounting.trade_finance.serializers.trade_finance_serializers import (
 )
 from accounting.trade_finance.utils.trade_finance_service import LCService, BGService
 from permission_manager.decorators import require_hrm_permission
+from system_manager.utils.company_scope import scoped_get, scoped_queryset
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +53,7 @@ class LetterOfCreditViewSet(_Pager, viewsets.ViewSet):
     def get_one(self, request, pk=None):
         try:
             return Response(LCDetailSerializer(
-                LetterOfCredit.objects.prefetch_related('amendments', 'shipments').get(pk=pk)).data)
+                scoped_queryset(request, LetterOfCredit, LetterOfCredit.objects.prefetch_related('amendments', 'shipments')).get(pk=pk)).data)
         except LetterOfCredit.DoesNotExist:
             return Response({'error': 'LC not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
 
@@ -97,9 +98,9 @@ class LetterOfCreditViewSet(_Pager, viewsets.ViewSet):
 
     def _do(self, request, pk, method, **kwargs):
         try:
-            lc = LetterOfCredit.objects.get(pk=pk)
+            lc = scoped_get(request, LetterOfCredit, pk=pk)
             self._service.__getattribute__(method)(lc, employee=get_acting_employee(request), **kwargs)
-            return Response(LCDetailSerializer(LetterOfCredit.objects.get(pk=pk)).data)
+            return Response(LCDetailSerializer(scoped_get(request, LetterOfCredit, pk=pk)).data)
         except LetterOfCredit.DoesNotExist:
             return Response({'error': 'LC not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
         except Exception as e:
@@ -131,7 +132,7 @@ class BankGuaranteeViewSet(_Pager, viewsets.ViewSet):
     def get_one(self, request, pk=None):
         try:
             return Response(BGDetailSerializer(
-                BankGuarantee.objects.prefetch_related('claims').get(pk=pk)).data)
+                scoped_queryset(request, BankGuarantee, BankGuarantee.objects.prefetch_related('claims')).get(pk=pk)).data)
         except BankGuarantee.DoesNotExist:
             return Response({'error': 'Guarantee not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
 
@@ -161,9 +162,9 @@ class BankGuaranteeViewSet(_Pager, viewsets.ViewSet):
 
     def _do(self, request, pk, method, **kwargs):
         try:
-            bg = BankGuarantee.objects.get(pk=pk)
+            bg = scoped_get(request, BankGuarantee, pk=pk)
             self._service.__getattribute__(method)(bg, employee=get_acting_employee(request), **kwargs)
-            return Response(BGDetailSerializer(BankGuarantee.objects.get(pk=pk)).data)
+            return Response(BGDetailSerializer(scoped_get(request, BankGuarantee, pk=pk)).data)
         except BankGuarantee.DoesNotExist:
             return Response({'error': 'Guarantee not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
         except Exception as e:

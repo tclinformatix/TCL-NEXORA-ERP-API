@@ -25,6 +25,7 @@ from accounting.bank_management.utils.request_context import get_acting_employee
 from accounting.bank_management.utils.history_service import BankHistoryService
 from snapshot.serializers import CompanyModelSnapshotListSerializer
 from permission_manager.decorators import require_hrm_permission
+from system_manager.utils.company_scope import company_accessible, scoped_get, scoped_queryset
 logger = logging.getLogger(__name__)
 
 # Every list and lookup in this module reads alphabetically: a user scanning for
@@ -92,6 +93,9 @@ class BankViewSet(viewsets.ViewSet):
         company = request.query_params.get('company_id')
         if not company:
             return Response({'error':"Company ID is required"},status=STATUS.HTTP_400_BAD_REQUEST)
+        if not company_accessible(request, company):
+            return Response({'error': 'You do not have access to this company.'},
+                            status=STATUS.HTTP_403_FORBIDDEN)
         # `branch_count` drives the hub's nudge to register branches — see
         # BankSerializer. Branches stay optional; the count only makes their
         # absence visible.
@@ -115,13 +119,16 @@ class BankViewSet(viewsets.ViewSet):
     @action(detail=True, methods=['GET'], url_path='get')
     def get_one(self, request, pk=None):
         try:
-            return Response(BankSerializer(Bank.objects.get(pk=pk)).data)
+            return Response(BankSerializer(scoped_get(request, Bank, pk=pk)).data)
         except Bank.DoesNotExist:
             return Response({'error': 'Bank not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
 
     @require_hrm_permission('bank-management', 'create')
     @action(detail=False, methods=['POST'], url_path='create')
     def create_bank(self, request):
+        if not company_accessible(request, request.data.get('company')):
+            return Response({'error': 'You do not have access to this company.'},
+                            status=STATUS.HTTP_403_FORBIDDEN)
         try:
             ser = BankSerializer(data=request.data)
             ser.is_valid(raise_exception=True)
@@ -144,7 +151,10 @@ class BankViewSet(viewsets.ViewSet):
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update')
     def update_bank(self, request, pk=None):
         try:
-            bank = Bank.objects.get(pk=pk)
+            bank = scoped_get(request, Bank, pk=pk)
+            if 'company' in request.data and not company_accessible(request, request.data.get('company')):
+                return Response({'error': 'You do not have access to this company.'},
+                                status=STATUS.HTTP_403_FORBIDDEN)
             old_data = BankSerializer(bank).data
             ser = BankSerializer(bank, data=request.data, partial=True)
             ser.is_valid(raise_exception=True)
@@ -364,8 +374,8 @@ class BankAccountViewSet(viewsets.ViewSet):
     @action(detail=True, methods=['GET'], url_path='get')
     def get_one(self, request, pk=None):
         try:
-            acc = BankAccount.objects.select_related(
-                'bank', 'currency', 'tagged_ledger_account').get(pk=pk)
+            acc = scoped_queryset(request, BankAccount, BankAccount.objects.select_related(
+                'bank', 'currency', 'tagged_ledger_account')).get(pk=pk)
             return Response(BankAccountDetailSerializer(acc).data)
         except BankAccount.DoesNotExist:
             return Response({'error': 'Bank account not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
@@ -395,7 +405,7 @@ class BankAccountViewSet(viewsets.ViewSet):
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update')
     def update_account(self, request, pk=None):
         try:
-            acc = BankAccount.objects.get(pk=pk)
+            acc = scoped_get(request, BankAccount, pk=pk)
             old_data = BankAccountDetailSerializer(acc).data
             ser = BankAccountDetailSerializer(acc, data=request.data, partial=True)
             ser.is_valid(raise_exception=True)
@@ -419,7 +429,7 @@ class BankAccountViewSet(viewsets.ViewSet):
     @action(detail=True, methods=['POST'], url_path='change-status')
     def change_status(self, request, pk=None):
         try:
-            acc = BankAccount.objects.get(pk=pk)
+            acc = scoped_get(request, BankAccount, pk=pk)
             to_status = request.data.get('status')
             if not to_status:
                 return Response({'error': 'status is required.'}, status=STATUS.HTTP_400_BAD_REQUEST)
@@ -443,7 +453,7 @@ class BankAccountViewSet(viewsets.ViewSet):
     @action(detail=True, methods=['GET'], url_path='gl-balance')
     def gl_balance(self, request, pk=None):
         try:
-            acc = BankAccount.objects.select_related('tagged_ledger_account').get(pk=pk)
+            acc = scoped_queryset(request, BankAccount, BankAccount.objects.select_related('tagged_ledger_account')).get(pk=pk)
             as_of = request.query_params.get('as_of')
             summary = self._service.get_gl_balance_summary(acc, as_of=as_of)
             tla = acc.tagged_ledger_account
@@ -469,7 +479,7 @@ class BankAccountViewSet(viewsets.ViewSet):
     @require_hrm_permission('bank-accounts', 'audit-view')
     @action(detail=True, methods=['GET'], url_path='status-history')
     def status_history(self, request, pk=None):
-        qs = BankAccount.objects.get(pk=pk).status_history.all()
+        qs = scoped_get(request, BankAccount, pk=pk).status_history.all()
         return Response({'results': BankAccountStatusHistorySerializer(qs, many=True).data})
 
     # ── history ──────────────────────────────────────────────────────────────
@@ -525,6 +535,9 @@ class TreasuryConfigViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='get')
     def get_config(self, request):
         company_id = request.query_params.get('company')
+        if not company_accessible(request, company_id):
+            return Response({'error': 'No treasury config for this company.'},
+                            status=STATUS.HTTP_404_NOT_FOUND)
         cfg = TreasuryAccountingConfig.objects.filter(company_id=company_id).first()
         if not cfg:
             return Response({'error': 'No treasury config for this company.'},
@@ -534,6 +547,9 @@ class TreasuryConfigViewSet(viewsets.ViewSet):
     @require_hrm_permission('bank-management', 'create')
     @action(detail=False, methods=['POST'], url_path='create')
     def create_config(self, request):
+        if not company_accessible(request, request.data.get('company')):
+            return Response({'error': 'You do not have access to this company.'},
+                            status=STATUS.HTTP_403_FORBIDDEN)
         try:
             ser = TreasuryAccountingConfigSerializer(data=request.data)
             ser.is_valid(raise_exception=True)
@@ -552,7 +568,12 @@ class TreasuryConfigViewSet(viewsets.ViewSet):
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update')
     def update_config(self, request, pk=None):
         try:
-            cfg = TreasuryAccountingConfig.objects.get(pk=pk)
+            cfg = scoped_get(request, TreasuryAccountingConfig, pk=pk)
+            # `company` is writable on this serializer; it must not move the
+            # config into a company the caller cannot act in.
+            if 'company' in request.data and not company_accessible(request, request.data.get('company')):
+                return Response({'error': 'You do not have access to this company.'},
+                                status=STATUS.HTTP_403_FORBIDDEN)
             old_data = {f: str(getattr(cfg, f, '')) for f in request.data.keys() if hasattr(cfg, f)}
             ser = TreasuryAccountingConfigSerializer(cfg, data=request.data, partial=True)
             ser.is_valid(raise_exception=True)
