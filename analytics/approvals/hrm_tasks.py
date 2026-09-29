@@ -29,6 +29,7 @@ drift:
     payroll_payment_collection         service_payroll/utils/utils_payroll_payment_collection/..._signatory_handler.py
     employee_resignation               employee/utils/utils_employee_resignation/utils_signatory_handler.py
     employee_termination               employee/utils/utils_employee_termination/utils_signatory_handler.py
+    employee_working_location_transfer employee/utils/utils_employee_working_location_transfer/utils_signatory_handler.py
 
 Two things about them differ from the ERP-native templates and both matter:
 
@@ -67,6 +68,8 @@ LINKS = {
         'offboarding/employee-resignation-management/{id}?company={company_id}',
     'employee_termination':
         'offboarding/employee-termination-management/{id}?company={company_id}',
+    'employee_working_location_transfer':
+        'employees/employee-working-location-transfer-management/{id}?company={company_id}',
 }
 
 #: Every bridged workflow stays in ERP's `HR` module. The panel's per-page group
@@ -90,6 +93,8 @@ SUBTITLE_FIELDS = {
     # The submitter of a termination is HR, so the row's title names HR; the
     # employee being terminated has to come from the payload.
     'employee_termination': ('employee_name', 'termination_type', 'last_working_day'),
+    # HR may be the submitter here too, so the employee comes from the payload.
+    'employee_working_location_transfer': ('employee_name', 'transferred_location', 'transfer_date'),
 }
 
 #: How a payload key is worded when it reaches the reader.
@@ -106,6 +111,8 @@ FIELD_LABELS = {
     'termination_type': None,
     'employee_name': 'Employee',
     'last_working_day': 'Last day',
+    'transferred_location': 'To',
+    'transfer_date': 'Effective',
 }
 
 
