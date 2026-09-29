@@ -80,6 +80,10 @@ INSTALLED_APPS = [
     # land in the permission registry that HRM grants from.
     'analytics',
 
+    # The AI assistant's read-only door into `analytics.core`'s governed
+    # providers. No models. See `ai_access/views.py`.
+    'ai_access',
+
     'accounting',
     'accounting.bank_management',
     'accounting.cheque_management',

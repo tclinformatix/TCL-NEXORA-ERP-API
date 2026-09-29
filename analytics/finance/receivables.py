@@ -29,7 +29,7 @@ from accounting.reports.base.gl import AccountTree
 
 from analytics.core.cache import DOMAIN_CONFIG, DOMAIN_LEDGER, TTL_SERIES
 from analytics.core.money import ZERO, money, present, ratio, to_decimal
-from analytics.core.provider import register
+from analytics.core.provider import AIMetric, register
 
 from .base import TOP_N, FinanceProvider
 
@@ -44,6 +44,19 @@ class ArByPartyProvider(FinanceProvider):
     widget = 'finance.ar_by_party'
     cache_domains = (DOMAIN_LEDGER, DOMAIN_CONFIG)
     cache_ttl = TTL_SERIES
+
+    ai_summary = (
+        'The accounts-receivable control balance split by party -- not an '
+        'ageing (this system has no sales invoice to age), but how long ago '
+        'each party\'s oldest posting landed on the control account.'
+    )
+    ai_metrics = (
+        AIMetric('total', unit='amount'),
+        AIMetric('party_count', unit='count'),
+        AIMetric('account_count', unit='count'),
+        AIMetric('ageing_available', unit='boolean'),
+    )
+    ai_list_field = 'rows'
 
     def build(self):
         refusal = self.guard(available=False, rows=[], total=None)

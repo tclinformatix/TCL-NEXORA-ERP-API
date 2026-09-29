@@ -33,7 +33,7 @@ from accounting.cash_management.utils.cash_position_service import CashPositionS
 
 from analytics.core.cache import DOMAIN_CASH, DOMAIN_CONFIG, TTL_LIVE, TTL_TODAY
 from analytics.core.money import ZERO, money, ratio, to_decimal
-from analytics.core.provider import register
+from analytics.core.provider import AIMetric, register
 
 from .base import FEATURE_CASH_MANAGEMENT, FinanceProvider
 
@@ -69,6 +69,23 @@ class CashPositionProvider(LiquidityProvider):
 
     key = 'finance.cash_position'
     widget = 'finance.cash_position'
+
+    ai_summary = (
+        'Cash position by bank account, as at now: GL balance, restricted '
+        'cash and what is actually available.'
+    )
+    # Names are chosen for what they mean, not the literal `totals.*` path
+    # they come from -- `total`/`available` collide with other datasets'
+    # vocabulary and `totals` itself is not a top-level key.
+    ai_metrics = (
+        AIMetric('gl_balance', unit='amount', definition_key='finance.cash_position.gl_balance'),
+        AIMetric('restricted', unit='amount'),
+        AIMetric('outstanding_cheques', unit='amount'),
+        AIMetric('available', unit='amount', definition_key='finance.cash_position.available'),
+        AIMetric('concentration_pct', unit='percent'),
+        AIMetric('concentrated', unit='boolean'),
+    )
+    ai_list_field = 'rows'
 
     def build(self):
         refusal = self.guard(rows=[], totals=None)
@@ -161,6 +178,19 @@ class CashForecastProvider(LiquidityProvider):
     key = 'finance.cash_forecast'
     widget = 'finance.cash_forecast'
     cache_ttl = TTL_LIVE
+
+    ai_summary = (
+        'The most recent generated cash forecast, read back as it was left: '
+        'opening and projected closing balance, and the date cover runs out '
+        'if it goes negative within the horizon.'
+    )
+    ai_metrics = (
+        AIMetric('opening_balance', unit='amount'),
+        AIMetric('closing_balance', unit='amount'),
+        AIMetric('horizon', unit='days'),
+        AIMetric('stale_days', unit='days'),
+        AIMetric('runway_days', unit='days'),
+    )
 
     def build(self):
         refusal = self.guard(buckets=[])

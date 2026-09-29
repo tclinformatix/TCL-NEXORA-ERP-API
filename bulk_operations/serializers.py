@@ -64,6 +64,7 @@ class BulkUploadJobListSerializer(serializers.ModelSerializer):
             'total_rows', 'valid_rows', 'invalid_rows', 'committed_rows',
             'skipped_rows', 'failed_rows', 'total_documents', 'committed_documents',
             'strict_mode', 'executor', 'created_by_name', 'has_error_report',
+            'retry_of',
             'created_at', 'validated_at', 'committed_at', 'finished_at',
         ]
 

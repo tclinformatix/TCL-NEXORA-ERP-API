@@ -42,10 +42,15 @@ from inventory_management.reports.stock_summary.movement_groups import (
 from inventory_management.reports.turnover.utils import CONSUMPTION_TYPES, DAYS_IN_YEAR, rate
 from inventory_management.stock_management.models import StockStatus
 
+from analytics.core.cache import DOMAIN_INVENTORY, TTL_SERIES
+from analytics.core.provider import AIMetric, register
+
 from .base import (
     STOCKOUT_COVER_DAYS, TOP_ISSUED, TOP_N, ZERO, InventoryBase,
     group_value_expression, money, qty, signed_value_expression, total,
 )
+
+FEATURE = 'stock-analytics'
 
 
 def _ratio(numerator, denominator, places='0.01'):
@@ -61,7 +66,27 @@ def _months(start, end):
         cursor = date(cursor.year + (cursor.month // 12), cursor.month % 12 + 1, 1)
 
 
+@register
 class MovementFlow(InventoryBase):
+
+    key = 'inventory.flow'
+    requires = ((FEATURE, 'view'),)
+    cache_domains = (DOMAIN_INVENTORY,)
+    cache_ttl = TTL_SERIES
+
+    ai_summary = (
+        'What moved in stock over the period: received, consumed, turnover '
+        'and days on hand, and the items issued most, for the caller\'s '
+        'warehouses.'
+    )
+    ai_metrics = (
+        AIMetric('received', unit='currency'),
+        AIMetric('consumed', unit='currency'),
+        AIMetric('movements', unit='count'),
+        AIMetric('turnover_annualised', unit='ratio'),
+        AIMetric('days_on_hand', unit='days'),
+    )
+    ai_list_field = 'top_issued'
 
     def _consuming(self, start, end):
         return Q(is_reversal=False, movement_type__in=CONSUMPTION_TYPES,
@@ -257,3 +282,28 @@ class MovementFlow(InventoryBase):
             'basis': ('Received is every receipt net of reversals; consumed is issues and '
                       'write-offs, as the Turnover report counts consumption.'),
         })
+
+
+@register
+class MovementSeries(MovementFlow):
+    """`inventory.series` -- `MovementFlow.series()`, registered under its own key.
+
+    Same class, same scope and cache policy; `build()` here is the only
+    difference, since `AnalyticsProvider`/`InventoryBase.run()` always calls
+    `build()`, not a widget-specific method name.
+    """
+
+    key = 'inventory.series'
+
+    # A pure monthly trend (`buckets` only) -- overridden, not inherited from
+    # `MovementFlow`, since that ai_summary/ai_metrics/ai_list_field describe
+    # fields (`top_issued`, `turnover`) this build() never returns.
+    ai_summary = (
+        'The monthly stock movement trend -- received, consumed and '
+        'transfers, oldest month first -- for the caller\'s warehouses.'
+    )
+    ai_metrics = ()
+    ai_list_field = None
+
+    def build(self):
+        return self.series()

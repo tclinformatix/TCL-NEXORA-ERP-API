@@ -131,6 +131,17 @@ class BulkUploadJob(models.Model):
     #: employee snapshot is missing.
     requested_by_user_id = models.CharField(max_length=64, blank=True)
 
+    #: The job whose rejected rows were corrected to produce this one.
+    #:
+    #: A retry is a **new job**, never an edit of the old one. The original is
+    #: the record of what was actually attempted and why it failed, and a
+    #: feature whose whole point is an auditable import must not rewrite that
+    #: after the fact. This link is what keeps the two readable as one attempt.
+    retry_of = models.ForeignKey(
+        'self', null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='retries',
+    )
+
     created_at = models.DateTimeField(auto_now_add=True)
     validated_at = models.DateTimeField(null=True, blank=True)
     committed_at = models.DateTimeField(null=True, blank=True)

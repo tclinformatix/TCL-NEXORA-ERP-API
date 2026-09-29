@@ -54,6 +54,13 @@ class BOQHeaderLineItemViewSet(viewsets.ViewSet):
 
             data = self.boq_header_line_items_utils.fetch_boq_header_line_items(boq_header_pk,boq_header_code,search)
             return Response(data, status=STATUS.HTTP_200_OK)
+        except DjangoValidationError as e:
+            # "No BOQ by that code" is an answer, not a fault. It used to fall
+            # through to the 500 below, which every caller reads as an outage.
+            return Response(
+                {'error': _flatten_django_validation_error(e)},
+                status=STATUS.HTTP_404_NOT_FOUND
+            )
         except Exception as e:
             message=flatten_error(e)
             logger.error(f"Unexpected error while fetching boq header line items. {message}", exc_info=True)

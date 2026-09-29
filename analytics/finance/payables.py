@@ -34,7 +34,7 @@ from procurement.reports.payables.utils import AGING_BUCKETS, PayablesReportUtil
 
 from analytics.core.cache import DOMAIN_PAYABLES, TTL_SERIES
 from analytics.core.money import ZERO, money, ratio, to_decimal
-from analytics.core.provider import register
+from analytics.core.provider import AIMetric, register
 
 from .base import TOP_N, FinanceProvider
 
@@ -86,6 +86,21 @@ class ApAgeingProvider(FinanceProvider):
     widget = 'finance.ap_ageing'
     cache_domains = (DOMAIN_PAYABLES,)
     cache_ttl = TTL_SERIES
+
+    ai_summary = (
+        'What the company owes suppliers, bucketed by age: invoiced accounts '
+        'payable and goods received but not yet invoiced (GR-IR), aged from '
+        'the supplier invoice date, not the due date.'
+    )
+    ai_metrics = (
+        AIMetric('ap_total', unit='amount', definition_key='finance.ap_ageing.ap_total'),
+        AIMetric('ap_overdue_90', unit='amount'),
+        AIMetric('gr_ir_total', unit='amount', definition_key='finance.ap_ageing.gr_ir_total'),
+        AIMetric('gr_ir_overdue_90', unit='amount'),
+        AIMetric('grand_total', unit='amount'),
+        AIMetric('supplier_count', unit='count'),
+    )
+    ai_list_field = 'suppliers'
 
     def build(self):
         refusal = self.guard(available=False, ap=None, gr_ir=None, suppliers=[])

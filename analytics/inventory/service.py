@@ -53,7 +53,12 @@ from inventory_management.stock_management.models import (
 )
 from inventory_management.warehouse_management.utils.warehouse_scope import WarehouseScope
 
+from analytics.core import cache as analytics_cache
+from analytics.core.cache import DOMAIN_INVENTORY, TTL_TODAY
+from analytics.core.provider import AIMetric, AnalyticsProvider, register
+
 SERVICE = 'erp'
+FEATURE = 'stock-analytics'
 ZERO = Decimal('0.00')
 
 #: Rows returned per group. The full list is the matching report.
@@ -87,11 +92,28 @@ def _shown(value, places='0.01'):
     return f'{Decimal(str(value or 0)).quantize(Decimal(places)):,}'
 
 
-class InventoryService:
+@register
+class InventoryService(AnalyticsProvider):
     """The inventory tab's attention list, for the caller's companies."""
 
-    def __init__(self, context):
-        self.context = context
+    key = 'inventory.attention'
+    requires = ((FEATURE, 'view'),)
+    cache_domains = (DOMAIN_INVENTORY,)
+    cache_ttl = TTL_TODAY
+
+    # The ERP twin of `finance.alerts` and `hr.leave_summary`'s "what needs
+    # doing" shape -- see docs/claude-tasks/ai-request-understanding/plan.md.
+    ai_summary = (
+        'What needs attention in stock right now -- idle stock, items below '
+        'their minimum, expiring or quarantined stock -- ranked most severe '
+        'first, for the caller\'s warehouses.'
+    )
+    ai_metrics = (
+        AIMetric('total', unit='count', definition_key='inventory.attention.total'),
+        AIMetric('group_count', unit='count'),
+        AIMetric('by_severity', unit='count_by_severity'),
+    )
+    ai_list_field = 'groups'
 
     # ------------------------------------------------------------------
 
@@ -105,6 +127,32 @@ class InventoryService:
             'is_stale': False,
             'data': data,
         }
+
+    def cache_extra(self):
+        """Same wh/loc key inputs as `InventoryBase.cache_extra` -- see there."""
+        return {
+            'wh': self.context.warehouse_id or 'all',
+            'loc': self.scope.fingerprint(),
+        }
+
+    def run(self):
+        """See `InventoryBase.run` -- `attention()` already wraps its own
+        envelope, so this caches and returns that whole, not raw data."""
+        cacheable = self.cache_ttl is not None
+        key = self.cache_key() if cacheable else None
+
+        if cacheable and not self.context.refresh:
+            cached = analytics_cache.get(key)
+            if cached is not None:
+                return {**cached, 'cache': 'hit'}
+
+        payload = self.build()
+        if cacheable:
+            analytics_cache.set(key, payload, self.cache_ttl)
+        return {**payload, 'cache': 'miss'}
+
+    def build(self):
+        return self.attention()
 
     @property
     def scope(self):
@@ -145,10 +193,16 @@ class InventoryService:
                 unavailable.append(reason)
             groups.extend(found)
 
+        by_severity = {}
+        for group in groups:
+            by_severity[group['severity']] = by_severity.get(group['severity'], 0) + 1
+
         return self._envelope({
             'has_scope': True,
             'as_of': (self.context.as_of or date.today()).isoformat(),
             'total': sum(group['count'] for group in groups),
+            'group_count': len(groups),
+            'by_severity': by_severity,
             'groups': groups,
             'unavailable': unavailable,
         })

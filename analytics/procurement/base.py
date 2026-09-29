@@ -7,6 +7,15 @@ Split out of `service.py` when the tab grew from one service to four
 helpers `ProcurementService` already had, moved so the other three read the
 same scope rule and the same currency normalisation rather than growing their
 own copies. See `service.py` for why each of them exists.
+
+## Provider registry
+
+`ProcurementBase` subclasses `analytics.core.provider.AnalyticsProvider` for
+the registry/`is_permitted()`/`cache_key()` machinery, but overrides `run()`
+to cache and return the full envelope `build()`/`summary()`/`series()`/
+`attention()` already produce via `self._envelope(...)` -- see
+`analytics.inventory.base`'s twin docstring for the reasoning; it is the same
+one here.
 """
 
 from decimal import Decimal
@@ -19,6 +28,9 @@ from procurement.purchase_order.models import PurchaseOrderLineItems
 from procurement.reports.base.domain import (
     COMMITTED_PO_STATES, line_value_expression, scope_to_companies,
 )
+
+from analytics.core import cache as analytics_cache
+from analytics.core.provider import AnalyticsProvider
 
 SERVICE = 'erp'
 ZERO = Decimal('0.00')
@@ -90,11 +102,24 @@ def days_since(moment, today):
     return max((today - day).days, 0)
 
 
-class ProcurementBase:
+class ProcurementBase(AnalyticsProvider):
     """Scope, window and envelope, for the caller's companies."""
 
-    def __init__(self, context):
-        self.context = context
+    def run(self):
+        """See `analytics.inventory.base.InventoryBase.run` -- same reasoning,
+        same shape: cache and return the whole pre-existing envelope."""
+        cacheable = self.cache_ttl is not None
+        key = self.cache_key() if cacheable else None
+
+        if cacheable and not self.context.refresh:
+            cached = analytics_cache.get(key)
+            if cached is not None:
+                return {**cached, 'cache': 'hit'}
+
+        payload = self.build()
+        if cacheable:
+            analytics_cache.set(key, payload, self.cache_ttl)
+        return {**payload, 'cache': 'miss'}
 
     def company_ids(self):
         return list(self.context.scoped_company_ids)

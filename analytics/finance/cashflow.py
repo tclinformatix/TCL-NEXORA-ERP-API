@@ -43,7 +43,7 @@ from analytics.core.cache import (
 )
 from analytics.core.errors import BadParameter
 from analytics.core.money import ZERO, money, to_decimal
-from analytics.core.provider import register
+from analytics.core.provider import AIMetric, register
 
 from .base import TOP_N, FinanceProvider
 
@@ -146,6 +146,20 @@ class CashflowProvider(CashflowBase):
     key = 'finance.cashflow'
     widget = 'finance.cashflow'
 
+    ai_summary = (
+        'Operating, investing and financing cash flow for the selected period, '
+        'reconciled to the movement in the cash accounts.'
+    )
+    ai_metrics = (
+        AIMetric('opening_cash', unit='amount'),
+        AIMetric('closing_cash', unit='amount'),
+        AIMetric('net_change', unit='amount'),
+        AIMetric('cash_movement', unit='amount'),
+        AIMetric('variance', unit='amount'),
+        AIMetric('reconciles', unit='boolean'),
+        AIMetric('cash_account_count', unit='count'),
+    )
+
     def build(self):
         refusal = self.guard(sections=[], net_change=None)
         if refusal is not None:
@@ -202,6 +216,11 @@ class CashflowSeriesProvider(CashflowBase):
 
     key = 'finance.cashflow_series'
     widget = 'finance.cashflow_series'
+
+    ai_summary = (
+        'The same operating/investing/financing cash flow per bucket across '
+        'the window, so the company\'s cash trend can be read as a series.'
+    )
 
     def build(self):
         refusal = self.guard(buckets=[])

@@ -127,10 +127,22 @@ class BOQHeaderLineItemsUtils:
     def fetch_boq_header_line_items(self, boq_header_pk=None,boq_header_code=None,search=None):
         """Fetch boq headers line items"""
         try:
+            headers = BOQHeader.objects.select_related('project__project_type__company')
             try:
-                boq_header_instance = BOQHeader.objects.select_related('project__project_type__company').get(pk=boq_header_pk)
+                boq_header_instance = headers.get(pk=boq_header_pk)
             except BOQHeader.DoesNotExist:
-                boq_header_instance = BOQHeader.objects.select_related('project__project_type__company').get(code=boq_header_code)
+                try:
+                    boq_header_instance = headers.get(code=boq_header_code)
+                except BOQHeader.DoesNotExist:
+                    # A code that does not exist is the caller asking about the
+                    # wrong thing, not this server breaking. Letting DoesNotExist
+                    # escape made it a 500, and a 500 reads downstream as "the
+                    # service is down" -- Nexora AI told a user its BOQ could not
+                    # be listed because ERP was not responding, when in fact they
+                    # had typed a line-item code where a BOQ code goes.
+                    raise ValidationError(
+                        f"BOQ Header {boq_header_code or boq_header_pk} was not found."
+                    )
             
             SystemManager._check_user_company_permission(self.user_companies,boq_header_instance.project.project_type.company.pk)
             queryset = BOQHeaderLineItem.objects.select_related(
@@ -142,6 +154,9 @@ class BOQHeaderLineItemsUtils:
                     Q(work_breakdown__name__icontains=search) | \
                     Q(work_breakdown__work_type__work_type__icontains=search) | \
                     Q(description__icontains=search) | \
+                    Q(code__icontains=search) | \
+                    Q(item_name__icontains=search) | \
+                    Q(reference_to_client_BOQ__icontains=search) | \
                     Q(unit__name__icontains=search)
 
                 try:
@@ -177,9 +192,17 @@ class BOQHeaderLineItemsUtils:
                     queryset = queryset.filter(boq_header__code = filters.get('boq_header_code'))
                 if filters.get('search'):
                     search = filters.get('search')
+                    # A line is named four different ways depending on who is
+                    # asking: by its own code (BOQI-...), by the reference the
+                    # client's own BOQ gave it ("RHD 05/01/03(i)"), by its item
+                    # name, or by its description. Leaving the client reference
+                    # out meant a caller could be handed a list of references
+                    # and then be told none of them existed.
                     queryset = queryset.filter(
                         Q(code__icontains = search)|
                         Q(item_name__icontains = search)|
+                        Q(reference_to_client_BOQ__icontains = search)|
+                        Q(description__icontains = search)|
                         Q(unit__name__icontains= search)|
                         Q(unit__symbol__icontains = search)
                     )

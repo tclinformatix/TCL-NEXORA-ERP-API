@@ -62,6 +62,41 @@ class ItemViewSet(viewsets.ViewSet):
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    # ── Lookups for Nexora AI ────────────────────────────────────────────
+    #
+    # Compact, and tighter on company scope than `fetch-items`. See
+    # `InventoryUtils.search_items` / `.item_rate_history` for why these exist
+    # alongside the table endpoints rather than reusing them.
+
+    @require_hrm_permission('item', 'view')
+    @action(detail=False, methods=['GET'], url_path='search', permission_classes=[IsAuthenticated])
+    def search(self, request):
+        try:
+            return Response(self.inventory_utils.search_items(), status=STATUS.HTTP_200_OK)
+        except ValidationError as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error("Error searching items", exc_info=True)
+            return Response(
+                {'error': f"Error searching items: {flatten_error(e)}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+    @require_hrm_permission('item', 'view')
+    @action(detail=True, methods=['GET'], url_path='rate-history', permission_classes=[IsAuthenticated])
+    def rate_history(self, request, pk=None):
+        """`pk` is the SKU here, not the id — it is what a budget row carries."""
+        try:
+            return Response(self.inventory_utils.item_rate_history(pk), status=STATUS.HTTP_200_OK)
+        except ValidationError as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error("Error reading item rate history", exc_info=True)
+            return Response(
+                {'error': f"Error reading rate history: {flatten_error(e)}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
     @require_hrm_permission('item', 'view')
     @action(detail=True, methods=['GET'], url_path='fetch-item-detail', permission_classes=[IsAuthenticated])
     def fetch_item_detail(self, request, pk):

@@ -14,19 +14,41 @@ the manifest promises and the endpoint refuses.
 This is ERP's half: every provider's `requires` matches the decorator on the
 action that serves it. The third side -- that HRM's `Widget.requires` matches
 this -- is a table in `tests/dashboard_test_cases`.
+
+## Inventory and procurement, since their provider-registry conversion
+
+`inventory.inbound` and `inventory.work`/`procurement.work` are gated on more
+than `EXPECTED`'s one-pair model can state exactly:
+
+  * `inventory.inbound`'s endpoint ANDs `stock-analytics:view` with EITHER
+    purchasing grant in `InboundGoods.PURCHASING_VIEWERS` (see that module's
+    docstring). `requires` only carries the first half -- the second is
+    re-checked in `InboundGoods.is_permitted()` -- so `EXPECTED` states the
+    primary gate and `InboundGoodsGateTest` below checks the rest directly.
+  * `inventory.work`/`procurement.work` are gated on ANY of a ten/nine-pair
+    `GRANTS` tuple, not one pair, so they are asserted separately rather than
+    forced through `EXPECTED`'s single-pair shape.
 """
 from django.test import TestCase
 from django.urls import resolve, reverse
 
 from analytics.core.provider import PROVIDERS
-from analytics.finance import registry  # noqa: F401  -- populates PROVIDERS
+from analytics.finance import registry as finance_registry  # noqa: F401
 from analytics.finance.base import FinanceProvider
+from analytics.inventory import registry as inventory_registry  # noqa: F401
+from analytics.inventory.inbound import PURCHASING_VIEWERS
+from analytics.inventory.work import GRANTS as INVENTORY_WORK_GRANTS
+from analytics.procurement import registry as procurement_registry  # noqa: F401
+from analytics.procurement.work import GRANTS as PROCUREMENT_WORK_GRANTS
 
 #: provider key -> (url name, the (feature, action) its view decorator declares)
 #:
 #: Written out rather than introspected: the point is to state independently
 #: what each endpoint is gated on, so a change to either side has to be made
-#: here too and cannot pass unnoticed.
+#: here too and cannot pass unnoticed. `inventory.work`/`procurement.work`
+#: are checked separately below (a GRANTS tuple, not one pair); this table
+#: still lists every OTHER registered provider, checked by
+#: `test_the_expected_table_covers_every_registered_provider`.
 EXPECTED = {
     'finance.cashflow': (
         'analytics:analytics-finance-cashflow', ('accounting-reports', 'view')),
@@ -48,6 +70,33 @@ EXPECTED = {
         'analytics:analytics-finance-budget-variance', ('project-reports', 'view')),
     'finance.alerts': (
         'analytics:analytics-finance-alerts', ('accounting-reports', 'view')),
+    'inventory.attention': (
+        'analytics:analytics-inventory-attention', ('stock-analytics', 'view')),
+    'inventory.summary': (
+        'analytics:analytics-inventory-summary', ('stock-analytics', 'view')),
+    'inventory.flow': (
+        'analytics:analytics-inventory-flow', ('stock-analytics', 'view')),
+    'inventory.series': (
+        'analytics:analytics-inventory-series', ('stock-analytics', 'view')),
+    # AND's a purchasing grant too -- see `InboundGoodsGateTest`.
+    'inventory.inbound': (
+        'analytics:analytics-inventory-inbound', ('stock-analytics', 'view')),
+    'procurement.summary': (
+        'analytics:analytics-procurement-summary', ('procurement-reports', 'view')),
+    'procurement.series': (
+        'analytics:analytics-procurement-series', ('procurement-reports', 'view')),
+    'procurement.attention': (
+        'analytics:analytics-procurement-attention', ('procurement-reports', 'view')),
+    'procurement.prices': (
+        'analytics:analytics-procurement-prices', ('procurement-reports', 'view')),
+    'procurement.payables': (
+        'analytics:analytics-procurement-payables', ('procurement-reports', 'view')),
+}
+
+#: The two `GRANTS`-gated providers, checked outside `EXPECTED`/`ParityTest`.
+WORK_PROVIDERS = {
+    'inventory.work': ('analytics:analytics-inventory-work', INVENTORY_WORK_GRANTS),
+    'procurement.work': ('analytics:analytics-procurement-work', PROCUREMENT_WORK_GRANTS),
 }
 
 
@@ -111,7 +160,64 @@ class ParityTest(TestCase):
 
     def test_the_expected_table_covers_every_registered_provider(self):
         """So adding a provider without stating its gate here fails loudly."""
-        self.assertEqual(sorted(PROVIDERS), sorted(EXPECTED))
+        self.assertEqual(
+            sorted(PROVIDERS), sorted(set(EXPECTED) | set(WORK_PROVIDERS)))
+
+
+class WorkProviderGateTest(TestCase):
+    """`inventory.work`/`procurement.work`: gated on ANY of a GRANTS tuple,
+    not the single (feature, action) pair `ParityTest` checks everything
+    else against."""
+
+    def test_each_work_provider_requires_its_grants_tuple(self):
+        for key, (_, grants) in WORK_PROVIDERS.items():
+            with self.subTest(provider=key):
+                self.assertIn(key, PROVIDERS)
+                self.assertEqual(
+                    tuple(PROVIDERS[key].requires), tuple(grants),
+                    f'{key} and its endpoint disagree about who may see it.',
+                )
+
+    def test_each_work_route_resolves(self):
+        for key, (url_name, _) in WORK_PROVIDERS.items():
+            with self.subTest(provider=key):
+                self.assertIsNotNone(resolve(reverse(url_name)))
+
+
+class InboundGoodsGateTest(TestCase):
+    """`inventory.inbound`'s second, ANDed gate -- see `InboundGoods.is_permitted`."""
+
+    def test_requires_states_the_primary_gate_only(self):
+        self.assertEqual(
+            tuple(PROVIDERS['inventory.inbound'].requires),
+            (('stock-analytics', 'view'),),
+        )
+
+    def test_is_permitted_also_needs_a_purchasing_grant(self):
+        provider_cls = PROVIDERS['inventory.inbound']
+
+        stock_only = _FakeContext(permissions={'stock-analytics:view'})
+        self.assertFalse(provider_cls(stock_only).is_permitted())
+
+        for feature, action in PURCHASING_VIEWERS:
+            with self.subTest(feature=feature, action=action):
+                both = _FakeContext(
+                    permissions={'stock-analytics:view', f'{feature}:{action}'})
+                self.assertTrue(provider_cls(both).is_permitted())
+
+
+class _FakeContext:
+    """The sliver of `ERPAnalyticsContext` `is_permitted()` reads."""
+
+    def __init__(self, permissions):
+        self.permissions = frozenset(permissions)
+        self.is_superuser = False
+
+    def has(self, feature, action='view'):
+        return f'{feature}:{action}' in self.permissions
+
+    def has_any(self, pairs):
+        return any(self.has(feature, action) for feature, action in pairs)
 
 
 def _all_subclasses(cls):

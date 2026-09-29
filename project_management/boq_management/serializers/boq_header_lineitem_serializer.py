@@ -14,6 +14,12 @@ class BOQHeaderLineItemsListSerializer(serializers.ModelSerializer):
     """List view serializer for BOQHeaderLineItems"""
     
     boq_header_title = serializers.CharField(source='boq_header.title',read_only=True)
+    # Which BOQ this line belongs to. The list is reachable across a whole
+    # company, so a row that cannot name its own header is a row nobody can
+    # link back to -- Nexora AI was dropping the "open this BOQ" chip for
+    # exactly this reason.
+    boq_header_pk = serializers.CharField(source='boq_header.pk',read_only=True)
+    boq_header_code = serializers.CharField(source='boq_header.code',read_only=True)
     work_type = serializers.CharField(source='work_breakdown.work_type.work_type',read_only=True)
     work_breakdown_name = serializers.CharField(source='work_breakdown.name',read_only=True)
     work_breakdown_code = serializers.CharField(source='work_breakdown.code',read_only=True)
@@ -23,7 +29,7 @@ class BOQHeaderLineItemsListSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = BOQHeaderLineItem
-        fields = ['id','boq_header_title','work_type','work_breakdown_name','work_breakdown_code',
+        fields = ['id','boq_header_pk','boq_header_code','boq_header_title','work_type','work_breakdown_name','work_breakdown_code',
                   'code','description','unit','unit_symbol','quantity','rate','estimated_cost','item_name','boq_budgeting_header_pk',
                   'reference_to_client_BOQ','created_at','updated_at']
         

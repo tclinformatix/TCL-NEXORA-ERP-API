@@ -92,8 +92,15 @@ class BOQHeaderUtils:
                     queryset = queryset.filter(status=filters['status'])
                 if filters.get('search'):
                     search_term = filters['search']
+                    # Code as well as title. A BOQ's code is the thing people
+                    # actually have in front of them — it is what the detail
+                    # page shows, what the bulk error report names, and what
+                    # every other service refers to it by — and a search that
+                    # silently matched none of them made "find BOQH-2609-0004"
+                    # look like the BOQ did not exist.
                     queryset = queryset.filter(
                         Q(title__icontains=search_term)
+                        | Q(code__icontains=search_term)
                     )
                 if filters.get('project_work_id'):
                     queryset = queryset.filter(project_work__project_work_id=filters['project_work_id'])

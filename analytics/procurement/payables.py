@@ -28,7 +28,9 @@ from django.db.models import Count, Min, Q
 from procurement.reports.payables.utils import AGING_BUCKETS
 from procurement.vendor_bill.models import BillStatus, MatchStatus, VendorBill
 
+from analytics.core.cache import DOMAIN_PAYABLES, DOMAIN_PROCUREMENT, TTL_SERIES
 from analytics.core.money import ZERO as MONEY_ZERO, ratio, to_decimal
+from analytics.core.provider import AIMetric, register
 from analytics.finance.payables import BUCKET_LABELS, OVERDUE_BUCKET, ScopedPayables
 
 from .base import ProcurementBase, days_since, money, total
@@ -36,8 +38,29 @@ from .base import ProcurementBase, days_since, money, total
 #: Suppliers returned. The full list is the vendor-outstanding report.
 SUPPLIER_ROWS = 10
 
+FEATURE = 'procurement-reports'
 
+
+@register
 class SupplierPayables(ProcurementBase):
+
+    key = 'procurement.payables'
+    requires = ((FEATURE, 'view'),)
+    cache_domains = (DOMAIN_PROCUREMENT, DOMAIN_PAYABLES)
+    cache_ttl = TTL_SERIES
+
+    ai_summary = (
+        'What is owed to each supplier -- invoiced and GR-IR combined, aged '
+        'from the invoice date -- largest exposure first, for one company.'
+    )
+    ai_metrics = (
+        AIMetric('ap_total', unit='currency'),
+        AIMetric('ap_overdue_90', unit='currency'),
+        AIMetric('gr_ir_total', unit='currency'),
+        AIMetric('grand_total', unit='currency'),
+        AIMetric('supplier_count', unit='count'),
+    )
+    ai_list_field = 'suppliers'
 
     def _company(self):
         """

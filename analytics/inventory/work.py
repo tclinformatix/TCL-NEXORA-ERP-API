@@ -43,6 +43,8 @@ from procurement.purchase_order.models import PurchaseOrder, PurchaseOrderLineIt
 from procurement.reports.base.domain import scope_to_companies
 from requisition_management.models import Requisition, RequisitionLineItem
 
+from analytics.core.cache import DOMAIN_INVENTORY, DOMAIN_PROCUREMENT, TTL_TODAY
+from analytics.core.provider import AIMetric, register
 from analytics.procurement.work import RECEIVABLE_PO_STATES
 
 from .base import InventoryBase, days_since
@@ -66,11 +68,53 @@ GRANTS = (
 )
 
 
+@register
 class WorkQueue(InventoryBase):
+
+    key = 'inventory.work'
+    requires = GRANTS
+    cache_domains = (DOMAIN_INVENTORY, DOMAIN_PROCUREMENT)
+    cache_ttl = TTL_TODAY
+
+    ai_summary = (
+        'Inventory work waiting on the caller themselves -- drafts to '
+        'submit, requisitions to issue or transfer -- each a count and the '
+        'age of the oldest, for what the caller\'s own grants let them do.'
+    )
+    ai_metrics = (
+        AIMetric('total', unit='count'),
+        AIMetric('group_count', unit='count'),
+    )
+    ai_list_field = 'groups'
+
+    @classmethod
+    def ai_strip(cls, data):
+        """Drop `action`/`params` from every group -- the client-side dispatch
+        for a write the dashboard's own "do it" button performs, not
+        information. `route`/`why`/`count`/`oldest_days` describe the queue
+        without implying the assistant can act on it; `action` names a verb
+        (`create_grn`) a model could plausibly try to invoke as if it were a
+        tool, the same risk `hr.leave_summary` strips `can_act`/`actions`
+        for. `route` alone (a page, not an operation) is left in place, same
+        as `payroll.disbursement`'s `deep_link`.
+        """
+        groups = data.get('groups')
+        if not isinstance(groups, list):
+            return data
+        return {
+            **data,
+            'groups': [
+                {k: v for k, v in group.items() if k not in ('action', 'params')}
+                for group in groups
+            ],
+        }
 
     def held(self):
         """The subset of `GRANTS` the caller holds, in declaration order."""
         return tuple(pair for pair in GRANTS if self.context.has(*pair))
+
+    def cache_extra(self):
+        return {**super().cache_extra(), 'grants': self.held()}
 
     def build(self):
         company_ids = self.company_ids()
@@ -179,6 +223,7 @@ class WorkQueue(InventoryBase):
         return self._envelope({
             'has_scope': True,
             'total': sum(group['count'] for group in groups),
+            'group_count': len(groups),
             'groups': groups,
         })
 
