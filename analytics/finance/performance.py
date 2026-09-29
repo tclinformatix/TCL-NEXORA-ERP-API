@@ -38,7 +38,7 @@ from accounting.reports.base.gl import AccountTree
 from analytics.core import periods
 from analytics.core.cache import DOMAIN_LEDGER, TTL_SERIES
 from analytics.core.money import ZERO, money, present, ratio, to_decimal
-from analytics.core.provider import register
+from analytics.core.provider import AIMetric, register
 
 from .base import TOP_N, FinanceProvider
 
@@ -66,6 +66,25 @@ class MarginsProvider(FinanceProvider):
     widget = 'finance.margins'
     cache_domains = (DOMAIN_LEDGER,)
     cache_ttl = TTL_SERIES
+
+    ai_summary = (
+        'Income, expenditure and net margin for the selected period, plus a '
+        'gross margin when the chart of accounts names a cost-of-sales root, '
+        'and where the period\'s spend went.'
+    )
+    # `gross_margin`/`cogs` are only present when `gross_available` is true --
+    # the formatter that reads this must check that flag first, the same way
+    # the payload itself does.
+    ai_metrics = (
+        AIMetric('income', unit='amount'),
+        AIMetric('expenditure', unit='amount'),
+        AIMetric('result', unit='amount'),
+        AIMetric('net_margin', unit='percent'),
+        AIMetric('gross_available', unit='boolean'),
+        AIMetric('gross_margin', unit='percent'),
+        AIMetric('cogs', unit='amount'),
+    )
+    ai_list_field = 'expense_mix'
 
     def build(self):
         refusal = self.guard(net_margin=None, gross_available=False)

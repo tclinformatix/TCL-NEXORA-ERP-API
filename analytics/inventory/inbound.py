@@ -35,7 +35,17 @@ from procurement.reports.base.domain import (
     COMMITTED_PO_STATES, NO_VENDOR, line_value_expression, scope_to_companies,
 )
 
+from analytics.core.cache import DOMAIN_INVENTORY, DOMAIN_PROCUREMENT, TTL_TODAY
+from analytics.core.provider import AIMetric, register
+
 from .base import TOP_N, InventoryBase, money, qty, total
+
+FEATURE = 'stock-analytics'
+
+#: Either purchasing grant opens the inbound figures -- the endpoint's second,
+#: ANDed gate. Not folded into `requires` (a single OR-tuple can't express an
+#: AND of two OR-groups), so it is re-checked in `is_permitted()` instead.
+PURCHASING_VIEWERS = (('purchase-order', 'view'), ('procurement-reports', 'view'))
 
 #: Receipts waiting on a second person -- inspection or approval.
 AWAITING_RECEIPT_STATES = (
@@ -47,7 +57,30 @@ AWAITING_RECEIPT_STATES = (
 DUE_SOON_DAYS = 7
 
 
+@register
 class InboundGoods(InventoryBase):
+
+    key = 'inventory.inbound'
+    requires = ((FEATURE, 'view'),)
+    cache_domains = (DOMAIN_INVENTORY, DOMAIN_PROCUREMENT)
+    cache_ttl = TTL_TODAY
+
+    ai_summary = (
+        'Goods on order but not yet fully received -- open value, overdue '
+        'and due-soon orders, and which orders are due next -- for the '
+        'caller\'s warehouses.'
+    )
+    ai_metrics = (
+        AIMetric('pending_value', unit='currency'),
+        AIMetric('overdue_orders', unit='count'),
+        AIMetric('overdue_value', unit='currency'),
+        AIMetric('due_soon_orders', unit='count'),
+        AIMetric('due_soon_value', unit='currency'),
+    )
+    ai_list_field = 'next_due'
+
+    def is_permitted(self):
+        return super().is_permitted() and self.context.has_any(PURCHASING_VIEWERS)
 
     def build(self):
         company_ids = self.company_ids()

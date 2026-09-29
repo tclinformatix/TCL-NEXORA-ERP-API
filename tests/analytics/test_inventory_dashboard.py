@@ -71,6 +71,9 @@ class DashboardTestBase(BatchBase):
         context.refresh = False
         denied = set(params.get('denied', ()))
         context.has = lambda feature, action='view': (feature, action) not in denied
+        context.has_any = lambda pairs: any(
+            (feature, action) not in denied for feature, action in pairs)
+        context.is_superuser = False
         return context
 
     def _balance(self, qty='100.000', value='1000.000', reserved='0.000',
@@ -378,14 +381,15 @@ class WorkQueueTest(DashboardTestBase):
 
 
 class CachedViewTest(DashboardTestBase):
-    """`_serve`, without the HRM round trip the decorators make."""
+    """`InventoryAnalyticsViewSet._serve_provider`, without the HRM round trip
+    the decorators make -- exercises the real registered `inventory.summary`
+    provider (`PositionSummary`) and its `run()` caching."""
 
-    def serve(self, context, build=None):
+    def serve(self, context):
         request = APIRequestFactory().get('/api/analytics/inventory/summary/')
         view = InventoryAnalyticsViewSet()
         with mock.patch.object(ERPAnalyticsContext, 'build', return_value=context):
-            return view._serve(request, 'summary', build or (lambda c: {'data': {'n': 1}}),
-                               'inventory summary', 60, ('inventory',))
+            return view._serve_provider(request, 'inventory.summary', 'inventory summary')
 
     def test_a_second_identical_call_is_answered_from_the_cache(self):
         context = self.context()
@@ -402,17 +406,19 @@ class CachedViewTest(DashboardTestBase):
 
     def test_another_location_grant_is_another_entry(self):
         """Same company, different locations: sharing would leak the other's warehouses."""
-        self.serve(self.context(unrestricted=False, locations=('loc-a',)))
+        import uuid
 
-        other = self.serve(self.context(unrestricted=False, locations=('loc-b',)))
+        self.serve(self.context(unrestricted=False, locations=(str(uuid.uuid4()),)))
+
+        other = self.serve(self.context(unrestricted=False, locations=(str(uuid.uuid4()),)))
 
         self.assertEqual(other.data['cache'], 'miss')
 
     def test_a_failure_is_reported_without_its_detail(self):
-        def explode(context):
-            raise RuntimeError('SELECT secret_column FROM hidden_table')
-
-        response = self.serve(self.context(company_id='explode'), build=explode)
+        with mock.patch.object(
+                PositionSummary, 'build',
+                side_effect=RuntimeError('SELECT secret_column FROM hidden_table')):
+            response = self.serve(self.context())
 
         self.assertEqual(response.status_code, 500)
         self.assertNotIn('secret_column', str(response.data))

@@ -31,7 +31,12 @@ from inventory_management.models import Item
 from inventory_management.stock_management.models import StockStatus, WarehouseStockBalance
 from inventory_management.warehouse_management.models import Warehouse
 
+from analytics.core.cache import DOMAIN_INVENTORY, TTL_TODAY
+from analytics.core.provider import AIMetric, register
+
 from .base import HELD_STATUSES, MONEY_FIELD, TOP_N, ZERO, InventoryBase, money, qty, total
+
+FEATURE = 'stock-analytics'
 
 SHORTAGE_UNAVAILABLE = {
     'reason': ('No item has a minimum stock level set, so there is no threshold '
@@ -41,7 +46,33 @@ SHORTAGE_UNAVAILABLE = {
 }
 
 
+@register
 class PositionSummary(InventoryBase):
+
+    key = 'inventory.summary'
+    requires = ((FEATURE, 'view'),)
+    cache_domains = (DOMAIN_INVENTORY,)
+    cache_ttl = TTL_TODAY
+
+    # Metric names are not the literal `position.*` keys -- `position` is a
+    # nested object, and a flat AI metric named `value` or `lines` would be
+    # ambiguous out of context, the same reasoning `payroll.forecast` used.
+    ai_summary = (
+        'The stock position right now: total value and quantity on hand, how '
+        'many lines are held back (quarantine/rejected), and how many items '
+        'are below their minimum, for the caller\'s warehouses.'
+    )
+    ai_metrics = (
+        AIMetric('stock_value', unit='currency', definition_key='inventory.summary.value'),
+        AIMetric('stock_quantity', unit='quantity'),
+        AIMetric('item_count', unit='count'),
+        AIMetric('line_count', unit='count'),
+        AIMetric('held_value', unit='currency'),
+        AIMetric('held_lines', unit='count'),
+    )
+    # No single top-level list: `by_category`/`by_warehouse`/`shortage` are
+    # each a nested {top: [...]} shape, not a list `ai_access` can truncate
+    # directly -- same call `finance.cashflow` made for its own nested shape.
 
     def build(self):
         company_ids = self.company_ids()

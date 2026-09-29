@@ -54,7 +54,7 @@ from analytics.core.cache import (
     TTL_TODAY,
 )
 from analytics.core.money import ZERO, money, present, ratio, to_decimal
-from analytics.core.provider import register
+from analytics.core.provider import AIMetric, register
 
 from .base import (
     FEATURE_BANK_RECONCILIATION,
@@ -117,6 +117,24 @@ class AlertsProvider(FinanceProvider):
     # Short: this is the panel a reader refreshes when they have just fixed
     # something, and a fifteen-minute-old "still broken" is worse than a query.
     cache_ttl = TTL_TODAY
+
+    # First ERP slice exposed to the AI assistant (ai_access/): a risk-alerts
+    # summary is the ERP twin of HRM's first slice, `hr.attendance_summary` --
+    # foundational, and already list-shaped around `groups`. Absent signals
+    # (permission-gated per-signal, see the module docstring) are simply
+    # missing from `groups`, exactly as they are for a human reading this tab,
+    # so nothing here widens what the caller could already see.
+    ai_summary = (
+        'Every open risk signal on the Finance & Accounting tab -- unposted '
+        'backlog, overdue payables, reconciliation gaps, cash and budget '
+        'concerns -- ranked most severe first.'
+    )
+    ai_metrics = (
+        AIMetric('total', unit='count', definition_key='finance.alerts.total'),
+        AIMetric('group_count', unit='count'),
+        AIMetric('by_severity', unit='count_by_severity'),
+    )
+    ai_list_field = 'groups'
 
     def build(self):
         refusal = self.guard(groups=[], total=0, by_severity={})

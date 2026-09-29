@@ -24,6 +24,7 @@ urlpatterns = [
     path('api/sync_consumer/', include('sync_consumer.urls')),
     path('api/permission_manager/', include('permission_manager.urls')),
     path('api/analytics/', include('analytics.urls')),
+    path('api/ai-access/', include('ai_access.urls')),
     path('api/accounting/', include('accounting.urls')),
     path('api/project-management/',view=include('project_management.urls')),
     path('api/inventory-management/',view=include('inventory_management.urls')),

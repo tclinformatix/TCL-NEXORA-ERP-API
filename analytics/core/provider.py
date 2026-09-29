@@ -40,6 +40,7 @@ frontend. A provider that needs to link somewhere returns a relative path and
 lets the client prefix it.
 """
 import logging
+from dataclasses import dataclass
 
 from django.utils import timezone
 
@@ -50,6 +51,33 @@ logger = logging.getLogger(__name__)
 
 # provider key -> provider class
 PROVIDERS = {}
+
+
+@dataclass(frozen=True)
+class AIParam:
+    """One parameter an AI-facing provider reads beyond the universal date
+    range -- ported from HRM's `dashboard.core.provider.AIParam`, same shape,
+    so `ai_access` on this side needs no translation layer.
+    """
+
+    name: str
+    type: str = 'string'
+    choices: tuple = None
+    required: bool = False
+
+
+@dataclass(frozen=True)
+class AIMetric:
+    """One number in a provider's payload, named for whoever reads the
+    response without having read this provider's ``build()`` -- the AI
+    service, or a person debugging what it was told.
+    """
+
+    name: str
+    unit: str = ''
+    #: A key into a future glossary, or ``''`` when the name is
+    #: self-explanatory (``net_change``, ``closing_cash``).
+    definition_key: str = ''
 
 
 class ImproperlyConfiguredProvider(Exception):
@@ -93,6 +121,32 @@ class AnalyticsProvider:
     # Cache policy. `cache_ttl = None` means never cache.
     cache_ttl = analytics_cache.TTL_SERIES
     cache_domains = ()
+
+    # -- AI access (ai_access/), all optional ---------------------------
+    #
+    # ``None`` means "not exposed to the AI assistant" -- the default, and the
+    # only thing that changes what ``ai_access.views`` will serve. Everything
+    # below it is metadata for a provider that has opted in; it is never read
+    # by this service's own dashboard views, only by ``ai_access``. Ported
+    # from HRM's `dashboard.core.provider` -- see
+    # docs/claude-tasks/ai-request-understanding/plan.md, Phase 3.
+    ai_summary = None
+    #: :class:`AIParam` tuple, beyond the date range ``ERPAnalyticsContext``
+    #: already resolves for every provider.
+    ai_params = ()
+    ai_metrics = ()
+    #: The key in this provider's ``build()`` output holding its ranked list
+    #: (`AlertsProvider`'s ``groups``), if any -- what ``ai_access``'s
+    #: ``?limit=`` truncates. ``None`` if this provider has no such list.
+    ai_list_field = None
+
+    @classmethod
+    def ai_strip(cls, data):
+        """Remove anything from this provider's payload that must never
+        reach the AI-facing endpoint, even though this service's own client
+        needs it. Identity by default; see HRM's twin for when to override.
+        """
+        return data
 
     def __init__(self, context):
         self.context = context

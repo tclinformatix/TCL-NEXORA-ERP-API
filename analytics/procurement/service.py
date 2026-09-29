@@ -84,6 +84,9 @@ from procurement.reports.base.domain import (
 )
 from procurement.vendor_bill.models import BillPaymentStatus, BillStatus, VendorBill
 
+from analytics.core.cache import DOMAIN_PAYABLES, DOMAIN_PROCUREMENT, TTL_SERIES, TTL_TODAY
+from analytics.core.provider import AIMetric, register
+
 # The shared helpers moved to `base` when the tab grew three sibling modules;
 # re-exported under their old names so this file and its tests read unchanged.
 from .base import (  # noqa: F401 -- STALE_DAYS and TOP_N are imported by tests
@@ -106,6 +109,10 @@ CLOSED_PO_STATES = (
 
 #: Pipeline stages before a purchase order exists at all.
 PRE_PO_RAISE_STAGES = ('PENDING', 'RFQ')
+
+FEATURE = 'procurement-reports'
+PIPELINE = (DOMAIN_PROCUREMENT,)
+OWED = (DOMAIN_PROCUREMENT, DOMAIN_PAYABLES)
 
 
 class ProcurementService(ProcurementBase):
@@ -460,9 +467,15 @@ class ProcurementService(ProcurementBase):
             ) if group is not None
         ]
 
+        by_severity = {}
+        for group in groups:
+            by_severity[group['severity']] = by_severity.get(group['severity'], 0) + 1
+
         return self._envelope({
             'has_scope': True,
             'total': sum(group['count'] for group in groups),
+            'group_count': len(groups),
+            'by_severity': by_severity,
             'groups': groups,
         })
 
@@ -661,3 +674,77 @@ class ProcurementService(ProcurementBase):
                 'note': f'approved, received {receipt.receive_date}',
             } for receipt in rows],
         }
+
+
+# ------------------------------------------------------------------
+# Registry entries: one class per method, same instance state, since
+# `AnalyticsProvider`/`ProcurementBase.run()` always calls `build()`, not a
+# widget-specific method name.
+
+@register
+class ProcurementSummary(ProcurementService):
+    key = 'procurement.summary'
+    requires = ((FEATURE, 'view'),)
+    cache_domains = OWED
+    cache_ttl = TTL_SERIES
+
+    ai_summary = (
+        'The procurement pipeline: requisitions awaiting a PO, order status '
+        'and committed value, what has been received vs billed, and what is '
+        'owed to suppliers, for the period.'
+    )
+    ai_metrics = (
+        AIMetric('committed_value', unit='currency'),
+        AIMetric('in_flight_value', unit='currency'),
+        AIMetric('open_commitment', unit='currency'),
+        AIMetric('invoiced_open', unit='currency'),
+        AIMetric('gr_ir_open', unit='currency'),
+        AIMetric('awaiting_po', unit='count'),
+    )
+    # No single top-level list: `suppliers.top`/`orders.statuses` are each
+    # nested, not a top-level list `ai_access` can truncate -- same call
+    # `inventory.summary` made for its own nested rankings.
+
+    def build(self):
+        return self.summary()
+
+
+@register
+class ProcurementSeries(ProcurementService):
+    key = 'procurement.series'
+    requires = ((FEATURE, 'view'),)
+    cache_domains = PIPELINE
+    cache_ttl = TTL_SERIES
+
+    ai_summary = (
+        'The monthly procurement trend -- committed, received and billed '
+        'value, oldest month first, bucketed by when the order was raised.'
+    )
+    ai_metrics = ()
+    ai_list_field = None
+
+    def build(self):
+        return self.series()
+
+
+@register
+class ProcurementAttention(ProcurementService):
+    key = 'procurement.attention'
+    requires = ((FEATURE, 'view'),)
+    cache_domains = OWED
+    cache_ttl = TTL_TODAY
+
+    ai_summary = (
+        'Procurement work stuck on somebody -- overdue deliveries, stalled '
+        'orders and raises, unrecorded receipts -- ranked most urgent '
+        'first, for the caller\'s companies.'
+    )
+    ai_metrics = (
+        AIMetric('total', unit='count', definition_key='procurement.attention.total'),
+        AIMetric('group_count', unit='count'),
+        AIMetric('by_severity', unit='count_by_severity'),
+    )
+    ai_list_field = 'groups'
+
+    def build(self):
+        return self.attention()

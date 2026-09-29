@@ -40,7 +40,7 @@ from project_management.planning_and_forecasting.models.budget import (
 
 from analytics.core.cache import DOMAIN_BUDGET, TTL_HISTORICAL
 from analytics.core.money import ZERO, money, ratio, to_decimal
-from analytics.core.provider import register
+from analytics.core.provider import AIMetric, register
 
 from .base import TOP_N, FEATURE_PROJECT_REPORTS, FinanceProvider
 
@@ -61,6 +61,27 @@ class BudgetVarianceProvider(FinanceProvider):
     requires = ((FEATURE_PROJECT_REPORTS, 'view'),)
     cache_domains = (DOMAIN_BUDGET,)
     cache_ttl = TTL_HISTORICAL
+
+    ai_summary = (
+        'Planned vs committed vs actual project budgets, as at the last '
+        'budget-engine sync -- not recomputed live, and reported unavailable '
+        'rather than a false zero when no sync has run.'
+    )
+    # From `totals`, not top-level keys -- named for what they mean rather
+    # than that nesting, the same call `finance.cash_position` made.
+    ai_metrics = (
+        AIMetric('planned', unit='amount'),
+        AIMetric('committed', unit='amount'),
+        AIMetric('actual', unit='amount'),
+        AIMetric('spent', unit='amount'),
+        AIMetric('variance', unit='amount', definition_key='finance.budget_variance.variance'),
+        AIMetric('variance_pct', unit='percent'),
+        AIMetric('utilisation_pct', unit='percent'),
+        AIMetric('over_budget', unit='boolean'),
+        AIMetric('version_count', unit='count'),
+        AIMetric('project_count', unit='count'),
+    )
+    ai_list_field = 'by_project'
 
     def build(self):
         refusal = self.guard(available=False, totals=None, by_cost_type=[], by_project=[])

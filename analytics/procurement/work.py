@@ -45,6 +45,9 @@ from procurement.quotation.models import (
 )
 from procurement.vendor_bill.models import BillPaymentStatus, BillStatus, VendorBill
 
+from analytics.core.cache import DOMAIN_PAYABLES, DOMAIN_PROCUREMENT, TTL_TODAY
+from analytics.core.provider import AIMetric, register
+
 from .base import ProcurementBase, days_since
 
 #: Orders approved and not yet fully received -- the ones a storekeeper receives against.
@@ -77,11 +80,48 @@ GRANTS = (
 )
 
 
+@register
 class WorkQueue(ProcurementBase):
+
+    key = 'procurement.work'
+    requires = GRANTS
+    cache_domains = (DOMAIN_PROCUREMENT, DOMAIN_PAYABLES)
+    cache_ttl = TTL_TODAY
+
+    ai_summary = (
+        'Procurement work waiting on the caller themselves -- draft orders '
+        'to submit, receipts to bill, comparisons pending -- each a count '
+        'and the age of the oldest, for what the caller\'s own grants let '
+        'them do.'
+    )
+    ai_metrics = (
+        AIMetric('total', unit='count'),
+        AIMetric('group_count', unit='count'),
+    )
+    ai_list_field = 'groups'
+
+    @classmethod
+    def ai_strip(cls, data):
+        """Same reasoning as `inventory.work.WorkQueue.ai_strip`: drop the
+        `action`/`params` client-dispatch fields, keep `route` (a page, not
+        an operation)."""
+        groups = data.get('groups')
+        if not isinstance(groups, list):
+            return data
+        return {
+            **data,
+            'groups': [
+                {k: v for k, v in group.items() if k not in ('action', 'params')}
+                for group in groups
+            ],
+        }
 
     def held(self):
         """The subset of `GRANTS` the caller holds, in declaration order."""
         return tuple(pair for pair in GRANTS if self.context.has(*pair))
+
+    def cache_extra(self):
+        return {'grants': self.held()}
 
     def build(self):
         company_ids = self.company_ids()
@@ -190,5 +230,6 @@ class WorkQueue(ProcurementBase):
         return self._envelope({
             'has_scope': True,
             'total': sum(group['count'] for group in groups),
+            'group_count': len(groups),
             'groups': groups,
         })

@@ -38,7 +38,12 @@ from decimal import Decimal
 
 from django.db.models import Count, ExpressionWrapper, F, Max, Q
 
+from analytics.core.cache import DOMAIN_PROCUREMENT, TTL_SERIES
+from analytics.core.provider import AIMetric, register
+
 from .base import MONEY_FIELD, TOP_N, ProcurementBase, money, total
+
+FEATURE = 'procurement-reports'
 
 #: Default period when the caller sends none.
 DEFAULT_PERIOD_DAYS = 90
@@ -57,7 +62,27 @@ VALUE_BASE = ExpressionWrapper(
     output_field=MONEY_FIELD)
 
 
+@register
 class PriceMovers(ProcurementBase):
+
+    key = 'procurement.prices'
+    requires = ((FEATURE, 'view'),)
+    cache_domains = (DOMAIN_PROCUREMENT,)
+    cache_ttl = TTL_SERIES
+
+    ai_summary = (
+        'Which items are getting more or less expensive to buy, weighted '
+        'average price against the prior period, ranked by cost impact.'
+    )
+    ai_metrics = (
+        AIMetric('items_compared', unit='count'),
+        AIMetric('net_impact', unit='currency'),
+    )
+    # `rising` is the more actionable finding (cost going up); `falling` is
+    # always in the same response regardless of `?limit=`, the same
+    # rising/falling-both-present shape `payroll.comparison`'s reconciliation
+    # groups already established for a payload with more than one list.
+    ai_list_field = 'rising'
 
     def windows(self):
         """`(baseline_start, current_start, current_end)` as dates."""

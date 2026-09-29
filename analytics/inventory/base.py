@@ -23,6 +23,17 @@ Turnover reports read row by row in Python. The dashboard needs the same
 arithmetic inside one aggregate instead of over every ledger row, so the SQL
 is derived from that table rather than re-listed, and a test asserts the two
 agree for every movement type.
+## Provider registry, on top of a pre-existing envelope
+
+This module (and `service.py`) predates `analytics.core.provider` and already
+had its own scope, caching and envelope before that base class existed. Rather
+than rewrite every `build()`/`attention()`/`summary()` method to the newer
+`(data, source, computed_at)` contract, `InventoryBase` subclasses
+`AnalyticsProvider` for the registry/`is_permitted()`/`cache_key()` machinery
+only, and overrides `run()` to cache and return the FULL envelope each method
+already produces via `self._envelope(...)` -- exactly what the old
+`InventoryAnalyticsViewSet._serve` did by hand. `_envelope`'s one-argument
+shape is therefore unchanged, and no business method in this package moved.
 """
 
 from decimal import Decimal
@@ -36,6 +47,9 @@ from inventory_management.stock_management.models import (
     InventoryStockLedger, StockMovementType, StockStatus, WarehouseStockBalance,
 )
 from inventory_management.warehouse_management.utils.warehouse_scope import WarehouseScope
+
+from analytics.core import cache as analytics_cache
+from analytics.core.provider import AnalyticsProvider
 
 SERVICE = 'erp'
 ZERO = Decimal('0')
@@ -109,11 +123,11 @@ def days_since(moment, today):
     return max((today - day).days, 0)
 
 
-class InventoryBase:
+class InventoryBase(AnalyticsProvider):
     """Scope, window and envelope, for the caller's companies and locations."""
 
     def __init__(self, context):
-        self.context = context
+        super().__init__(context)
         self._scope = None
 
     def company_ids(self):
@@ -164,8 +178,7 @@ class InventoryBase:
             'data': {**data, 'computed_at': now.isoformat()},
         }
 
-    @staticmethod
-    def cache_extra(context):
+    def cache_extra(self):
         """
         Inputs outside `cache.key_for`'s standard key that change the answer.
 
@@ -173,6 +186,27 @@ class InventoryBase:
         company but different locations must never share an entry.
         """
         return {
-            'wh': context.warehouse_id or 'all',
-            'loc': WarehouseScope.for_context(context).fingerprint(),
+            'wh': self.context.warehouse_id or 'all',
+            'loc': self.scope.fingerprint(),
         }
+
+    def run(self):
+        """
+        Cache and permission-wrap around a `build()`/`attention()`/`summary()`
+        that already returns its own full envelope via `self._envelope(...)`
+        (see the module docstring) -- so this caches and returns that envelope
+        whole, exactly as the pre-registry view code did, rather than the
+        newer `AnalyticsProvider.run()`'s raw-data contract.
+        """
+        cacheable = self.cache_ttl is not None
+        key = self.cache_key() if cacheable else None
+
+        if cacheable and not self.context.refresh:
+            cached = analytics_cache.get(key)
+            if cached is not None:
+                return {**cached, 'cache': 'hit'}
+
+        payload = self.build()
+        if cacheable:
+            analytics_cache.set(key, payload, self.cache_ttl)
+        return {**payload, 'cache': 'miss'}
