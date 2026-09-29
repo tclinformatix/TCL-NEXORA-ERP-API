@@ -34,6 +34,7 @@ A concrete viewset looks like::
 import json
 import logging
 
+from django.core.files.base import ContentFile
 from django.db.models import Q
 from django.http import HttpResponse
 from django.utils import timezone
@@ -50,6 +51,7 @@ from . import runner
 from .constants import (
     CONTENT_TYPES,
     FORMAT_EXTENSIONS,
+    MAX_ROWS,
     MAX_UPLOAD_BYTES,
     BulkJobKind,
     BulkJobStatus,
@@ -57,6 +59,7 @@ from .constants import (
     UploadFormat,
 )
 from .engine.error_report import build_error_report
+from .fixing import fix_columns, fix_references
 from .models import BulkUploadJob
 from .permissions import allowed_formats
 from .serializers import (
@@ -380,6 +383,155 @@ class BulkJobActionsMixin:
             )
         return parsed, None
 
+    # ── Rows-as-JSON ingress ─────────────────────────────────────────────────
+
+    def _upload_rows(self, request):
+        """
+        Same job, same validation, same review-then-commit pause — but the rows
+        arrive in the request body instead of in a file.
+
+        This exists for Nexora AI. That service signs every mesh call with an
+        HMAC over the serialised JSON body (`authentication/signing.py`, mirrored
+        in its `service_gateway/client.py`), so a multipart upload is not
+        something it can express: the bytes signed and the bytes sent would not
+        be the same bytes. Without this endpoint the assistant could read a BOQ
+        out of a PDF and then have no way to write it down.
+
+        What it deliberately does **not** do is add a second import path. The
+        rows are serialised into exactly the envelope `_parse_json` already
+        accepts, written to `source_file`, and handed to the same
+        `runner.JOB_VALIDATE` body. Every spec's `validate_row`, every per-row
+        error message, the VALIDATED pause and the separate `commit` call are
+        unchanged and untested-by-this-endpoint because they are already tested.
+        A caller that can reach this can do nothing an Excel upload could not.
+
+        `bulk-upload-json` gates it — the action each viewset already declares
+        for `upload/json`, so no new permission has to exist in HRM first.
+        """
+        try:
+            spec = self._resolve_spec(request.data.get('spec'))
+            company = self._resolve_company(request.data.get('company_id'))
+        except ValidationError as exc:
+            return Response({'error': flatten_error(exc)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+        params, error = self._parse_params(request.data.get('params'))
+        if error:
+            return error
+
+        document, error = self._rows_envelope(spec, request.data)
+        if error:
+            return error
+
+        payload = json.dumps(document).encode('utf-8')
+        if len(payload) > MAX_UPLOAD_BYTES:
+            limit = MAX_UPLOAD_BYTES // (1024 * 1024)
+            return Response(
+                {'error': f'These rows serialise to more than {limit} MB. '
+                          f'Please send them in smaller batches.'},
+                status=STATUS.HTTP_400_BAD_REQUEST,
+            )
+
+        strict = str(request.data.get('strict_mode', '')).strip().lower() in (
+            '1', 'true', 'yes', 'on',
+        )
+
+        return self._start_rows_job(request, spec, company, params, document,
+                                    payload, strict=strict)
+
+    def _start_rows_job(self, request, spec, company, params, document, payload,
+                        strict=False, retry_of=None, filename=None):
+        """Save the envelope, queue validation, answer 202. Shared with retries.
+
+        Pulled out because a retry is the same job in every respect except
+        where its rows came from, and two copies of this would be two places
+        for `params` or `strict_mode` to be forgotten — either of which sends
+        the corrected rows somewhere the original never went.
+        """
+        job = BulkUploadJob(
+            feature=self.bulk_feature,
+            spec_key=spec.key,
+            kind=BulkJobKind.UPLOAD,
+            upload_format=UploadFormat.JSON.value,
+            company=company,
+            # Named so the job history reads as what it was rather than as a
+            # file somebody cannot find. `_history` and the status serialiser
+            # both surface this string to the user.
+            original_filename=filename or f'{spec.key}-rows.json',
+            status=BulkJobStatus.QUEUED,
+            status_message='Queued — the rows will be checked in a moment.',
+            strict_mode=strict,
+            params=params,
+            retry_of=retry_of,
+            created_by=self._employee(),
+            requested_by_user_id=str(getattr(request.user, 'id', '') or '')[:64],
+        )
+        job.source_file.save(job.original_filename, ContentFile(payload), save=False)
+        job.save()
+
+        executor = runner.enqueue(job, runner.JOB_VALIDATE)
+        logger.info('Bulk job %s queued for %s from %s rows via %s%s',
+                    job.pk, spec.key, self._row_count(document), executor,
+                    f' (retry of {retry_of.pk})' if retry_of else '')
+
+        return Response(
+            {
+                'message': 'Rows received. Checking them now.',
+                'data': BulkUploadJobStatusSerializer(job).data,
+            },
+            status=STATUS.HTTP_202_ACCEPTED,
+        )
+
+    @staticmethod
+    def _row_count(document):
+        if 'rows' in document:
+            return len(document['rows'])
+        return sum(len(entry.get('rows') or ())
+                   for entry in (document.get('sections') or {}).values())
+
+    def _rows_envelope(self, spec, data):
+        """
+        `(document, None)` or `(None, 400 Response)`.
+
+        The shape a spec wants is not a caller's choice: a sectioned spec
+        (`project-master`) is parsed by `_parse_json_sectioned` and a flat one by
+        `_parse_json`, and they read different keys. Refusing the wrong shape
+        here — naming the sections a caller must send — is a far better error
+        than the ParseError the job body would otherwise fail with a minute
+        later, in a place the caller has to poll to discover.
+        """
+        sections = tuple(getattr(spec, 'sections', ()) or ())
+
+        if sections:
+            supplied = data.get('sections')
+            if not isinstance(supplied, dict):
+                wanted = ', '.join(section.key for section in sections)
+                return None, Response(
+                    {'error': f'"{spec.label}" is a multi-sheet upload, so send '
+                              f'"sections" as an object with one entry per sheet: '
+                              f'{wanted}.'},
+                    status=STATUS.HTTP_400_BAD_REQUEST,
+                )
+            document = {'sections': {}}
+            for section in sections:
+                entry = supplied.get(section.key)
+                rows = entry.get('rows') if isinstance(entry, dict) else entry
+                if not isinstance(rows, list):
+                    return None, Response(
+                        {'error': f'"sections.{section.key}" must be an array of '
+                                  f'rows, or an object with a "rows" array.'},
+                        status=STATUS.HTTP_400_BAD_REQUEST,
+                    )
+                document['sections'][section.key] = {'rows': rows}
+            return document, None
+
+        rows = data.get('rows')
+        if not isinstance(rows, list):
+            return None, Response(
+                {'error': 'Send "rows" as an array of objects, one per record.'},
+                status=STATUS.HTTP_400_BAD_REQUEST,
+            )
+        return {'rows': rows}, None
+
     # ── Polling / results ────────────────────────────────────────────────────
 
     def _status(self, request, pk):
@@ -455,6 +607,115 @@ class BulkJobActionsMixin:
         return Response(
             self._paginate(queryset, page, page_size, BulkUploadJobListSerializer),
             status=STATUS.HTTP_200_OK,
+        )
+
+    # ── Fixing what was rejected ─────────────────────────────────────────────
+
+    def _fix_form(self, request, pk):
+        """The rejected rows, in a shape something can edit.
+
+        Without this the cycle ends at the error report. A person is shown
+        eighteen rows that say `Unit "Sqm" was not found for this company`,
+        and the only route forward is to go back to the original spreadsheet
+        — which for rows read out of a scanned PDF does not exist — fix it
+        there, and upload the whole thing again. Rows that were perfectly good
+        get re-imported or re-rejected as duplicates along the way.
+
+        So: the same column schema the JSON template already publishes
+        (`templates_engine.json_builder`, reused rather than reimplemented, so
+        a spec that gains a column gains it here too), the same reference
+        lists that back the template's dropdowns, and the rejected rows'
+        **raw** values — what was actually sent, not what the validator
+        normalised it to. Somebody correcting an OCR misread needs to see the
+        misread.
+        """
+        job, error = self._job_or_error(pk)
+        if error:
+            return error
+
+        try:
+            spec = self._resolve_spec(job.spec_key)
+        except ValidationError as exc:
+            return Response({'error': flatten_error(exc)},
+                            status=STATUS.HTTP_400_BAD_REQUEST)
+
+        rejected = job.rows.filter(
+            Q(is_valid=False) | Q(commit_state=RowCommitState.FAILED)
+        ).order_by('row_number')
+
+        ctx = self._context(job.company, job.params)
+        return Response(
+            {'data': {
+                'job': BulkUploadJobStatusSerializer(job).data,
+                'spec': {'key': spec.key, 'label': spec.label,
+                         'sectioned': bool(getattr(spec, 'sections', ()) or ())},
+                'columns': fix_columns(spec),
+                'references': fix_references(spec, ctx),
+                'rows': [
+                    {
+                        'id': str(row.id),
+                        'row_number': row.row_number,
+                        'section': row.section or '',
+                        'values': dict(row.raw or {}),
+                        'errors_list': row.errors or [],
+                        'commit_error': row.commit_error or '',
+                    }
+                    for row in rejected
+                ],
+            }},
+            status=STATUS.HTTP_200_OK,
+        )
+
+    def _fix_submit(self, request, pk):
+        """Corrected rows → a **new** job, inheriting everything but the rows.
+
+        Spec, company, params and strict mode come from the parent job, never
+        from the request. The caller is correcting rows; they are not choosing
+        a different BOQ to put them in, and a body that could say otherwise
+        would make this a second, unaudited import path.
+
+        The new job is validated from scratch like any other, so a correction
+        that is still wrong comes back as a rejected row again rather than
+        being written. That is the point: the loop is a loop, not a bypass.
+        """
+        job, error = self._job_or_error(pk)
+        if error:
+            return error
+
+        try:
+            spec = self._resolve_spec(job.spec_key)
+        except ValidationError as exc:
+            return Response({'error': flatten_error(exc)},
+                            status=STATUS.HTTP_400_BAD_REQUEST)
+
+        document, error = self._rows_envelope(spec, request.data)
+        if error:
+            return error
+
+        count = self._row_count(document)
+        if not count:
+            return Response(
+                {'error': 'There are no corrected rows to send.'},
+                status=STATUS.HTTP_400_BAD_REQUEST,
+            )
+        if count > MAX_ROWS:
+            return Response(
+                {'error': f'That is more than {MAX_ROWS} rows.'},
+                status=STATUS.HTTP_400_BAD_REQUEST,
+            )
+
+        payload = json.dumps(document).encode('utf-8')
+        if len(payload) > MAX_UPLOAD_BYTES:
+            limit = MAX_UPLOAD_BYTES // (1024 * 1024)
+            return Response(
+                {'error': f'These rows serialise to more than {limit} MB.'},
+                status=STATUS.HTTP_400_BAD_REQUEST,
+            )
+
+        return self._start_rows_job(
+            request, spec, job.company, dict(job.params or {}), document, payload,
+            strict=job.strict_mode, retry_of=job,
+            filename=f'{spec.key}-corrected.json',
         )
 
     # ── Commit (phase two) ───────────────────────────────────────────────────

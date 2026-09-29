@@ -500,6 +500,139 @@ class InventoryUtils:
         data = paginator.get_paginated_response(serializer.data)
         return data
     
+
+    # ── Lookups for Nexora AI ────────────────────────────────────────────────
+    #
+    # `get_items` already searches and already scopes, so why these two?
+    #
+    # Shape and weight. `get_items` returns a paginated `ItemListSerializer`
+    # payload built for a table — dozens of fields per row, category objects,
+    # every UoM expanded. The assistant needs the four fields it takes to turn
+    # "cement" into a `BOQBudgetingLine.boq_item`, and every other byte is
+    # context window it pays for on a metered model. These also tighten the
+    # company check: `get_items` trusts `company_id` from the query string,
+    # while these run it past `_check_user_company_permission` first.
+
+    def search_items(self):
+        """Compact name/SKU search, for resolving a material to a real Item.
+
+        `BOQBudgetingLine.boq_item` is a hard FK and the bulk spec resolves it
+        by **exact SKU** (`_lookups.item_map`), so something has to turn the
+        words in a BOQ line — "cement", "20mm stone chips" — into a SKU. This
+        is that something, and it deliberately returns *candidates* rather than
+        a best guess: picking between two plausible items is the caller's
+        decision to put to a human, not ours to make silently.
+        """
+        company_id = self.request.query_params.get('company_id')
+        if not company_id:
+            raise ValidationError("Company ID is required")
+        SystemManager._check_user_company_permission(self.user_companies, company_id)
+
+        term = (self.request.query_params.get('q') or '').strip()
+        try:
+            limit = int(self.request.query_params.get('limit') or 25)
+        except (TypeError, ValueError):
+            limit = 25
+        limit = max(1, min(limit, 100))
+
+        qs = Item.objects.select_related('base_uom', 'sub_category').filter(
+            company__id=company_id, is_active=True,
+        )
+        if term:
+            qs = qs.filter(Q(name__icontains=term) | Q(sku__icontains=term))
+
+        rows = [
+            {
+                'sku': item.sku,
+                'name': item.name,
+                'base_uom': item.base_uom.symbol if item.base_uom else None,
+                'sub_category': item.sub_category.name if item.sub_category else None,
+                'is_service': item.is_service,
+            }
+            # +1 so the caller can tell "these are all of them" from "these are
+            # the first 25 of more", which decides whether it asks the user to
+            # narrow the term or shows the list as a closed set of choices.
+            for item in qs.order_by('name')[:limit + 1]
+        ]
+        return {
+            'count': len(rows[:limit]),
+            'truncated': len(rows) > limit,
+            'results': rows[:limit],
+        }
+
+    def item_rate_history(self, sku):
+        """What this company has actually paid for an item.
+
+        The point of the endpoint, and the reason it is three queries rather
+        than one: a budget rate that came from this company's own purchase
+        history can be defended in a review meeting, and one the assistant
+        recalled from training data cannot. Each entry carries where it came
+        from and when, so the caller can say so on the card.
+
+        Returns entries in preference order but does **not** choose between
+        them — the caller decides, and shows its working.
+        """
+        company_id = self.request.query_params.get('company_id')
+        if not company_id:
+            raise ValidationError("Company ID is required")
+        SystemManager._check_user_company_permission(self.user_companies, company_id)
+
+        try:
+            item = Item.objects.select_related('base_uom').get(
+                company__id=company_id, sku=sku,
+            )
+        except Item.DoesNotExist:
+            raise ValidationError(f'No item with SKU "{sku}" in this company.')
+
+        entries = []
+
+        # `updated_at`, not a purchase date: ItemSupplier has no date field for
+        # the price itself, so the honest answer to "as of when?" is "when this
+        # supplier row was last touched". Preferred suppliers first, because a
+        # preferred supplier's price is the one this company would actually pay.
+        supplier_rows = (
+            ItemSupplier.objects
+            .select_related('supplier')
+            .filter(item=item, last_purchase_price__isnull=False)
+            .order_by('-is_preferred', '-updated_at')[:3]
+        )
+        for row in supplier_rows:
+            supplier = getattr(row, 'supplier', None)
+            entries.append({
+                'source': 'last_purchase_price',
+                'rate': str(row.last_purchase_price),
+                'as_of': row.updated_at.date().isoformat() if row.updated_at else None,
+                'label': (f'Last purchase from {supplier.supplier_name}'
+                          if supplier else 'Last purchase price'),
+                'preferred_supplier': row.is_preferred,
+            })
+
+        # Imported here, not at module scope. `project_management` imports
+        # `inventory_management.models` (BOQHeaderLineItem.unit, and
+        # BOQBudgetingLine.boq_item is an Item), so a module-level import would
+        # point the dependency both ways and break app loading.
+        from project_management.budgeting_and_estimation.models import BOQBudgetingLine
+
+        approved = (
+            BOQBudgetingLine.objects
+            .filter(boq_item=item, boq_budgeting_header__status='approved')
+            .order_by('-created_at')[:3]
+        )
+        for line in approved:
+            entries.append({
+                'source': 'approved_budget',
+                'rate': str(line.planned_rate),
+                'as_of': line.created_at.date().isoformat() if line.created_at else None,
+                'label': 'Rate in an approved budget',
+            })
+
+        return {
+            'sku': item.sku,
+            'name': item.name,
+            'base_uom': item.base_uom.symbol if item.base_uom else None,
+            'entries': entries,
+        }
+
     def get_item_detail(self, item: Item):
         """Get detailed item information"""
         SystemManager._check_user_company_permission(self.user_companies,item.company.id)
