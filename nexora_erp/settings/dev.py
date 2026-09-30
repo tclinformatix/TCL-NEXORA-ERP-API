@@ -30,20 +30,23 @@ DATABASES = {
     }
 }
 
+# Non-prod Redis is local: the VPS Redis DB 3 is prod's cache and broker, and a test cache.clear() flushes it.
 # Cache Configuration
 CACHES = {
         "default": {
             "BACKEND": "django_redis.cache.RedisCache",
-            "LOCATION": f"redis://:{os.environ.get('REDIS_SERVER_PASSWORD')}@{os.environ.get('VPS_SERVER_IP')}:{os.environ.get('REDIS_SERVER_PORT')}/3",
+            "LOCATION": f"redis://127.0.0.1:{os.environ.get('REDIS_SERVER_PORT', '6379')}/3",
             "OPTIONS": {
                 "CLIENT_CLASS": "django_redis.client.DefaultClient",
+                "SOCKET_CONNECT_TIMEOUT": 2,
+                "SOCKET_TIMEOUT": 2,
             }
         }
     }
 
 #Celery Configuration
-CELERY_BROKER_URL = f"redis://:{os.environ.get('REDIS_SERVER_PASSWORD')}@{os.environ.get('VPS_SERVER_IP')}:{os.environ.get('REDIS_SERVER_PORT')}/3"
-CELERY_RESULT_BACKEND = f"redis://:{os.environ.get('REDIS_SERVER_PASSWORD')}@{os.environ.get('VPS_SERVER_IP')}:{os.environ.get('REDIS_SERVER_PORT')}/3"
+CELERY_BROKER_URL = f"redis://127.0.0.1:{os.environ.get('REDIS_SERVER_PORT', '6379')}/3"
+CELERY_RESULT_BACKEND = f"redis://127.0.0.1:{os.environ.get('REDIS_SERVER_PORT', '6379')}/3"
 CELERY_ACCEPT_CONTENT = ['json']
 CELERY_TASK_SERIALIZER = 'json'
 CELERY_RESULT_SERIALIZER = 'json'
