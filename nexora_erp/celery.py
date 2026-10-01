@@ -15,15 +15,8 @@ os.environ.setdefault('DJANGO_SETTINGS_MODULE', f'nexora_erp.settings.{productio
 
 app = Celery('nexora_erp')
 
-redis_password = os.environ.get('REDIS_SERVER_PASSWORD')
-vps_ip = os.environ.get('VPS_SERVER_IP')
-redis_port = os.environ.get('REDIS_SERVER_PORT')
-
-broker_url = f"redis://:{redis_password}@{vps_ip}:{redis_port}/2"
-    
-app.conf.broker_url = broker_url
-app.conf.result_backend = broker_url
-
+# Broker and result backend come from CELERY_BROKER_URL / CELERY_RESULT_BACKEND
+# in the settings module, so the worker and the web app always agree.
 app.config_from_object('django.conf:settings', namespace='CELERY')
 app.autodiscover_tasks()
 
