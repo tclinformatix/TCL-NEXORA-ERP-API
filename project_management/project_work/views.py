@@ -16,6 +16,8 @@ from django.db import DatabaseError
 from audit.utils import get_model_class_history
 
 import logging
+from system_manager.utils.query_filters import (company_required, first_param,
+                                               reject_unknown_filters)
 
 logger = logging.getLogger(__name__)
 
@@ -63,8 +65,14 @@ class ProjectWorksViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='fetch-project-works', permission_classes=[IsAuthenticated])
     def fetch_project_works(self, request):
         """Fetch all project works with optional filters"""
+        problem = reject_unknown_filters(request, (
+            'project', 'project_code', 'status', 'parent_work', 'search'))
+        if problem:
+            return problem
         try:
-            project_code = request.query_params.get('project')
+            # `project` is this endpoint's own name for it; `project_code` is
+            # what every sibling list calls the same thing.
+            project_code = first_param(request, 'project', 'project_code')
             filters = {
                 'status': request.query_params.get('status'),
                 'parent_work': request.query_params.get('parent_work'),

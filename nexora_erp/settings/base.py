@@ -524,16 +524,27 @@ SYNC_NOTIFICATION_EMAIL = os.environ.get('SYNC_NOTIFICATION_EMAIL')
 FIXER_API_KEY=os.environ.get('FIXER_API_KEY')
 SERVICE_SECRET_HRM_TO_ERP=os.environ.get('SERVICE_SECRET_HRM_TO_ERP')
 
-# Requisition summarizer (Ollama). "auto" concurrency is decided per run from
-# where the model is loaded: VRAM allows a few parallel prompts, CPU does not.
+# Requisition summarizer. SUMMARIZER_PROVIDER picks the model service:
+#   openai  a hosted model over the OpenAI API (the default; gpt-6-sol, or gpt-6-luna to
+#           spend less). Needs SUMMARIZER_API_KEY. Without a key, or with the service
+#           unreachable, a run still completes: every line is written from the template.
+#   ollama  a local model. "auto" concurrency is then decided per run from where the
+#           model is loaded: VRAM allows a few parallel prompts, CPU does not.
+_SUMMARIZER_PROVIDER = (os.environ.get('SUMMARIZER_PROVIDER') or 'openai').lower()
 REQUISITION_SUMMARIZER = {
+    'PROVIDER': _SUMMARIZER_PROVIDER,
+    'BASE_URL': (os.environ.get('SUMMARIZER_BASE_URL') or 'https://api.openai.com/v1').rstrip('/'),
+    'API_KEY': os.environ.get('SUMMARIZER_API_KEY') or os.environ.get('OPENAI_API_KEY') or '',
     'OLLAMA_BASE_URL': os.environ.get('OLLAMA_BASE_URL', 'http://localhost:11434').rstrip('/'),
-    'MODEL': os.environ.get('SUMMARIZER_MODEL') or os.environ.get('model_name') or 'llama3.2:3b',
+    'MODEL': os.environ.get('SUMMARIZER_MODEL') or (
+        'gpt-6-sol' if _SUMMARIZER_PROVIDER == 'openai'
+        else os.environ.get('model_name') or 'llama3.2:3b'
+    ),
     'TIMEOUT': int(os.environ.get('SUMMARIZER_TIMEOUT') or 60),
     'MAX_CONCURRENCY': os.environ.get('SUMMARIZER_MAX_CONCURRENCY', 'auto'),
     'KEEP_ALIVE': os.environ.get('SUMMARIZER_KEEP_ALIVE', '10m'),
-    # Items per call. "auto" = 6 on GPU (small calls run in parallel), 12 on CPU (the shared
-    # instructions are re-read per call, so fewer, larger calls finish sooner).
+    # Items per call. "auto" = 20 hosted, 6 on GPU (small calls run in parallel), 12 on CPU
+    # (the shared instructions are re-read per call, so fewer, larger calls finish sooner).
     'CHUNK_SIZE': os.environ.get('SUMMARIZER_CHUNK_SIZE', 'auto'),
     # auto: wherever Ollama places the model. cpu: never offload (servers without a GPU,
     # or a GPU that other workloads need).

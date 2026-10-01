@@ -543,6 +543,9 @@ class InventoryUtils:
 
         rows = [
             {
+                # The id is what `update-item` takes; the SKU is what a budget
+                # row carries. A caller holding one could not get the other.
+                'id': str(item.id),
                 'sku': item.sku,
                 'name': item.name,
                 'base_uom': item.base_uom.symbol if item.base_uom else None,

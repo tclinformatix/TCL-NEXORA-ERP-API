@@ -15,6 +15,8 @@ from django.db import DatabaseError
 from audit.utils import get_model_class_history
 
 import logging
+from system_manager.utils.query_filters import (company_required, first_param,
+                                               reject_unknown_filters)
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +48,11 @@ class BOQHeaderViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='fetch-boq-header', permission_classes=[IsAuthenticated])
     def fetch_boq_headers(self, request):
         """Fetch all boq headers with optional filters"""
+        problem = (reject_unknown_filters(request, (
+            'project_code', 'project_work_id', 'status', 'search'))
+            or company_required(request))
+        if problem:
+            return problem
         try:
             project_code = request.query_params.get('project_code')
             filters = {

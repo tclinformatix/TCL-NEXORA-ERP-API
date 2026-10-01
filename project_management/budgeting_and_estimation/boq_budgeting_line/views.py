@@ -14,6 +14,8 @@ from django.db import DatabaseError
 from audit.utils import get_model_class_history
 
 import logging
+from system_manager.utils.query_filters import (company_required, first_param,
+                                               reject_unknown_filters)
 
 logger = logging.getLogger(__name__)
 
@@ -71,6 +73,12 @@ class BOQBudgetingLineViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='fetch-company-boq-budgeting-line', permission_classes=[IsAuthenticated])
     def fetch_company_boq_budgeting_line(self, request):
         """Fetch all company specific boq budgeting lines for boq budgeting header"""
+        problem = (reject_unknown_filters(request, (
+            'project_code', 'boq_header_pk', 'boq_header_line_item_pk',
+            'boq_budgeting_header_id', 'version_id', 'search'))
+            or company_required(request))
+        if problem:
+            return problem
         try:
             company_id = request.query_params.get('company_id')
             filters = {
