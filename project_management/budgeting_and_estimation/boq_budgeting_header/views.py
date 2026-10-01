@@ -14,6 +14,8 @@ from django.db import DatabaseError
 from audit.utils import get_model_class_history
 
 import logging
+from system_manager.utils.query_filters import (company_required, first_param,
+                                               reject_unknown_filters)
 
 logger = logging.getLogger(__name__)
 
@@ -45,8 +47,17 @@ class BOQBudgetingHeaderViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='fetch-boq-budgeting-header', permission_classes=[IsAuthenticated])
     def fetch_boq_budgeting_headers(self, request):
         """Fetch all boq budgeting headers with optional filters"""
+        problem = (reject_unknown_filters(request, (
+            'boq_budgeting_header_code', 'boq_header_code', 'project_code',
+            'status', 'search')) or company_required(request))
+        if problem:
+            return problem
         try:
-            boq_budgeting_header_code = request.query_params.get('boq_budgeting_header_code')
+            # Filters on the BOQ header's code under either name: the first is
+            # what this endpoint has always read, the second is what the value
+            # actually is and what every sibling endpoint calls it.
+            boq_budgeting_header_code = first_param(
+                request, 'boq_budgeting_header_code', 'boq_header_code')
             project_code = request.query_params.get('project_code')
             filters = {
                 'status':request.query_params.get('status'),

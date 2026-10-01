@@ -42,6 +42,20 @@ Hard rules:
 - No bullet points, no line breaks, no commentary. Each phrase stays under 22 words.
 - Every phrase must be complete. Never shorten with "..." or "…" and never stop in the middle of a clause; shorten by choosing fewer words instead."""
 
+# Added for a hosted model only. A capable model tidies what it reads: it corrects
+# "Palaisading" to "palisading", turns "adjust" into "adjustment" and "chaka leak" into
+# "wheel puncture". Each is a better word and each is a word the requisition does not
+# contain, so the validator rejects the phrase and the line falls back to the template
+# (measured on gpt-6-sol: 6 of 22 real lines on the first pass, all of this kind). A
+# small local model does not do this, and its prompt is left exactly as it was measured.
+HOSTED_RULES = """
+
+Use the requisition's own words:
+- Every word of the "for ..." part, and of an item you name from the purpose, must be a word that appears in that item's purpose, purposes, used_for or item, spelled exactly as it is written there.
+- Do not correct spelling, translate, expand abbreviations or swap in a synonym or another form of a word: "adjust" stays "adjust", not "adjustment"; "chaka leak" stays "chaka leak"; "un-down" stays "un-down".
+- You may leave words out and change their order. Only "for", "and", "of", "the", "in", "to", "from", "with", "at" and "on" may be added.
+- Do not add a collective name the purpose does not use, such as "stationery", "materials" or "sundries": name one or two of the things it lists."""
+
 _EXAMPLE_INPUT = {"items": [
     {"id": 1, "item": "Portland Composite Cement", "qty": "800", "unit": "bag", "rate": "520",
      "amount": "4,16,000", "purpose": "Roof slab casting of 3rd floor"},
@@ -81,8 +95,9 @@ RESPONSE_SCHEMA = {
 }
 
 
-def build_messages(facts, corrections=None):
+def build_messages(facts, corrections=None, hosted=False):
     """
+    hosted: the call goes to a hosted model, which gets HOSTED_RULES as well.
     facts: ItemFact list for one call.
     corrections: {fact_id: [problem, ...]} from a failed first attempt; the retry
     only carries those items, with the problems spelled out next to each.
@@ -94,7 +109,7 @@ def build_messages(facts, corrections=None):
             data["fix"] = "; ".join(corrections[fact.id])
         items.append(data)
     return [
-        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "system", "content": SYSTEM_PROMPT + (HOSTED_RULES if hosted else "")},
         {"role": "user", "content": json.dumps(_EXAMPLE_INPUT, ensure_ascii=False)},
         {"role": "assistant", "content": json.dumps(_EXAMPLE_OUTPUT, ensure_ascii=False)},
         {"role": "user", "content": json.dumps({"items": items}, ensure_ascii=False)},

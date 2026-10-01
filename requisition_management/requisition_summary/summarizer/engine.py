@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from django.utils import timezone
 
 from ..models import DailyRequisitionSummaryHeader, SummaryStatus
-from .client import OllamaClient, SummarizerUnavailable, summarizer_config
+from .client import SummarizerUnavailable, make_client, summarizer_config
 from .facts import build_header_facts
 from .hardware import chunk_size_for, detect_placement, estimated_seconds
 from .prompt import PROMPT_VERSION, build_messages
@@ -77,7 +77,7 @@ class SummaryEngine:
     def __init__(self, client=None, config=None):
         self.config = config or summarizer_config()
         self._owns_client = client is None
-        self.client = client or OllamaClient(self.config)
+        self.client = client or make_client(self.config)
 
     def close(self):
         if self._owns_client:
@@ -88,8 +88,9 @@ class SummaryEngine:
     def _phrase_chunk(self, facts):
         """Returns ({fact_id: phrase}, fallback_count). Never raises for bad model output."""
         phrases, problems = {}, {}
+        hosted = getattr(self.client, "hosted", False)
         try:
-            raw = self.client.phrase_items(build_messages(facts), len(facts))
+            raw = self.client.phrase_items(build_messages(facts, hosted=hosted), len(facts))
         except SummarizerUnavailable:
             raise
         except Exception as exc:
@@ -110,7 +111,7 @@ class SummaryEngine:
             # differently: the first attempt's settings would reproduce the same mistake.
             retry_facts = [f for f in facts if f.id in problems]
             try:
-                retried = self.client.phrase_items(build_messages(retry_facts, corrections=problems), len(retry_facts), retry=True)
+                retried = self.client.phrase_items(build_messages(retry_facts, corrections=problems, hosted=hosted), len(retry_facts), retry=True)
             except Exception as exc:
                 logger.warning(f"Summarizer retry failed for {len(retry_facts)} item(s): {exc}")
                 retried = {}
@@ -141,7 +142,9 @@ class SummaryEngine:
         report = RunReport()
         notify = on_progress or (lambda r: None)
         headers = build_header_facts(date, header_ids)
-        model = self.config["MODEL"]
+        # The client's own name for it: part of each fingerprint, so switching model or
+        # provider regenerates summaries written by the previous one.
+        model = getattr(self.client, "model", None) or self.config["MODEL"]
         report.total = len(headers)
         # A hand-edited summary survives every date-wide run, forced or not. Naming the
         # row (regenerating that one summary) is the only way to replace it.

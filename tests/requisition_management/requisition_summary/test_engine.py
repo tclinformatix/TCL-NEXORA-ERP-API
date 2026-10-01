@@ -290,3 +290,171 @@ class OllamaClientTests(SummaryFixture):
         client = OllamaClient(CONFIG, transport=transport)
         with self.assertRaisesMessage(SummarizerUnavailable, "ollama pull"):
             client.ensure_loaded()
+
+
+HOSTED = {
+    "PROVIDER": "openai", "BASE_URL": "https://llm.test/v1", "API_KEY": "k-test",
+    "MODEL": "gpt-6-sol", "TIMEOUT": 5, "MAX_CONCURRENCY": "auto", "CHUNK_SIZE": "auto",
+    "KEEP_ALIVE": "1m", "DEVICE": "auto", "OLLAMA_BASE_URL": "http://ollama.test",
+}
+
+
+def _reply(lines, finish="stop"):
+    import json
+    return httpx.Response(200, json={"choices": [{
+        "finish_reason": finish, "message": {"content": json.dumps({"lines": lines})},
+    }]})
+
+
+class HostedClientTests(SummaryFixture):
+    """The summarizer on a hosted model (gpt-6-sol) rather than local Ollama."""
+
+    def hosted(self, handler, config=HOSTED):
+        from requisition_management.requisition_summary.summarizer.client import OpenAIClient
+        self.waits = []
+        return OpenAIClient(config, transport=httpx.MockTransport(handler), sleep=self.waits.append)
+
+    def test_the_provider_setting_picks_the_client(self):
+        from requisition_management.requisition_summary.summarizer.client import OpenAIClient, make_client
+        self.assertIsInstance(make_client(HOSTED), OpenAIClient)
+        self.assertIsInstance(make_client(CONFIG), OllamaClient)
+        self.assertIsInstance(make_client({**HOSTED, "PROVIDER": "ollama"}), OllamaClient)
+
+    def test_one_call_is_strict_json_with_reasoning_off_and_no_temperature(self):
+        import json
+        seen = {}
+
+        def handler(request):
+            seen["path"], seen["auth"] = request.url.path, request.headers["authorization"]
+            seen["body"] = json.loads(request.content)
+            return _reply([{"id": 7, "text": "hello"}, {"id": "bad"}])
+
+        result = self.hosted(handler).phrase_items([{"role": "user", "content": "x"}], 20)
+
+        self.assertEqual(result, {7: "hello"})
+        self.assertEqual(seen["path"], "/v1/chat/completions")
+        self.assertEqual(seen["auth"], "Bearer k-test")
+        body = seen["body"]
+        self.assertEqual(body["model"], "gpt-6-sol")
+        self.assertEqual(body["reasoning_effort"], "none")
+        self.assertNotIn("temperature", body)
+        self.assertNotIn("max_tokens", body)
+        self.assertGreaterEqual(body["max_completion_tokens"], 20 * 64)
+        schema = body["response_format"]["json_schema"]
+        self.assertTrue(schema["strict"])
+        self.assertFalse(schema["schema"]["additionalProperties"])
+
+    def test_the_retry_is_sampled_differently(self):
+        import json
+        seeds = []
+
+        def handler(request):
+            seeds.append(json.loads(request.content)["seed"])
+            return _reply([])
+
+        client = self.hosted(handler)
+        client.phrase_items([], 1)
+        client.phrase_items([], 1, retry=True)
+        self.assertEqual(len(set(seeds)), 2)
+
+    def test_a_rate_limit_is_waited_out_not_turned_into_template_lines(self):
+        replies = [httpx.Response(429, headers={"retry-after": "2"}, json={"error": {}}),
+                   httpx.Response(503, json={"error": {}}),
+                   _reply([{"id": 1, "text": "ok"}])]
+
+        result = self.hosted(lambda request: replies.pop(0)).phrase_items([], 1)
+
+        self.assertEqual(result, {1: "ok"})
+        self.assertEqual(self.waits, [2.0, 3.0])
+
+    def test_a_rate_limit_that_does_not_clear_gives_up(self):
+        client = self.hosted(lambda request: httpx.Response(429, json={"error": {}}))
+        with self.assertRaises(httpx.HTTPStatusError):
+            client.phrase_items([], 1)
+        self.assertEqual(len(self.waits), 3)
+
+    def test_an_option_the_endpoint_does_not_know_is_dropped_and_remembered(self):
+        import json
+        bodies = []
+
+        def handler(request):
+            body = json.loads(request.content)
+            bodies.append(body)
+            if "reasoning_effort" in body:
+                return httpx.Response(400, json={"error": {"param": "reasoning_effort", "message": "Unsupported"}})
+            return _reply([{"id": 1, "text": "ok"}])
+
+        client = self.hosted(handler)
+        self.assertEqual(client.phrase_items([], 1), {1: "ok"})
+        client.phrase_items([], 1)
+        self.assertEqual(["reasoning_effort" in b for b in bodies], [True, False, False])
+
+    def test_a_reply_cut_off_by_the_token_cap_is_an_error_not_half_a_list(self):
+        client = self.hosted(lambda request: _reply([{"id": 1, "text": "ok"}], finish="length"))
+        with self.assertRaisesMessage(ValueError, "cut off"):
+            client.phrase_items([], 1)
+
+    def test_a_refused_key_is_unavailable(self):
+        client = self.hosted(lambda request: httpx.Response(401, json={"error": {}}))
+        with self.assertRaisesMessage(SummarizerUnavailable, "refused"):
+            client.ensure_loaded()
+        with self.assertRaisesMessage(SummarizerUnavailable, "refused"):
+            client.phrase_items([], 1)
+
+    def test_no_key_is_unavailable_without_calling_anything(self):
+        def handler(request):
+            raise AssertionError("no request should be made")
+
+        client = self.hosted(handler, {**HOSTED, "API_KEY": ""})
+        with self.assertRaisesMessage(SummarizerUnavailable, "SUMMARIZER_API_KEY"):
+            client.ensure_loaded()
+
+    def test_a_model_the_key_cannot_use_is_named(self):
+        client = self.hosted(lambda request: httpx.Response(404, json={"error": {}}))
+        with self.assertRaisesMessage(SummarizerUnavailable, "gpt-6-sol"):
+            client.ensure_loaded()
+
+    def test_hosted_runs_wide_with_large_chunks(self):
+        from requisition_management.requisition_summary.summarizer.hardware import chunk_size_for
+
+        client = self.hosted(lambda request: _reply([]))
+        placement = detect_placement(client, "auto")
+        self.assertEqual((placement.mode, placement.concurrency), ("hosted", 6))
+        self.assertEqual(chunk_size_for(placement, "auto"), 20)
+        self.assertEqual(chunk_size_for(placement, "8"), 8)
+        self.assertEqual(detect_placement(client, "3").concurrency, 3)
+
+    def test_without_a_key_a_run_still_writes_exact_template_lines(self):
+        self.stage(self.project_a, self.make_line(self.project_a, self.cement, "10", "500", remarks="slab work"))
+        from requisition_management.requisition_summary.summarizer.client import OpenAIClient
+        client = OpenAIClient({**HOSTED, "API_KEY": ""}, transport=httpx.MockTransport(
+            lambda request: httpx.Response(500)))
+
+        report = SummaryEngine(client=client, config=HOSTED).run(SHEET_DATE)
+
+        self.assertFalse(report.llm_available)
+        self.assertEqual((report.mode, report.fallback), ("offline", 1))
+        header = DailyRequisitionSummaryHeader.objects.get()
+        self.assertEqual(header.summary_status, SummaryStatus.FALLBACK)
+        self.assertIn("5,000", header.particulars)
+
+    def test_a_hosted_model_is_told_to_keep_the_requisitions_own_words(self):
+        """It otherwise corrects and translates them, and the validator rejects the line."""
+        import json
+        prompts = []
+
+        def handler(request):
+            if request.method == "GET":          # the model check before the run
+                return httpx.Response(200, json={"id": "gpt-6-sol"})
+            prompts.append(json.loads(request.content)["messages"][0]["content"])
+            return _reply([])
+
+        self.stage(self.project_a, self.make_line(self.project_a, self.cement, "10", "500", remarks="slab work"))
+        SummaryEngine(client=self.hosted(handler), config=HOSTED).run(SHEET_DATE)
+
+        self.assertTrue(prompts)
+        self.assertTrue(all("Use the requisition's own words" in prompt for prompt in prompts))
+
+    def test_the_local_models_prompt_is_unchanged(self):
+        from requisition_management.requisition_summary.summarizer.prompt import SYSTEM_PROMPT, build_messages
+        self.assertEqual(build_messages([])[0]["content"], SYSTEM_PROMPT)

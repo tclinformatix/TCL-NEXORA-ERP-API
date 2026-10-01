@@ -241,8 +241,11 @@ class MetadataBuilder:
             queryset = queryset.filter(work_type__id=work_type_id)
         self.add_queryset(
             key=key,
-            queryset=queryset,
-            values=["id","code","name"],
+            queryset=queryset.order_by("work_type__work_type", "name"),
+            # The work type rides along so a caller showing one flat list (Nexora
+            # AI's BOQ line card) can say which work type each breakdown is
+            # under, without a second call per breakdown.
+            values=["id","code","name","work_type_id","work_type__work_type"],
             search=self.request.query_params.get("work_breakdown_search"),
             search_fields=["code","name"],
             limit=20

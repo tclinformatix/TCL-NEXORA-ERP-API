@@ -14,7 +14,12 @@ GPU_CHUNK_SIZE = 6
 CPU_CHUNK_SIZE = 12
 # End-to-end per item including validation retries, measured on llama3.2:3b with an
 # RTX 3060 (15 items, 3 in parallel: 11.8s) and a Ryzen 7 5700X (15 items, 2 in parallel: 71s).
-SECONDS_PER_ITEM = {"gpu": 2.2, "hybrid": 5.0, "cpu": 9.5, "configured": 9.5}
+SECONDS_PER_ITEM = {"gpu": 2.2, "hybrid": 5.0, "cpu": 9.5, "configured": 9.5, "hosted": 0.35}
+# A hosted model has no cores to fight over: the limit is the provider's rate limit, and
+# a day's top sheet is a few dozen calls. Chunks are large because the instructions and
+# examples (~1,500 tokens) are paid for once per call.
+HOSTED_MAX_CONCURRENCY = 6
+HOSTED_CHUNK_SIZE = 20
 
 
 def chunk_size_for(placement, configured="auto"):
@@ -23,6 +28,8 @@ def chunk_size_for(placement, configured="auto"):
             return max(1, int(configured))
         except (TypeError, ValueError):
             pass
+    if placement.mode == "hosted":
+        return HOSTED_CHUNK_SIZE
     return GPU_CHUNK_SIZE if placement.mode == "gpu" else CPU_CHUNK_SIZE
 
 
@@ -32,7 +39,7 @@ def estimated_seconds(items, mode="cpu"):
 
 @dataclass
 class Placement:
-    mode: str          # gpu | hybrid | cpu
+    mode: str          # gpu | hybrid | cpu | configured | hosted
     concurrency: int
     vram_share: float  # 0..1 of the model held in VRAM
 
@@ -55,6 +62,13 @@ def _classify(models, model_name):
 
 
 def detect_placement(client, configured="auto"):
+    if getattr(client, "hosted", False):
+        try:
+            concurrency = max(1, int(configured))
+        except (TypeError, ValueError):
+            concurrency = HOSTED_MAX_CONCURRENCY
+        return Placement(mode="hosted", concurrency=concurrency, vram_share=0.0)
+
     if str(configured).strip().lower() != "auto":
         try:
             return Placement(mode="configured", concurrency=max(1, int(configured)), vram_share=0.0)

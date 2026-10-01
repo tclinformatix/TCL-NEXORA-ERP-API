@@ -14,6 +14,8 @@ from django.db import DatabaseError
 from audit.utils import get_model_class_history
 
 import logging
+from system_manager.utils.query_filters import (company_required, first_param,
+                                               reject_unknown_filters)
 
 logger = logging.getLogger(__name__)
 
@@ -45,6 +47,10 @@ class BOQHeaderLineItemViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='fetch-boq-header-line-items', permission_classes=[IsAuthenticated])
     def fetch_boq_header_line_items(self, request):
         """Fetch all boq header line items with optional filters"""
+        problem = reject_unknown_filters(
+            request, ('boq_header_pk', 'boq_header_code', 'search'))
+        if problem:
+            return problem
         try:
             boq_header_pk = request.query_params.get('boq_header_pk',None)
             boq_header_code = request.query_params.get('boq_header_code',None)
@@ -73,6 +79,10 @@ class BOQHeaderLineItemViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='fetch-company-boq-header-line-items', permission_classes=[IsAuthenticated])
     def fetch_company_boq_header_line_items(self, request):
         """Fetch all boq header line items with optional filters"""
+        problem = reject_unknown_filters(request, (
+            'project_code', 'work_breakdown_id', 'boq_header_code', 'search'))
+        if problem:
+            return problem
         try:
             company_id = self.request.query_params.get('company_id')
             if not company_id:

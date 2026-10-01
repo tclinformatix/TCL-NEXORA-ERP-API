@@ -97,8 +97,10 @@ class SearchItemsTests(AIItemLookupBase):
         """Every extra field is context window paid for on a metered model."""
         self._item('CEM-OPC-425', 'Cement OPC 42.5N')
         row = self._utils(q='cement').search_items()['results'][0]
+        # `id` is what `update-item` takes, so a caller that found an item by
+        # name can correct it without a second lookup.
         self.assertEqual(
-            set(row), {'sku', 'name', 'base_uom', 'sub_category', 'is_service'},
+            set(row), {'id', 'sku', 'name', 'base_uom', 'sub_category', 'is_service'},
         )
         self.assertEqual(row['base_uom'], 'KG')
         self.assertEqual(row['sub_category'], 'Cementitious')
