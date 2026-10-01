@@ -24,7 +24,7 @@ jobs:
           script: |
             set -e
 
-            cd /root/erp-api.tclinformatix
+            cd /root/app/nexora/backend/erp-api.tclinformatix
 
             # Retry only the network steps. Everything after them runs under
             # set -e: a step that fails stops the deploy before the services
