@@ -1,0 +1,114 @@
+[
+  {
+    "journal_entry_id": "647c06b3-9bbd-4f64-9b7e-9f33e015ff23",
+    "old_doc_no": "BPV-2608-0021",
+    "new_doc_no": "BPV-2608-0073",
+    "date": "2026-08-20",
+    "system_source": "",
+    "external_id": ""
+  },
+  {
+    "journal_entry_id": "56c1138a-d478-4db0-9941-908a60d6d6e8",
+    "old_doc_no": "CPV-2607-0234",
+    "new_doc_no": "CPV-2607-0270",
+    "date": "2026-07-25",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:300:9546bdcdb3b8"
+  },
+  {
+    "journal_entry_id": "62a51ef9-fd74-487b-9d51-ca3f16bb1c4c",
+    "old_doc_no": "CPV-2608-0180",
+    "new_doc_no": "CPV-2608-0277",
+    "date": "2026-08-09",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:298:00b57be4b81b"
+  },
+  {
+    "journal_entry_id": "f0f751b3-8f79-4c0f-8838-10f099e8f313",
+    "old_doc_no": "CPV-2608-0181",
+    "new_doc_no": "CPV-2608-0278",
+    "date": "2026-08-16",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:300:f40bb923ebd3"
+  },
+  {
+    "journal_entry_id": "42251cfe-87bd-4e2d-a51c-ce58999f848e",
+    "old_doc_no": "CPV-2608-0182",
+    "new_doc_no": "CPV-2608-0279",
+    "date": "2026-08-20",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:300:20239c05fda1"
+  },
+  {
+    "journal_entry_id": "ea170933-9526-4724-89f1-df9241df3816",
+    "old_doc_no": "CPV-2608-0183",
+    "new_doc_no": "CPV-2608-0280",
+    "date": "2026-08-24",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:300:cc5ccb4f0ea8"
+  },
+  {
+    "journal_entry_id": "4745da83-8d91-438a-9660-7b0baa6aa304",
+    "old_doc_no": "CPV-2608-0184",
+    "new_doc_no": "CPV-2608-0281",
+    "date": "2026-08-27",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:300:5ca6c7f55384"
+  },
+  {
+    "journal_entry_id": "dcc1e836-b726-4e9e-87a2-fd12c535de0d",
+    "old_doc_no": "CPV-2609-0001",
+    "new_doc_no": "CPV-2609-0220",
+    "date": "2026-09-02",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:300:82780f79829c"
+  },
+  {
+    "journal_entry_id": "a2e11f4c-54b0-4d1d-ab7d-df401834d028",
+    "old_doc_no": "CPV-2609-0002",
+    "new_doc_no": "CPV-2609-0221",
+    "date": "2026-09-09",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:300:f40863e95c3a"
+  },
+  {
+    "journal_entry_id": "c543d388-b9d3-4b7f-aba3-70ebb86177e8",
+    "old_doc_no": "CPV-2609-0003",
+    "new_doc_no": "CPV-2609-0222",
+    "date": "2026-09-10",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:300:d1cab26c106f"
+  },
+  {
+    "journal_entry_id": "a688a0b8-61c2-49a8-8568-961a0f3e9215",
+    "old_doc_no": "CPV-2609-0006",
+    "new_doc_no": "CPV-2609-0223",
+    "date": "2026-09-13",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:300:af875d270213"
+  },
+  {
+    "journal_entry_id": "27284854-1d48-46cb-8e04-93f25e42f3e2",
+    "old_doc_no": "CPV-2609-0004",
+    "new_doc_no": "CPV-2609-0224",
+    "date": "2026-09-14",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:300:f9bea849a850"
+  },
+  {
+    "journal_entry_id": "6d4848c0-4f5b-4d19-931f-569949e3fc38",
+    "old_doc_no": "CPV-2609-0005",
+    "new_doc_no": "CPV-2609-0225",
+    "date": "2026-09-22",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:300:78a0773b8876"
+  },
+  {
+    "journal_entry_id": "b8f1ca1d-bfa2-445f-abbc-aa5ff27ebfd0",
+    "old_doc_no": "CPV-2609-0007",
+    "new_doc_no": "CPV-2609-0226",
+    "date": "2026-09-23",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:300:7a6602349c96"
+  }
+]
