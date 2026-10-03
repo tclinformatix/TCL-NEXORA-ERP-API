@@ -25,7 +25,6 @@ ledger afterwards so receipts and issues are applied in one chronological pass.
 """
 from collections import OrderedDict
 
-from django.db import transaction
 
 from ..base.mapping_store import MappingStore, is_pending
 from ..base.quantities import ZERO as _ZERO, dec as _dec, money, product
@@ -97,7 +96,8 @@ class MaterialIssueUpsertMigrator(UpsertMigrator):
         self._req_line_objs: dict[str, object] = {}
         self._company = None
         self._number_cache: dict[int, str] = {}
-        self._backdates: dict[str, object] = {}
+        #: {IssueMasterId: KGeCom CreatedDate} — see the GRN migrator.
+        self._created_dates: dict[int, object] = {}
         self._line_mappings: list[tuple] = []
         #: (date, 'OUT', item, warehouse, quantity) — see the GRN migrator.
         self.planned_movements: list[tuple] = []
@@ -216,6 +216,7 @@ class MaterialIssueUpsertMigrator(UpsertMigrator):
             row = dict(zip(columns, raw))
             row['_lines'] = []
             headers[int(row['IssueMasterId'])] = row
+            self._created_dates[int(row['IssueMasterId'])] = _stamp(row.get('CreatedDate'))
 
         self.cursor.execute(
             f"SELECT d.IssueDetailId, d.IssueMasterId, d.RProductId, d.RMQ, "
@@ -318,7 +319,6 @@ class MaterialIssueUpsertMigrator(UpsertMigrator):
             'remarks': None,
             'created_by': created_by,
             '_lines': row['_lines'],
-            '_created_at': _stamp(row.get('IssueDate') or row.get('CreatedDate')),
         }
 
         self.project_lines(payload)
@@ -425,7 +425,6 @@ class MaterialIssueUpsertMigrator(UpsertMigrator):
         issue.full_clean(exclude=HEADER_FK_EXCLUDE)
         super(self.model, issue).save()
         self.sync_lines(issue, payload, is_new=True)
-        self._backdates[str(issue.pk)] = payload['_created_at']
         return issue
 
     def apply_update(self, obj, payload, changed):
@@ -436,7 +435,6 @@ class MaterialIssueUpsertMigrator(UpsertMigrator):
             obj.full_clean(exclude=HEADER_FK_EXCLUDE)
             super(self.model, obj).save(update_fields=sorted(fields))
         self.sync_lines(obj, payload, is_new=False)
-        self._backdates[str(obj.pk)] = payload['_created_at']
         return obj
 
     def diff(self, obj, payload):
@@ -580,19 +578,7 @@ class MaterialIssueUpsertMigrator(UpsertMigrator):
         if self._line_mappings:
             self.store.record_many('issue_line_items', self._line_mappings)
             self._line_mappings.clear()
-        if self.dry_run or not self._backdates:
-            return
-        by_date: dict = {}
-        for pk, stamp in self._backdates.items():
-            if stamp is not None:
-                by_date.setdefault(stamp, []).append(pk)
-        with transaction.atomic():
-            for stamp, pks in by_date.items():
-                self.model.objects.filter(pk__in=pks).update(created_at=stamp)
-        self.log(f"[{self.module}.{self.entity}] back-dated created_at on "
-                 f"{sum(len(v) for v in by_date.values())} issue(s) across "
-                 f"{len(by_date)} date(s)")
-        self._backdates.clear()
+        self.stats['created_at_backdated'] = self.backdate(self._created_dates)
 
     def _summary(self):
         base = super()._summary()

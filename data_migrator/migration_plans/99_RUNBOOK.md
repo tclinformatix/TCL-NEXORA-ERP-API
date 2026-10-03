@@ -302,6 +302,11 @@ duration, and every distinct skip reason with its count.
 | `failed` on a NOT NULL column | a resolver returned None where the model requires a value | the resolver's fallback path — see the wave 7 `EmployeeResolver` fix |
 | Counts tie but totals are off by tiny amounts | 3-decimal quantisation against a `float` source column | compare against the source **rounded the same way** before calling it an error |
 | A dry run reports 0 for something | the tally lives in a path a dry run never reaches | bug in the migrator |
+| Dry run says "created N", live run creates fewer and skips more | a dry run cannot see what earlier waves create in the same run, and some migrators (wave 5 cheques) only skip in live mode | compare the live skip ids against the previous run's `MigrationIssue` rows before worrying |
+| Source edits a document's *lines* only and the target never changes | `diff()` compares header fields; without a `LINES_CHANGED` sentinel the row is recorded unchanged **with the new hash** | every migrator with child lines must report line drift from `diff()` — waves 6, 8, 10, 11 now do |
+| A record deleted in KGeCom is still live in Nexora | a skip only prevents creation | wave 6 archives deleted vouchers; for other modules check coverage counts in `reconcile_migration` |
+| `insufficient memory available in the buffer pool (802)` from the source | SQL Express on an 8 GB machine under memory pressure | close SSMS/other heavy apps and re-run the wave; nothing partial is written by a failed fetch |
+| Re-running against production | the target already holds live business data | read `21_MERGE_2026_10_01.md` first — target, env overrides, native voucher renumbering, HRM `refresh_voucher_statuses` |
 
 ### When a wave is unbearably slow
 

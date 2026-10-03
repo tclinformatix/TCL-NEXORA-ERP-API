@@ -185,3 +185,17 @@ and requisition still marked TODO long after they completed, plus
 closed in phase 1. Corrected, and one gap has been added to it: the missing
 `ProcurementAccountingConfig`, which wave 14's live test found and which blocks
 every inventory and procurement journal.
+
+---
+
+## Added 2026-10-02 — found by the merge's new-activity sweep
+
+A sweep of every source table with a creation-date column (253 tables) for rows
+created since 2026-08-30 found 25 with new activity. 19 feed existing waves; the
+rest were already listed here (`CompanyUserMenu`, `ProcessLeave`, `Employee_Audit`,
+`Designation`) except these two, which are configuration, not business data:
+
+| Source | Rows | What it is | Why not migrated |
+|---|---|---|---|
+| `dbo.AdminSetUp` | 172 (3 new) | KGeCom login accounts per employee; `Remarks` appears to carry credentials | Logins live in HRM / Nexora auth. Never copy credentials between systems. |
+| `Erp.RequisitionSignatory` | 414 (2 new) | Per-employee approval chains, e.g. `IntegrateWith = 'LeaveApplication'` | HR configuration; the standing decision is no signatory engine configuration (wave 13 reconstructs per-record history only). |

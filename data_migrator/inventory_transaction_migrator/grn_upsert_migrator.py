@@ -29,7 +29,6 @@ from ``UnitPrice`` on 91 lines. It wins where present.
 """
 from collections import OrderedDict
 
-from django.db import transaction
 from django.db.models import F
 
 from ..base.mapping_store import MappingStore, is_pending
@@ -101,7 +100,9 @@ class GRNUpsertMigrator(UpsertMigrator):
         self._item_objs: dict[str, object] = {}
         self._number_cache: dict[int, str] = {}
         self._challan_cache: dict[int, str] = {}
-        self._backdates: dict[str, object] = {}
+        #: {MaterialReceiveId: KGeCom CreatedDate} — collected in fetch_source so
+        #: an unchanged-hash re-run still repairs created_at (see ``backdate``).
+        self._created_dates: dict[int, object] = {}
         self._line_mappings: list[tuple] = []
         #: (date, 'IN', item, warehouse, quantity) for every line that would move
         #: stock. Collected on EVERY run, live or dry, so a dry run can project
@@ -207,6 +208,10 @@ class GRNUpsertMigrator(UpsertMigrator):
             row = dict(zip(columns, raw))
             row['_lines'] = []
             headers[int(row['MaterialReceiveId'])] = row
+            # created_at is when the receipt was keyed into KGeCom. ReceivedDate
+            # is a business date and 12 receipts carry Oct-Dec 2026 values, which
+            # put creation timestamps in the future.
+            self._created_dates[int(row['MaterialReceiveId'])] = _stamp(row.get('CreatedDate'))
 
         # Ordering by MaterialReceiveDetailId keeps line_no stable across runs,
         # which unique_together (grn, line_no) depends on.
@@ -356,7 +361,6 @@ class GRNUpsertMigrator(UpsertMigrator):
             '_lines': row['_lines'],
             '_truck_fare': _dec(row.get('TruckFare')),
             '_labour_bill': _dec(row.get('LabourBill')),
-            '_created_at': _stamp(row.get('ReceivedDate') or row.get('CreatedDate')),
         }
 
         self.project_lines(payload)
@@ -518,7 +522,6 @@ class GRNUpsertMigrator(UpsertMigrator):
         grn.full_clean(exclude=HEADER_FK_EXCLUDE)
         super(self.model, grn).save()
         self.sync_lines(grn, payload, is_new=True)
-        self._backdates[str(grn.pk)] = payload['_created_at']
         return grn
 
     def apply_update(self, obj, payload, changed):
@@ -529,7 +532,6 @@ class GRNUpsertMigrator(UpsertMigrator):
             obj.full_clean(exclude=HEADER_FK_EXCLUDE)
             super(self.model, obj).save(update_fields=sorted(fields))
         self.sync_lines(obj, payload, is_new=False)
-        self._backdates[str(obj.pk)] = payload['_created_at']
         return obj
 
     def diff(self, obj, payload):
@@ -694,19 +696,7 @@ class GRNUpsertMigrator(UpsertMigrator):
     def post_migrate(self):
         self._flush_line_mappings()
         self._prune_orphan_line_mappings()
-        if self.dry_run or not self._backdates:
-            return
-        by_date: dict = {}
-        for pk, stamp in self._backdates.items():
-            if stamp is not None:
-                by_date.setdefault(stamp, []).append(pk)
-        with transaction.atomic():
-            for stamp, pks in by_date.items():
-                self.model.objects.filter(pk__in=pks).update(created_at=stamp)
-        self.log(f"[{self.module}.{self.entity}] back-dated created_at on "
-                 f"{sum(len(v) for v in by_date.values())} receipt(s) across "
-                 f"{len(by_date)} date(s)")
-        self._backdates.clear()
+        self.stats['created_at_backdated'] = self.backdate(self._created_dates)
 
     def _flush_line_mappings(self):
         if not self._line_mappings:

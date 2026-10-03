@@ -37,6 +37,9 @@ SUPPLIER_MODULE = 'supplier'
 #: Old AccCode of the Suspense Account that absorbs an imbalance.
 SUSPENSE_ACC_CODE = '2501001001002'
 
+#: Pseudo-field ``diff`` reports when only the lines moved (see ``diff``).
+LINES_CHANGED = '_lines_changed'
+
 #: Above this, an imbalance is a real error rather than rounding, so the entry is
 #: posted DRAFT to force a human look instead of entering the trial balance.
 MATERIAL_IMBALANCE = Decimal('10000')
@@ -76,6 +79,9 @@ class VoucherUpsertMigrator(UpsertMigrator):
         #: {VoucherId: KGeCom creation timestamp}, filled by fetch_source and
         #: written in post_migrate — see UpsertMigrator.backdate.
         self._created_dates = {}
+        #: VoucherIds that still have a postable line in KGeCom — anything mapped
+        #: and not in here was deleted at the source (see archive_source_deleted).
+        self._postable_ids = set()
         #: running tallies for the wave report
         self.plugged = []
         self.drafted = []
@@ -228,6 +234,8 @@ class VoucherUpsertMigrator(UpsertMigrator):
             old_id = int(voucher['VoucherId'])
             voucher['_lines'] = by_voucher.get(old_id, [])
             self._created_dates[old_id] = self._creation_stamp(voucher)
+            if voucher['_lines']:
+                self._postable_ids.add(str(old_id))
         return vouchers
 
     @staticmethod
@@ -506,10 +514,52 @@ class VoucherUpsertMigrator(UpsertMigrator):
         return entry
 
     def diff(self, obj, payload):
-        return super().diff(obj, self._model_payload(payload))
+        """
+        Header fields that moved, plus a sentinel when only the *lines* did.
+
+        The hash covers ``_lines``, so a line-only edit re-opens the voucher —
+        but every header field then compares equal, and without the sentinel
+        ``_migrate_one`` recorded it unchanged *with the new hash*, so the lines
+        were never rebuilt and no later run looked again. That left 10 entries
+        disagreeing with KGeCom (CON-2607-0077: 10,000,000 against 19,000,000).
+        Waves 8, 10 and 11 had already been fixed for the same bug.
+        """
+        changed = super().diff(obj, self._model_payload(payload))
+        if self._lines_moved(obj, payload):
+            changed.append(LINES_CHANGED)
+        return changed
+
+    def _expected_lines(self, payload):
+        """The rows ``write_lines`` would store, plug included."""
+        resolved = list(payload['_lines'])
+        plug = self.balancing_line(None, None, resolved, payload['_imbalance'])
+        if plug is not None:
+            resolved.append(plug)
+        return resolved
+
+    @staticmethod
+    def _signature(account_id, cost_center_id, entity_id, debit, credit):
+        return (str(account_id), str(cost_center_id), str(entity_id or ''),
+                money(debit or _ZERO), money(credit or _ZERO))
+
+    def _lines_moved(self, obj, payload):
+        """True when the stored lines are not exactly the ones the source implies."""
+        stored = sorted(
+            self._signature(*row) for row in obj.lines.values_list(
+                'account_id', 'cost_center_id', 'subsidiary_entity_id', 'debit', 'credit')
+        )
+        expected = sorted(
+            self._signature(
+                line['account'].pk, line['cost_center'].pk,
+                line['subsidiary_entity'].pk if line['subsidiary_entity'] else None,
+                line['debit'], line['credit'])
+            for line in self._expected_lines(payload)
+        )
+        return stored != expected
 
     def apply_update(self, obj, payload, changed):
-        obj = super().apply_update(obj, self._model_payload(payload), changed)
+        fields = [f for f in changed if not f.startswith('_')]
+        obj = super().apply_update(obj, self._model_payload(payload), fields)
         # Lines have no identity worth mapping and nothing references them, so
         # rebuilding the set from source is both cheapest and most correct.
         obj.lines.all().delete()
@@ -530,11 +580,56 @@ class VoucherUpsertMigrator(UpsertMigrator):
             'integrated_from': self.integrated_from.get(int(row['VoucherId']), ''),
         }
 
+    def archive_source_deleted(self):
+        """
+        ARCHIVE every migrated entry whose KGeCom voucher no longer has a postable line.
+
+        KGeCom deletes a voucher by deactivating it and its lines. A skip only stops
+        it being *created*, so a voucher migrated before it was deleted stayed
+        POSTED and kept counting in every balance — 10 of them after the
+        2026-10-01 merge, 1,722,016.71 on each side. ARCHIVED is outside
+        ``BALANCE_STATUSES``, so the entry leaves the ledger the way it left
+        KGeCom while the record and its history stay. (Nexora's own UI reverses a
+        posted voucher instead; KGeCom did not reverse these, it removed them.)
+
+        If KGeCom ever re-activates one, its hash moves, the payload says POSTED
+        and the ordinary update restores it. Skipped on a ``--limit`` run, which
+        does not see every voucher.
+        """
+        if self.limit or not self._postable_ids:
+            return 0
+        from accounting.models import JournalEntry
+
+        withdrawn = [
+            (old_pk, new_pk) for old_pk, new_pk in self.store.as_dict(self.entity).items()
+            if new_pk and not is_pending(new_pk) and str(old_pk) not in self._postable_ids
+        ]
+        archived = 0
+        for old_pk, new_pk in withdrawn:
+            entry = JournalEntry.objects.filter(pk=new_pk).first()
+            if entry is None or entry.status == 'ARCHIVED':
+                continue
+            self.warn({'VoucherId': old_pk}, 'voucher deleted in KGeCom after it was migrated — archived',
+                      voucher_id=old_pk, doc_no=entry.doc_no, previous_status=entry.status)
+            if self.dry_run:
+                archived += 1
+                continue
+            entry.status = 'ARCHIVED'
+            entry.narration = (f"{entry.narration or ''}\n[Archived by migration] "
+                               f"KGeCom voucher {old_pk} was deleted at the source.").strip()
+            entry.save(update_fields=['status', 'narration'])
+            archived += 1
+        if archived:
+            self.log(f"[{self.module}.{self.entity}] archived {archived} entr(y/ies) "
+                     f"deleted in KGeCom")
+        return archived
+
     def post_migrate(self):
         # created_at is auto_now_add, so it holds the migration date until this
         # runs. The voucher list shows it as 'Created Date', which is only
         # meaningful once it is KGeCom's.
         self.backdate(self._created_dates)
+        self.stats['source_deleted_archived'] = self.archive_source_deleted()
 
         if self.plugged:
             self.log(

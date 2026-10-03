@@ -317,3 +317,27 @@ Changed consistently: `voucher_upsert_migrator.fetch_source`,
 checks in `base/reconciliation.py`.
 | 2026-08-25 | Trial-balance verification | 915/918 accounts tie to the cent; Dr == Cr exactly; 0 unbalanced entries |
 | 2026-08-25 | Idempotency re-run | 0 created, 0 updated, 7,290 unchanged in 17.3s — PASS |
+
+---
+
+## Amendment 2026-10-02 — merge into production
+
+See `21_MERGE_2026_10_01.md` §3 and §8. Four changes to this wave:
+
+- **Native voucher renumbering** (`native_renumber.py`), run between the upsert
+  and the sequence seeder: vouchers raised in Nexora itself move after KGeCom's
+  highest number in the same journal-month, in date order. KGeCom numbers never
+  change.
+- **Line-only edits are now detected.** `diff()` adds `LINES_CHANGED` when the
+  stored lines differ from what the source implies. Before this, a line-only edit
+  was recorded as unchanged with the new hash and never rebuilt (24 entries).
+- **Vouchers deleted in KGeCom are archived** (`archive_source_deleted()`), so
+  they leave every balance the way they left KGeCom (10 entries, 1,722,016.71).
+- **Sequence seeder** clears the default ordering before `DISTINCT`: 11 journals,
+  not 9,116 iterations.
+
+| Date | Run | Result |
+|---|---|---|
+| 2026-10-01 | Merge into `TCL-ERP-PROD` | 687 created, 4 updated, 342 skipped, 0 failed; 14 natives renumbered |
+| 2026-10-02 | `--refresh` with the line diff | exactly 24 updated, 0 created |
+| 2026-10-02 | Archive pass | 10 archived; bulk line-by-line check: **0 of 9,091 vouchers differ** from KGeCom |

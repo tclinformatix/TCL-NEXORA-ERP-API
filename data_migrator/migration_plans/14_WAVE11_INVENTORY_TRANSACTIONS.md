@@ -329,3 +329,18 @@ before touching the balance, so the projection now does the same.
 | 2026-08-25 | Cross-checked March and April 2026 as complete sets against the live screen | **184/184 against the restore**; the one live divergence is a post-snapshot edit |
 | 2026-08-25 | Found the wave had never written back onto waves 8 and 10 | Built `fulfilment_writeback`; 443 PO lines, 192 orders advanced, 420 + 73 requisition lines, 45 capped, 6 over-issues recorded |
 | 2026-08-25 | Re-ran to confirm the write-back is idempotent | 0 created / 0 updated / 0 new movements / 0 statuses advanced; `line_total` unchanged at 2 130 871 127.525 |
+
+---
+
+## Amendment 2026-10-01 — `created_at` is KGeCom's `CreatedDate`
+
+`created_at` used to be back-dated to `ReceivedDate` (`IssueDate` for issues).
+12 receipts carry Oct–Dec 2026 receive dates in KGeCom, so their creation
+timestamps were in the future. **Decision (user):** `created_at` = KGeCom
+`CreatedDate` for every receipt and issue; `receive_date` / `issue_date` stay as
+KGeCom shows them. Both migrators collect it in `fetch_source` and write it via
+the base `backdate()`, so an unchanged-hash re-run repairs old rows too.
+
+| Date | Run | Result |
+|---|---|---|
+| 2026-10-01 | Merge into `TCL-ERP-PROD` | 83 GRN + 1 issue created; `created_at` written on all 3,429 GRNs + 62 issues; 0 in the future |

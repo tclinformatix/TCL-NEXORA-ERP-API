@@ -305,11 +305,16 @@ class UpsertMigrator:
         mode = 'DRY RUN' if self.dry_run else 'LIVE'
         self.log(f"[{label}] {mode}: {len(rows)} source rows")
 
+        skipped_pks = set()
         for index, row in enumerate(rows, 1):
             try:
                 self._migrate_one(row)
             except SkipRow as exc:
                 self.skip(row, exc.reason, **exc.detail)
+                try:
+                    skipped_pks.add(str(self.source_pk(row)))
+                except Exception:
+                    pass
             except Exception as exc:
                 self.skip(
                     row, f"{type(exc).__name__}: {exc}",
@@ -320,10 +325,50 @@ class UpsertMigrator:
             if index % self.batch_size == 0:
                 self.log(f"[{label}]   {index}/{len(rows)} ... {self._summary()}")
 
+        if not self.limit:
+            self.report_stale(rows, skipped_pks)
         self.post_migrate()
         self.flush_issues()
         self.log(f"[{label}] done: {self._summary()}")
         return self.stats
+
+    def report_stale(self, rows, skipped_pks):
+        """
+        Report target rows whose source has gone: mapped, but the source row is
+        missing from this fetch or is now skipped. Report only — it writes nothing.
+
+        A skip only ever prevents *creation*, so a record deleted or deactivated
+        at the source after it was migrated stays live in Nexora unless someone
+        notices. Wave 6 found 10 such vouchers on the 2026-10-01 merge; this
+        makes every module say so instead of relying on a count happening to
+        disagree. What to do with them is a per-module decision (wave 6
+        archives them).
+        """
+        try:
+            seen = {str(self.source_pk(row)) for row in rows}
+        except Exception:
+            return
+        stale = []
+        for old_pk, new_pk in self.store.as_dict(self.entity).items():
+            if is_pending(new_pk):
+                continue
+            old_pk = str(old_pk)
+            if old_pk not in seen:
+                stale.append((old_pk, 'no longer in the source'))
+            elif old_pk in skipped_pks:
+                stale.append((old_pk, 'now skipped at the source'))
+        self.stats['stale_mapped'] = len(stale)
+        if not stale:
+            return
+        label = f"{self.module}.{self.entity}"
+        self.log(f"[{label}] {len(stale)} migrated row(s) whose source has gone: "
+                 f"{stale[:20]}")
+        for old_pk, why in stale:
+            self._issues.append({
+                'module': self.module, 'entity': self.entity, 'old_pk': old_pk,
+                'severity': 'warn', 'reason': f'migrated earlier but {why}',
+                'detail': {'new_pk': self.store.get(self.entity, old_pk)},
+            })
 
     def _migrate_one(self, row):
         old_pk = self.source_pk(row)

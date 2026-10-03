@@ -9,15 +9,15 @@ def seed_journal_sequences(config, *, dry_run=False, stdout=None):
     write = stdout.write if stdout else print
     company = config.COMPANY
 
-    if dry_run:
-        journals = (JournalEntry.objects.filter(company=company)
-                    .values_list('journal_id', flat=True).distinct())
-        return {'journal_sequences_seeded': len(set(journals))}
-
+    # order_by() clears JournalEntry's default ordering (-date, -doc_no): Django
+    # adds ordering columns to DISTINCT, which turned 11 journals into 9,116
+    # loop iterations and kept wave 6 seeding for hours over the remote link.
     journal_ids = list(
         JournalEntry.objects.filter(company=company)
-        .values_list('journal_id', flat=True).distinct()
+        .order_by().values_list('journal_id', flat=True).distinct()
     )
+    if dry_run:
+        return {'journal_sequences_seeded': len(journal_ids)}
 
     seeded = 0
     period_key = JournalSequence.period_key()
