@@ -13,11 +13,12 @@ from . import (  # noqa: F401  (imported for registration)
     alerts,
     budget,
     cashflow,
+    ledger,
     liquidity,
     payables,
     performance,
     receivables,
 )
 
-__all__ = ['alerts', 'budget', 'cashflow', 'liquidity', 'payables',
+__all__ = ['alerts', 'budget', 'cashflow', 'ledger', 'liquidity', 'payables',
            'performance', 'receivables']

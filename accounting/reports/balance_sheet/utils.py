@@ -46,6 +46,45 @@ SECTIONS = (
 )
 
 
+def position_totals(tree, gl, ctx, company, scope, date_from, as_of, rolled=None):
+    """
+    The statement's headline figures: assets, liabilities and completed equity at ``as_of``.
+
+    The one place these are added up. The report's KPI cards read them from here, and so does
+    ``analytics.finance.ledger`` — which is what makes a figure quoted outside the reports hub
+    the same figure the hub prints, rather than a second calculation that agrees until it
+    doesn't.
+
+    ``tree`` must be built over :data:`BALANCE_SHEET_TYPES` and ``gl`` must not be narrowed by
+    account type, because completing equity reads the income and expenditure accounts.
+    ``date_from`` is where the period's profit starts; ``None`` puts every unclosed result in
+    ``profit_for_period`` and leaves nothing brought forward. ``rolled`` is the presentation
+    callable for ``as_of`` when the caller has already built one.
+    """
+    if rolled is None:
+        rolled = presentation_values(
+            tree, account_figures(tree, gl, None, as_of), keys=('closing',))
+
+    def total(account_types):
+        return section_total(tree, section_root_ids(tree, account_types), rolled, 'closing')
+
+    brought_forward, for_the_period = equity_completion_amounts(
+        ctx, gl, company, scope, date_from, as_of)
+    assets = total(ASSET_TYPES)
+    liabilities = total(LIABILITY_TYPES)
+    equity_posted = total(EQUITY_TYPES)
+    equity = equity_posted + brought_forward + for_the_period
+    return {
+        'assets': assets,
+        'liabilities': liabilities,
+        'equity_posted': equity_posted,
+        'retained_brought_forward': brought_forward,
+        'profit_for_period': for_the_period,
+        'equity': equity,
+        'difference': assets - (liabilities + equity),
+    }
+
+
 class BalanceSheetReport(BaseAccountingReport):
 
     REPORT_NAME = 'Balance Sheet'
@@ -88,14 +127,17 @@ class BalanceSheetReport(BaseAccountingReport):
         rolled = _merge(current, prior)
         own_merged = _merge(own, own_prior)
 
-        rows, totals = self._body(
-            tree, gl, ctx, company, scope, rolled, own_merged,
-            depth, include_zero, numeric_keys, date_from, as_of, prior_as_of)
+        position = position_totals(
+            tree, gl, ctx, company, scope, date_from, as_of, rolled=current)
 
-        assets = totals['Assets']['amount']
-        liabilities = totals['Liabilities']['amount']
-        equity = totals['Equity']['amount']
-        difference = assets - (liabilities + equity)
+        rows, _ = self._body(
+            tree, gl, ctx, company, scope, rolled, own_merged,
+            depth, include_zero, numeric_keys, date_from, as_of, prior_as_of, position)
+
+        assets = position['assets']
+        liabilities = position['liabilities']
+        equity = position['equity']
+        difference = position['difference']
 
         info = {
             'company': company.company_name,
@@ -145,7 +187,7 @@ class BalanceSheetReport(BaseAccountingReport):
     # ── the three bands ─────────────────────────────────────────────────────
     @staticmethod
     def _body(tree, gl, ctx, company, scope, rolled, own, depth, include_zero,
-              numeric_keys, date_from, as_of, prior_as_of):
+              numeric_keys, date_from, as_of, prior_as_of, position):
         """
         Assets as one band; Liabilities and Equity nested inside a shared outer band.
 
@@ -172,7 +214,7 @@ class BalanceSheetReport(BaseAccountingReport):
                 # subtotal, so the printed subtotal and the Excel SUBTOTAL over the same rows
                 # both include them.
                 extra_rows, extra_total = _equity_rows(
-                    ctx, gl, company, scope, date_from, as_of, prior_as_of, numeric_keys)
+                    ctx, gl, company, scope, date_from, prior_as_of, numeric_keys, position)
                 band_rows.extend(extra_rows)
                 for key in numeric_keys:
                     band_total[key] = band_total[key] + extra_total[key]
@@ -215,7 +257,7 @@ def _columns(prior_as_of):
     return columns
 
 
-def _equity_rows(ctx, gl, company, scope, date_from, as_of, prior_as_of, numeric_keys):
+def _equity_rows(ctx, gl, company, scope, date_from, prior_as_of, numeric_keys, position):
     """
     The two derived equity lines as ordinary rows, plus their combined total.
 
@@ -223,9 +265,7 @@ def _equity_rows(ctx, gl, company, scope, date_from, as_of, prior_as_of, numeric
     column was asked for, and the derived lines need their own prior-period figures — a balance
     sheet that showed last year's equity without last year's retained earnings would not balance.
     """
-    brought_forward, for_the_period = equity_completion_amounts(
-        ctx, gl, company, scope, date_from, as_of)
-    amounts = [brought_forward, for_the_period]
+    amounts = [position['retained_brought_forward'], position['profit_for_period']]
 
     if prior_as_of:
         prior_amounts = list(equity_completion_amounts(

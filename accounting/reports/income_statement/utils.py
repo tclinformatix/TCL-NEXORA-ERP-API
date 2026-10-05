@@ -68,10 +68,10 @@ class IncomeStatementReport(BaseAccountingReport):
             include_unposted=include_unposted,
         )
 
-        current, own = _movement_values(tree, gl, date_from, date_to)
+        current, own = movement_values(tree, gl, date_from, date_to)
         prior = own_prior = None
         if prior_from:
-            prior, own_prior = _movement_values(tree, gl, prior_from, prior_to)
+            prior, own_prior = movement_values(tree, gl, prior_from, prior_to)
 
         numeric_keys = ('amount', 'prior', 'change') if prior else ('amount',)
         rolled = _merge(current, prior)
@@ -191,7 +191,7 @@ class IncomeStatementReport(BaseAccountingReport):
         return rows, totals
 
 
-def _movement_values(tree, gl, date_from, date_to):
+def movement_values(tree, gl, date_from, date_to):
     """
     ``(rolled, own)`` presentation-signed movement callables for one window.
 
@@ -211,6 +211,10 @@ def _movement_values(tree, gl, date_from, date_to):
     }
     return (presentation_values(tree, rolled_movement, keys=('movement',)),
             presentation_values(tree, own_movement, keys=('movement',)))
+
+
+#: The name this had before `analytics.finance.ledger` started sharing it.
+_movement_values = movement_values
 
 
 def _merge(current, prior):

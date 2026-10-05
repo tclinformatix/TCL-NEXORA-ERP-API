@@ -116,7 +116,8 @@ class AccountingReportContext:
         return companies
 
     # ── chart of accounts scope (domain trap 4) ─────────────────────────────
-    def resolve_coa_scope(self, params, company):
+    @staticmethod
+    def resolve_coa_scope(params, company):
         """
         Pin the run to exactly one chart of accounts.
 
@@ -183,7 +184,8 @@ class AccountingReportContext:
             raise ValidationError('Fiscal period not found for the selected company.')
         return period
 
-    def current_fiscal_year(self, company, on_date=None):
+    @staticmethod
+    def current_fiscal_year(company, on_date=None):
         """
         The fiscal year a report falls back to.
 
@@ -192,11 +194,12 @@ class AccountingReportContext:
         for a company with no fiscal calendar at all rather than raising — a date-range report
         does not need one.
         """
-        active = self.company_fiscal_years(company).filter(is_active=True).first()
+        years = AccountingReportContext.company_fiscal_years(company)
+        active = years.filter(is_active=True).first()
         if active:
             return active
         covering = FiscalYear.find_year_for_date(company=company, on_date=on_date or date.today())
-        return covering or self.company_fiscal_years(company).first()
+        return covering or years.first()
 
     # ── dates ───────────────────────────────────────────────────────────────
     def date_range(self, params, company, default_days=None):
@@ -247,7 +250,8 @@ class AccountingReportContext:
         _, date_to = self.date_range(params, company)
         return date_to
 
-    def comparative_range(self, params, date_from, date_to):
+    @staticmethod
+    def comparative_range(params, date_from, date_to):
         """
         The window a comparative column covers, or ``(None, None)`` when none was asked for.
 
@@ -255,7 +259,7 @@ class AccountingReportContext:
         before this one starts. ``prior_year`` is the same window shifted back one year, which is
         the comparison a statutory statement prints.
         """
-        mode = self.comparative(params)
+        mode = AccountingReportContext.comparative(params)
         if mode == 'none' or not (date_from and date_to):
             return None, None
         if mode == 'prior_period':
@@ -380,7 +384,8 @@ class AccountingReportContext:
         return bank_account
 
     # ── convenience for the P&L-derived equity lines (domain trap 5) ────────
-    def profit_loss_account_ids(self, company, scope):
+    @staticmethod
+    def profit_loss_account_ids(company, scope):
         from .domain import coa_scope_q
         return list(
             Account.objects.filter(company=company, account_type__in=PROFIT_LOSS_TYPES)

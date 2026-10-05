@@ -93,11 +93,12 @@ class FinanceProvider(AnalyticsProvider):
         """
         A `GLQuery` for one company, carrying the tab's own dimensions.
 
-        `scope` is the chart-of-accounts scope, which this dashboard does not
-        narrow -- an empty dict means "the whole chart", and `coa_scope_q`
-        treats it as no additional filter. Cost centre IS threaded through when
-        the reader has chosen one, because that is a ledger dimension every
-        line carries.
+        `scope` is the chart-of-accounts scope. An empty dict is NOT "the
+        whole chart": `coa_scope_q` reads it as the mother chart and filters
+        to it, which is the reports hub's default and so the dashboard's.
+        `LedgerProvider.gl` is the one that takes a named chart. Cost centre IS
+        threaded through when the reader has chosen one, because that is a
+        ledger dimension every line carries.
         """
         company_id = company_id or self.company_id
         return GLQuery(

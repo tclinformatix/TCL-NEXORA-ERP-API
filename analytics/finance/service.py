@@ -153,13 +153,30 @@ class FinanceService:
         """
         A `GLQuery` for one company.
 
-        `scope` is the chart-of-accounts scope, which this dashboard does not
-        narrow -- an empty dict means "the whole chart", and `coa_scope_q`
-        treats it as no additional filter. Cost centre and project are likewise
-        left open: the tab reports the company's position, and the general
-        ledger report is where somebody drills into one dimension of it.
+        `scope` is the chart-of-accounts scope. An empty dict is NOT "the
+        whole chart": `coa_scope_q` reads it as the mother chart and filters
+        to it, which is the reports hub's default and so this tab's. Cost
+        centre and project are left open: the tab reports the company's
+        position, and the general ledger report is where somebody drills into
+        one dimension of it.
         """
         return GLQuery(company=company_id, scope={}, companies=[company_id])
+
+    def _type_lines(self, company_ids, account_types, as_of):
+        """
+        The lines behind a position figure, through `GLQuery.base_lines()`.
+
+        Through it rather than straight off `JournalLine`, which is what this
+        used to do: a bare query sums the mother chart and every entity chart
+        together, so a company that syncs accounts into a branch chart had
+        those balances counted twice here and once on the Balance Sheet.
+        `_guard()` has already settled that there is exactly one company.
+        """
+        queryset = self._gl(company_ids[0]).base_lines().filter(
+            account__account_type__in=account_types)
+        if as_of is not None:
+            queryset = queryset.filter(entry__date__lte=as_of)
+        return queryset
 
     def _accounts(self, company_ids, account_types):
         return Account.objects.filter(
@@ -285,15 +302,7 @@ class FinanceService:
 
     def _balances_by_type(self, company_ids, account_types, as_of):
         """`{account_type: signed balance}` in one grouped query."""
-        from accounting.models import JournalLine
-
-        queryset = JournalLine.objects.filter(
-            entry__company_id__in=company_ids,
-            entry__status__in=POSTED_STATUSES,
-            account__account_type__in=account_types,
-        )
-        if as_of is not None:
-            queryset = queryset.filter(entry__date__lte=as_of)
+        queryset = self._type_lines(company_ids, account_types, as_of)
 
         rows = queryset.values('account__account_type').annotate(
             debit=Sum('debit'), credit=Sum('credit'),
@@ -305,15 +314,7 @@ class FinanceService:
         }
 
     def _top_accounts(self, company_ids, account_types, as_of):
-        from accounting.models import JournalLine
-
-        queryset = JournalLine.objects.filter(
-            entry__company_id__in=company_ids,
-            entry__status__in=POSTED_STATUSES,
-            account__account_type__in=account_types,
-        )
-        if as_of is not None:
-            queryset = queryset.filter(entry__date__lte=as_of)
+        queryset = self._type_lines(company_ids, account_types, as_of)
 
         rows = queryset.values(
             'account_id', 'account__name', 'account__code', 'account__account_type',

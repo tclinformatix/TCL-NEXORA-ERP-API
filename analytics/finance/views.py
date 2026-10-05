@@ -165,6 +165,35 @@ class FinanceAnalyticsViewSet(viewsets.ViewSet):
         return self._serve_provider(
             request, 'finance.budget_variance', 'budget variance')
 
+    # The four below are asked for by the assistant rather than drawn by a
+    # widget, and take their own window: `fy`, `as_of`, `coa_entity`.
+    @require_hrm_permission(FEATURE, 'view')
+    @action(detail=False, methods=['GET'], url_path='position')
+    def position(self, request):
+        """Assets, liabilities and completed equity as at a date."""
+        return self._serve_provider(request, 'finance.position', 'financial position')
+
+    @require_hrm_permission(FEATURE, 'view')
+    @action(detail=False, methods=['GET'], url_path='performance')
+    def performance(self, request):
+        """Income, expenses and profit for a fiscal year, a range or a day."""
+        return self._serve_provider(
+            request, 'finance.performance', 'financial performance')
+
+    @require_hrm_permission(FEATURE, 'view')
+    @action(detail=False, methods=['GET'], url_path='party-balances')
+    def party_balances(self, request):
+        """A control account split by supplier, customer, employee or project."""
+        return self._serve_provider(
+            request, 'finance.party_balances', 'party balances')
+
+    @require_hrm_permission(FEATURE, 'view')
+    @action(detail=False, methods=['GET'], url_path='account-balance')
+    def account_balance(self, request):
+        """One account or ledger head: opening, movement and closing."""
+        return self._serve_provider(
+            request, 'finance.account_balance', 'account balance')
+
     @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='alerts')
     def alerts(self, request):

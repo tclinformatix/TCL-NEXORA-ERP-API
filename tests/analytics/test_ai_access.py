@@ -137,6 +137,12 @@ NEW_FINANCE_DATASETS = {
     'finance.ap_ageing': 'suppliers',
     'finance.ar_by_party': 'rows',
     'finance.budget_variance': 'by_project',
+    # The statement totals `analytics.finance.ledger` adds for typed questions.
+    'finance.position': None,
+    'finance.performance': None,
+    'finance.party_balances': 'rows',
+    # `finance.account_balance` is not here: it cannot answer without an
+    # `account`, so `test_finance_ledger.py` covers it with one.
 }
 
 

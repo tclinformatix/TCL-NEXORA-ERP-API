@@ -30,6 +30,20 @@ from . import params as param_utils
 from . import periods
 from .errors import ScopeDenied
 
+#: Query parameters only the ledger providers (`analytics.finance.ledger`) read.
+#: Carried in `extra` as the trimmed raw string, unparsed: what `fy=2026` or
+#: `coa_entity=Dhaka branch` MEANS depends on the company's fiscal calendar and
+#: charts, which the provider resolves and this object deliberately does not.
+LEDGER_PARAMS = (
+    'fy', 'coa_entity', 'account', 'party', 'entity_type', 'comparative',
+    'include_grir',
+)
+
+#: Set in `extra` when the caller sent `as_of` themselves. `as_of` defaults to
+#: today, so the field alone cannot tell "as at today" from "no date given" --
+#: and a ledger provider answers the second as at the end of its window.
+AS_OF_EXPLICIT = 'as_of_explicit'
+
 
 @dataclass(frozen=True)
 class ERPAnalyticsContext:
@@ -134,6 +148,14 @@ class ERPAnalyticsContext:
         if date_from and date_to and date_to < date_from:
             date_from, date_to = date_to, date_from
 
+        extra = {}
+        for name in LEDGER_PARAMS:
+            value = param_utils.get_str(query, name)
+            if value is not None:
+                extra[name] = value
+        if param_utils.get_str(query, 'as_of') is not None:
+            extra[AS_OF_EXPLICIT] = True
+
         return cls(
             request=request,
             user=user,
@@ -157,6 +179,7 @@ class ERPAnalyticsContext:
             cost_center_id=(param_utils.get_uuid(query, 'cost_center')
                             or param_utils.get_uuid(query, 'cost_center_id')),
             include_unposted=param_utils.get_bool(query, 'include_unposted'),
+            extra=extra,
         )
 
     @staticmethod
@@ -286,4 +309,5 @@ class ERPAnalyticsContext:
             'as_of': self.as_of.isoformat() if self.as_of else None,
             'granularity': self.granularity,
             'include_unposted': self.include_unposted,
+            **{name: self.extra[name] for name in LEDGER_PARAMS if name in self.extra},
         }

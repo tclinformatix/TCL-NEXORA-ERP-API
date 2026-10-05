@@ -75,7 +75,7 @@ class ArByPartyProvider(FinanceProvider):
             )
 
         as_of = self.context.as_of
-        rows, total = self._by_party(account_ids, as_of)
+        rows, total = split_by_party(self.gl(), account_ids, as_of)
 
         return self.ok(
             available=True,
@@ -135,71 +135,92 @@ class ArByPartyProvider(FinanceProvider):
                 found.add(root_id)
         return list(found)
 
-    def _by_party(self, account_ids, as_of):
-        """One grouped query over the control accounts, plus the untagged row."""
-        queryset = self.gl().base_lines().filter(account_id__in=account_ids)
-        if as_of is not None:
-            queryset = queryset.filter(entry__date__lte=as_of)
 
-        grouped = queryset.values(
-            'subsidiary_entity_id',
-            'subsidiary_entity__display_name',
-            'subsidiary_entity__code',
-            'subsidiary_entity__entity_type',
-            'account__account_type',
-        ).annotate(
-            debit=Sum('debit'), credit=Sum('credit'),
-            oldest=Min('entry__date'), newest=Max('entry__date'),
-        )
+def split_by_party(gl, account_ids, as_of, *, entity_type=None, credit_positive=False):
+    """
+    A set of accounts' balance split by party: one grouped query, plus the
+    untagged row. Returns `(rows, total)`, largest first.
 
-        # A party can hold lines on control accounts of more than one type in a
-        # chart that splits current and non-current receivables, so the
-        # presentation sign is resolved per row and then summed per party.
-        merged = {}
-        total = ZERO
-        for row in grouped:
-            shown = present(row['account__account_type'],
-                            to_decimal(row['debit']) - to_decimal(row['credit']))
-            total += shown
+    Lifted out of `ArByPartyProvider` when `finance.party_balances` needed the
+    same split over the payables control account. `account_ids=None` reads
+    every account `gl` is scoped to; `entity_type` keeps only lines tagged to
+    that kind of party, which leaves no untagged row to report.
 
-            entity_id = row['subsidiary_entity_id']
-            key = str(entity_id) if entity_id else UNTAGGED_KEY
-            party = merged.setdefault(key, {
-                'key': key,
-                'label': (row['subsidiary_entity__display_name']
-                          or row['subsidiary_entity__code']
-                          or 'Not tagged to a party'),
-                'code': row['subsidiary_entity__code'] or None,
-                'entity_type': row['subsidiary_entity__entity_type'] or None,
-                'amount': ZERO,
-                'oldest': row['oldest'],
-                'newest': row['newest'],
-            })
-            party['amount'] += shown
-            if row['oldest'] and (not party['oldest'] or row['oldest'] < party['oldest']):
-                party['oldest'] = row['oldest']
-            if row['newest'] and (not party['newest'] or row['newest'] > party['newest']):
-                party['newest'] = row['newest']
+    `credit_positive` states every figure as what is OWED TO the party
+    (`credit - debit`) whatever the account's nature. It is for a split that
+    crosses account types -- an employee holding both an advance and a payable
+    -- where the per-account presentation sign would add a debt to its opposite.
+    """
+    queryset = gl.base_lines()
+    if account_ids is not None:
+        queryset = queryset.filter(account_id__in=list(account_ids))
+    if entity_type is not None:
+        queryset = queryset.filter(subsidiary_entity__entity_type=entity_type)
+    if as_of is not None:
+        queryset = queryset.filter(entry__date__lte=as_of)
 
-        rows = []
-        for party in merged.values():
-            if party['amount'] == ZERO:
-                continue
-            rows.append({
-                'key': party['key'],
-                'label': party['label'],
-                'code': party['code'],
-                'entity_type': party['entity_type'],
-                'value': money(party['amount']),
-                'share': ratio(party['amount'], total),
-                'oldest_posting': (party['oldest'].isoformat()
-                                   if party['oldest'] else None),
-                'last_movement': (party['newest'].isoformat()
-                                  if party['newest'] else None),
-                'posting_age_days': ((as_of - party['oldest']).days
-                                     if as_of and party['oldest'] else None),
-                'untagged': party['key'] == UNTAGGED_KEY,
-            })
+    grouped = queryset.values(
+        'subsidiary_entity_id',
+        'subsidiary_entity__display_name',
+        'subsidiary_entity__code',
+        'subsidiary_entity__entity_type',
+        'account__account_type',
+    ).annotate(
+        debit=Sum('debit'), credit=Sum('credit'),
+        oldest=Min('entry__date'), newest=Max('entry__date'),
+    )
 
-        rows.sort(key=lambda entry: -to_decimal(entry['value']))
-        return rows, total
+    # A party can hold lines on control accounts of more than one type in a
+    # chart that splits current and non-current receivables, so the
+    # presentation sign is resolved per row and then summed per party.
+    merged = {}
+    total = ZERO
+    for row in grouped:
+        signed = to_decimal(row['debit']) - to_decimal(row['credit'])
+        shown = -signed if credit_positive else present(
+            row['account__account_type'], signed)
+        total += shown
+
+        entity_id = row['subsidiary_entity_id']
+        key = str(entity_id) if entity_id else UNTAGGED_KEY
+        party = merged.setdefault(key, {
+            'key': key,
+            'label': (row['subsidiary_entity__display_name']
+                      or row['subsidiary_entity__code']
+                      or 'Not tagged to a party'),
+            'code': row['subsidiary_entity__code'] or None,
+            'entity_type': row['subsidiary_entity__entity_type'] or None,
+            'amount': ZERO,
+            'oldest': row['oldest'],
+            'newest': row['newest'],
+        })
+        party['amount'] += shown
+        if row['oldest'] and (not party['oldest'] or row['oldest'] < party['oldest']):
+            party['oldest'] = row['oldest']
+        if row['newest'] and (not party['newest'] or row['newest'] > party['newest']):
+            party['newest'] = row['newest']
+
+    rows = []
+    for party in merged.values():
+        if party['amount'] == ZERO:
+            continue
+        rows.append({
+            'key': party['key'],
+            'label': party['label'],
+            'code': party['code'],
+            'entity_type': party['entity_type'],
+            'value': money(party['amount']),
+            'share': ratio(party['amount'], total),
+            'oldest_posting': (party['oldest'].isoformat()
+                               if party['oldest'] else None),
+            'last_movement': (party['newest'].isoformat()
+                              if party['newest'] else None),
+            'posting_age_days': ((as_of - party['oldest']).days
+                                 if as_of and party['oldest'] else None),
+            'untagged': party['key'] == UNTAGGED_KEY,
+        })
+
+    # The label breaks a tie, so two parties owed the same never swap places
+    # between one request and the next.
+    rows.sort(key=lambda entry: (-to_decimal(entry['value']), entry['label']))
+    return rows, total

@@ -70,6 +70,14 @@ EXPECTED = {
         'analytics:analytics-finance-budget-variance', ('project-reports', 'view')),
     'finance.alerts': (
         'analytics:analytics-finance-alerts', ('accounting-reports', 'view')),
+    'finance.position': (
+        'analytics:analytics-finance-position', ('accounting-reports', 'view')),
+    'finance.performance': (
+        'analytics:analytics-finance-performance', ('accounting-reports', 'view')),
+    'finance.party_balances': (
+        'analytics:analytics-finance-party-balances', ('accounting-reports', 'view')),
+    'finance.account_balance': (
+        'analytics:analytics-finance-account-balance', ('accounting-reports', 'view')),
     'inventory.attention': (
         'analytics:analytics-inventory-attention', ('stock-analytics', 'view')),
     'inventory.summary': (
