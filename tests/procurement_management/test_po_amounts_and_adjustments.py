@@ -296,6 +296,11 @@ class CreatePOTests(POWritePathBase):
         self.assertEqual(data['adjustments_added_total'], '300.000')
         self.assertEqual(data['adjustments_deducted_total'], '80.500')
         self.assertEqual(data['grand_total'], '1297.500')
+        # Display breakdown: taxable 980, + VAT 147 = 1,127 after VAT; net payable = grand total.
+        self.assertEqual(data['taxable_amount'], '980.000')
+        self.assertEqual(data['subtotal_after_vat'], '1127.000')
+        self.assertEqual(data['net_payable'], '1297.500')
+        self.assertEqual(data['value_added_tax_amount'], '147.000')
         # Deprecated aliases keep an old client's arithmetic right.
         self.assertEqual(data['value_added_tax_percentage'], '15.000')
         self.assertEqual(
@@ -466,13 +471,21 @@ class ExportTests(POWritePathBase):
         ctx = self._context(po)
         labels = [label for label, _, _ in ctx['totals_rows']]
         self.assertEqual(labels, [
-            'Subtotal', 'Less: Line Discounts', 'Add: VAT', 'Less: AIT (Withheld)',
-            'Add: Freight', 'Less: Rebate', 'GRAND TOTAL',
+            'Subtotal', 'Less: Line Discounts', 'Taxable Value', 'Add: VAT', 'Subtotal after VAT',
+            'Less: AIT (Withheld)', 'Add: Freight', 'Less: Rebate', 'NET PAYABLE',
         ])
-        amounts = [D(v.split(' ', 1)[1].replace(',', '')) for _, v, _ in ctx['totals_rows']]
-        signs = [1, -1, 1, -1, 1, -1]
-        self.assertEqual(sum(s * a for s, a in zip(signs, amounts[:-1])), amounts[-1])
-        self.assertEqual(amounts[-1], po.grand_total)
+        amounts = dict(
+            (label, D(v.split(' ', 1)[1].replace(',', ''))) for label, v, _ in ctx['totals_rows']
+        )
+        # Running subtotals: VAT is charged on the discounted value.
+        self.assertEqual(amounts['Taxable Value'], amounts['Subtotal'] - amounts['Less: Line Discounts'])
+        self.assertEqual(amounts['Subtotal after VAT'], amounts['Taxable Value'] + amounts['Add: VAT'])
+        self.assertEqual(
+            amounts['Subtotal after VAT'] - amounts['Less: AIT (Withheld)']
+            + amounts['Add: Freight'] - amounts['Less: Rebate'],
+            amounts['NET PAYABLE'],
+        )
+        self.assertEqual(amounts['NET PAYABLE'], po.grand_total)
 
     def test_excel_summary_includes_every_adjustment_once(self):
         from procurement.reports.purchase_order.excel_export_utils import PurchaseOrderExcelExportUtil
@@ -492,7 +505,10 @@ class ExportTests(POWritePathBase):
         rows = {ws.cell(r, label_col).value: (r, ws.cell(r, value_col).value) for r in range(1, ws.max_row + 1)}
         self.assertEqual(rows['Add: Freight'][1], 300.0)
         self.assertEqual(rows['Less: Rebate'][1], -80.5)
-        grand_formula = rows['GRAND TOTAL'][1]
+        grand_formula = rows['NET PAYABLE'][1]
+        # Running subtotals are shown but never summed into the net payable.
+        self.assertIn('Taxable value', rows)
+        self.assertIn('Subtotal after VAT', rows)
         summary_labels = ['Subtotal', 'Less: Line discounts', 'Add: VAT (on discounted value)',
                           'Less: AIT withheld (on discounted value)',
                           'Add: Freight', 'Less: Rebate']

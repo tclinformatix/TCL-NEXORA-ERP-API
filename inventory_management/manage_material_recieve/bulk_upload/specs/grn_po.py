@@ -45,7 +45,7 @@ CURRENCY_SHEET = 'Ref - Currencies'
 #: agreement so a contradiction is reported rather than silently ignored.
 HEADER_KEYS = (
     'po_no', 'warehouse_code', 'challan_no', 'receive_date',
-    'transport_currency_code', 'exchange_rate', 'landed_cost_method',
+    'transport_currency_code', 'landed_cost_method',
     'header_remarks',
 )
 
@@ -111,11 +111,10 @@ class GRNPurchaseOrderBulkUploadSpec(BulkUploadSpec):
         ColumnSpec(
             'transport_currency_code', 'Transport Currency', KIND_LOOKUP,
             reference='currencies', width=16,
-            help_text='Currency the transport / handling costs are entered in.',
-        ),
-        ColumnSpec(
-            'exchange_rate', 'Exchange Rate', KIND_DECIMAL, width=13, default=Decimal('1'),
-            help_text='Transport currency → base currency. Defaults to 1.',
+            help_text=(
+                'Currency the transport / handling costs are entered in. The exchange '
+                'rate to the base currency is taken from Accounting → FX Rates.'
+            ),
         ),
         ColumnSpec(
             'landed_cost_method', 'Landed Cost Method', KIND_CHOICE,
@@ -477,7 +476,6 @@ class GRNPurchaseOrderBulkUploadSpec(BulkUploadSpec):
             receive_date=header.get('receive_date'),
             lines=lines,
             transport_cost_currency_id=header.get('_currency_id'),
-            transport_cost_exchange_rate=header.get('exchange_rate') or '1',
             landed_cost_allocation_method=header.get('landed_cost_method'),
             remarks=header.get('header_remarks') or '',
             strict=True,

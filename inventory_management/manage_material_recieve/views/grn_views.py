@@ -27,6 +27,7 @@ class GRNViewSet(viewsets.ViewSet):
     Endpoints:
         GET    /fetch/                   – list GRNs (filterable)
         GET    /{id}/detail/             – full GRN detail
+        GET    /transport-rate/          – derived transport exchange rate (read-only)
         POST   /create/                  – create DRAFT GRN
         PATCH  /{id}/update/             – update DRAFT GRN header
         DELETE /{id}/delete/             – delete DRAFT GRN
@@ -87,6 +88,12 @@ class GRNViewSet(viewsets.ViewSet):
         except Exception as e:
             logger.error('Error fetching utility information for GRN: %s', e, exc_info=True)
             return Response({'error': str(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission('manage-meterials-received', 'view')
+    @action(detail=False, methods=['GET'], url_path='transport-rate', permission_classes=[IsAuthenticated])
+    def transport_rate(self, request):
+        """GET ?company_id=&currency_id=&receive_date= → derived transport exchange rate."""
+        return self.utils.transport_rate_preview(request.query_params)
 
     # ── List ──────────────────────────────────────────────────────────────────
 

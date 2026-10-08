@@ -129,7 +129,10 @@ class ExportRequisitionUtils:
                 'table_header':self.first_table_header_name,
                 'table_data':{
                     'project_name': _attr(requisition, 'project', 'project_name'),
-                    'requisition_from': _attr(requisition, 'from_store', 'name'),
+                    'requisition_from': (
+                        _attr(requisition, 'from_store', 'name')
+                        if requisition.from_store_id else 'Vendor purchase'
+                    ),
                     'requisition_to': _attr(requisition, 'to_store', 'name'),
                     'requisition_by': requisition_by,
                     'requisition_no': requisition.requisition_no or EMPTY,

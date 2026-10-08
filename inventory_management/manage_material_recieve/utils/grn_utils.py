@@ -127,6 +127,12 @@ class GRNUtils:
                 information['warehouse'] = list(Warehouse.objects.filter(project__project_type__company__id=company_id,
                                                                          project__project_location__in=self.user_locations).values('id','code','name'))
                 information['currency'] = list(Currency.objects.filter(company__id=company_id).values('id','code','name'))
+                # The form defaults the transport currency to the base one (rate 1).
+                from accounting.models import CompanyAccountingConfig
+                information['base_currency_id'] = (
+                    CompanyAccountingConfig.objects.filter(company__id=company_id)
+                    .values_list('currency_id', flat=True).first()
+                )
                 if po_id:
                     # select_related the shop bill: the GRN modal groups the lines
                     # by shop and challan for an employee-settled purchase.
@@ -289,8 +295,8 @@ class GRNUtils:
             warehouse_id        (uuid, required)
             challan_no          (str, required)
             receive_date        (YYYY-MM-DD, required)
-            transport_cost_currency_id  (uuid, optional)
-            transport_cost_exchange_rate (decimal, default 1)
+            transport_cost_currency_id  (uuid, optional; the exchange rate is
+                                         derived from FX Rates, never sent)
             landed_cost_allocation_method (str, optional)
             remarks             (str, optional)
             lines               (array, required)
@@ -320,9 +326,6 @@ class GRNUtils:
                 receive_date=payload.get('receive_date'),
                 lines=payload.get('lines'),
                 transport_cost_currency_id=payload.get('transport_cost_currency_id'),
-                transport_cost_exchange_rate=payload.get(
-                    'transport_cost_exchange_rate', '1',
-                ),
                 landed_cost_allocation_method=payload.get(
                     'landed_cost_allocation_method',
                 ),
@@ -444,6 +447,36 @@ class GRNUtils:
             grn.requisition, requisition_line_id, received_qty, drafted=drafted,
         )
 
+    # ── Transport exchange rate preview ───────────────────────────────────────
+
+    def transport_rate_preview(self, params):
+        """
+        The rate a GRN would get for ``currency_id`` on ``receive_date`` — read-only
+        display for the form. Saving derives it again; this never sets it.
+        """
+        from snapshot.models import CompanyModelSnapShot
+
+        company_id = params.get('company_id')
+        try:
+            SystemManager._check_user_company_permission(self.user_companies, company_id)
+        except ValidationError as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_403_FORBIDDEN)
+        company = CompanyModelSnapShot.objects.filter(pk=company_id).first()
+        try:
+            as_of = (
+                datetime.strptime(params['receive_date'], '%Y-%m-%d').date()
+                if params.get('receive_date') else date.today()
+            )
+            rate = GRNCreationService.resolve_transport_rate(
+                company, params.get('currency_id'), as_of,
+            )
+        except (ValueError, TypeError):
+            return Response({'error': 'Invalid receive_date format. Use YYYY-MM-DD.'},
+                            status=STATUS.HTTP_400_BAD_REQUEST)
+        except ValidationError as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        return Response({'rate': str(rate), 'as_of': as_of.isoformat()})
+
     # ── Update ────────────────────────────────────────────────────────────────
 
     @transaction.atomic
@@ -457,7 +490,7 @@ class GRNUtils:
         employee = self._get_employee()
         updatable = [
             'challan_no', 'receive_date', 'warehouse_id',
-            'transport_cost_currency_id', 'transport_cost_exchange_rate', 'remarks',
+            'transport_cost_currency_id', 'remarks',
         ]
 
         # receive_date is optional on a partial update — only validate when supplied
@@ -486,9 +519,6 @@ class GRNUtils:
             if grn.purchase_order.is_employee_settled:
                 payload['challan_no'] = None
             elif new_challan and new_challan.lower() != str(grn.challan_no or '').lower():
-                from inventory_management.manage_material_recieve.utils.grn_creation_service import (
-                    GRNCreationService,
-                )
                 try:
                     GRNCreationService.ensure_challan_unused(grn.purchase_order, new_challan)
                 except ValidationError as e:
@@ -498,6 +528,13 @@ class GRNUtils:
             for field in updatable:
                 if field in payload:
                     setattr(grn, field, payload[field])
+            # The exchange rate follows the currency and the receive date; it is
+            # re-derived on every draft save, and the *_base totals with it.
+            grn.transport_cost_exchange_rate = GRNCreationService.resolve_transport_rate(
+                GRNCreationService.resolve_grn_company(grn),
+                grn.transport_cost_currency_id, grn.receive_date,
+            )
+            grn._recalculate_totals()
             grn.last_updated_by = employee
             grn.save()
 

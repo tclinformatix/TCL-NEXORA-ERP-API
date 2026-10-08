@@ -76,7 +76,7 @@ class POListSerializer(serializers.ModelSerializer):
             # settlement
             'settlement_mode', 'settlement_employee', 'settlement_employee_name',
             # financials
-            'subtotal', 'grand_total',
+            'subtotal', 'value_added_tax_amount', 'grand_total',
             'purchase_currency', 'purchase_currency_code',
             # delivery
             'expected_delivery_date',
@@ -151,6 +151,12 @@ class PODetailSerializer(POListSerializer):
     adjustments = POAdjustmentSerializer(many=True, read_only=True)
     shop_bills = POShopBillSerializer(many=True, read_only=True)
     lines_total = serializers.SerializerMethodField()
+    # Display breakdown, all derived from the stored totals (nothing new is stored):
+    #   taxable = subtotal − line discounts; subtotal after VAT = taxable + VAT;
+    #   net payable = grand_total (incl. VAT, net of AIT, ± adjustments).
+    taxable_amount = serializers.SerializerMethodField()
+    subtotal_after_vat = serializers.SerializerMethodField()
+    net_payable = serializers.DecimalField(source='grand_total', max_digits=18, decimal_places=3, read_only=True)
     adjustments_added_total = serializers.SerializerMethodField()
     adjustments_deducted_total = serializers.SerializerMethodField()
     # How the PO's money reaches stock on receipt (po_costing): per line id the discount,
@@ -206,6 +212,7 @@ class PODetailSerializer(POListSerializer):
             'discount_amount',
             'adjustments', 'shop_bills',
             'lines_total', 'adjustments_added_total', 'adjustments_deducted_total',
+            'taxable_amount', 'subtotal_after_vat', 'net_payable',
             'cost_allocation',
             # deprecated aliases
             'value_added_tax_percentage', 'advance_income_tax_percentage',
@@ -257,6 +264,12 @@ class PODetailSerializer(POListSerializer):
     def get_lines_total(self, obj):
         # subtotal + VAT − AIT − line discounts: the figure adjustments are applied to.
         return f'{obj.subtotal + obj.value_added_tax_amount - obj.advance_income_tax_amount - obj.discount_amount:.3f}'
+
+    def get_taxable_amount(self, obj):
+        return f'{obj.subtotal - obj.discount_amount:.3f}'
+
+    def get_subtotal_after_vat(self, obj):
+        return f'{obj.subtotal - obj.discount_amount + obj.value_added_tax_amount:.3f}'
 
     def get_adjustments_added_total(self, obj):
         return self._adjustment_sum(obj, PurchaseOrderAdjustmentDirection.ADD)

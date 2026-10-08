@@ -77,7 +77,8 @@ class GoodsReceiptNoteAdmin(admin.ModelAdmin):
     list_per_page   = 50
     ordering        = ['-created_at']
 
-    readonly_fields = ['id','created_at','last_updated_at']
+    # The transport exchange rate is derived from FX Rates, never typed.
+    readonly_fields = ['id','created_at','last_updated_at','transport_cost_exchange_rate']
 
     # readonly_fields = [
     #     'id', 'grn_no', 'purchase_order', 'challan_no', 'receive_date', 'received_by',

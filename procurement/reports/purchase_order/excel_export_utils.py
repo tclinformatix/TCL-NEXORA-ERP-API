@@ -246,33 +246,43 @@ class PurchaseOrderExcelExportUtil(RequisitionExcelExportUtil):
         self._write_section_header('Summary', self.TOTAL_COLS)
         summary_start = self._current_row
 
+        # (label, value, is_subtotal). Subtotal rows are running figures for the reader
+        # and are left out of the grand-total SUM, which would otherwise count them twice.
         rows = [
             ('Subtotal', f'={gross}', False),
             ('Less: Line discounts', f'=-{disc}', False),
+            ('Taxable value', f'={gross}-{disc}', True),
             ('Add: VAT (on discounted value)', f'={vat}', False),
+            ('Subtotal after VAT', f'={gross}-{disc}+{vat}', True),
             ('Less: AIT withheld (on discounted value)', f'=-{ait}', False),
         ] + [
             # Signed: an addition is positive, a deduction negative, so the SUM below works.
             (label, signed, False) for label, signed in adjustments
         ]
 
+        subtotal_font = Font(name='Calibri', size=10, bold=True)
         value_cells = []
-        for label, value, _ in rows:
+        for label, value, is_subtotal in rows:
             r = self._current_row
             self.ws.merge_cells(start_row=r, start_column=label_col,
                                 end_row=r, end_column=value_col - 1)
-            self._write_cell(r, label_col, label, font=self.INFO_KEY_FONT, alignment=self.RIGHT)
-            cell = self._write_cell(r, value_col, value, font=self.INFO_VALUE_FONT, alignment=self.RIGHT)
+            self._write_cell(r, label_col, label,
+                             font=subtotal_font if is_subtotal else self.INFO_KEY_FONT,
+                             alignment=self.RIGHT)
+            cell = self._write_cell(r, value_col, value,
+                                    font=subtotal_font if is_subtotal else self.INFO_VALUE_FONT,
+                                    alignment=self.RIGHT)
             cell.number_format = self.NUMBER_FORMAT
-            value_cells.append(f'{get_column_letter(value_col)}{r}')
+            if not is_subtotal:
+                value_cells.append(f'{get_column_letter(value_col)}{r}')
             self.ws.row_dimensions[r].height = 14
             self._current_row += 1
 
-        # Grand total = subtotal + VAT - AIT - line discounts ± adjustments, all by reference.
+        # Net payable (grand total) = subtotal + VAT - AIT - line discounts ± adjustments.
         r = self._current_row
         self.ws.merge_cells(start_row=r, start_column=label_col,
                             end_row=r, end_column=value_col - 1)
-        gt_label = self._write_cell(r, label_col, 'GRAND TOTAL',
+        gt_label = self._write_cell(r, label_col, 'NET PAYABLE',
                                     font=Font(name='Calibri', size=10, bold=True),
                                     alignment=self.RIGHT)
         gt_label.fill = self.GRAND_TOTAL_FILL

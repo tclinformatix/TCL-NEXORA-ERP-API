@@ -95,7 +95,7 @@ class RequisitionListSerializer(FulfilmentStatusMixin, serializers.ModelSerializ
     project_name = serializers.CharField(source='project.project_name', read_only=True)
     project_short_name=serializers.CharField(source='project.short_name',read_only=True)
     cost_center_name = serializers.CharField(source='cost_center.cost_center_name', read_only=True, allow_null=True)
-    from_store_name = serializers.CharField(source='from_store.name', read_only=True)
+    from_store_name = serializers.CharField(source='from_store.name', read_only=True, default=None)
     to_store_name = serializers.CharField(source='to_store.name', read_only=True)
     requested_by_name = serializers.CharField(source='requested_by.employee_full_name', read_only=True)
     created_by_name = serializers.CharField(source='created_by.employee_full_name', read_only=True)
@@ -180,9 +180,9 @@ class RequisitionDetailSerializer(FulfilmentStatusMixin, serializers.ModelSerial
     cost_center_short_name = serializers.CharField(source='cost_center.short_name', read_only=True, allow_null=True)
     
     # Warehouse details
-    from_store_code = serializers.CharField(source='from_store.code', read_only=True)
-    from_store_name = serializers.CharField(source='from_store.name', read_only=True)
-    from_store_type = serializers.CharField(source='from_store.warehouse_type', read_only=True)
+    from_store_code = serializers.CharField(source='from_store.code', read_only=True, default=None)
+    from_store_name = serializers.CharField(source='from_store.name', read_only=True, default=None)
+    from_store_type = serializers.CharField(source='from_store.warehouse_type', read_only=True, default=None)
     to_store_code = serializers.CharField(source='to_store.code', read_only=True)
     to_store_name = serializers.CharField(source='to_store.name', read_only=True)
     to_store_type = serializers.CharField(source='to_store.warehouse_type', read_only=True)

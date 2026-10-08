@@ -127,13 +127,17 @@ class StockTransferUtils:
         return information
 
     def _fulfillable_requisitions(self, destination_warehouse_id):
-        """APPROVED/RECIEVED requisitions whose to_store == the destination warehouse."""
+        """
+        APPROVED/RECIEVED requisitions whose to_store == the destination warehouse.
+        A requisition with no From store is bought from a vendor, not transferred.
+        """
         from requisition_management.models import Requisition
         rows = (
             Requisition.objects
             .filter(
                 project__project_location__in=self.user_locations,
                 to_store_id=destination_warehouse_id,
+                from_store__isnull=False,
                 requisition_status__in=['APPROVED', 'RECIEVED'],
             )
             .values('id', 'requisition_no', 'from_store_id', 'to_store_id',
@@ -421,6 +425,11 @@ class StockTransferUtils:
                 )
             if not requisition.to_store_id:
                 raise ValidationError('Requisition has no receiving store (to_store).')
+            if not requisition.from_store_id:
+                raise ValidationError(
+                    f"Requisition {requisition.requisition_no} has no From store — its items are "
+                    f"purchased from a vendor, so it can't be fulfilled by a stock transfer."
+                )
             if requisition.from_store_id == requisition.to_store_id:
                 raise ValidationError(
                     'Requisition source and destination stores are the same; a transfer '

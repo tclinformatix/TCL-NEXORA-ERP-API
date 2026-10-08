@@ -242,6 +242,49 @@ class GRNCreationService:
         return _warehouse_company(grn)
 
     @staticmethod
+    def resolve_transport_rate(company, currency_id, as_of):
+        """
+        Transport-cost currency → company base currency, from Accounting → FX Rates.
+
+        The GRN's exchange rate is never typed: it is the latest ``FxRate`` dated on
+        or before the receive date (the stored pair, else the inverse of the reverse
+        pair). No transport currency, or the base currency itself, is 1. Only the
+        transport / handling costs use it — goods are valued at the PO's rate.
+        """
+        if not currency_id:
+            return Decimal('1')
+        from accounting.models import CompanyAccountingConfig, Currency, FxRate
+
+        currency = Currency.objects.filter(pk=currency_id).first()
+        if currency is None:
+            raise ValidationError('The selected transport cost currency does not exist.')
+        config = (
+            CompanyAccountingConfig.objects.select_related('currency')
+            .filter(company=company).first()
+        ) if company is not None else None
+        base = getattr(config, 'currency', None)
+        if base is None:
+            raise ValidationError(
+                'The company has no base currency. Set it in Accounting → Configuration '
+                'before receiving goods.'
+            )
+        if base.pk == currency.pk:
+            return Decimal('1')
+
+        rates = FxRate.objects.filter(company=company, date__lte=as_of).order_by('-date')
+        direct = rates.filter(from_currency=currency, to_currency=base).first()
+        if direct is not None and direct.rate:
+            return direct.rate
+        inverse = rates.filter(from_currency=base, to_currency=currency).first()
+        if inverse is not None and inverse.rate:
+            # Quantised to the column's precision so the in-memory value is what is stored.
+            return (Decimal('1') / inverse.rate).quantize(Decimal('0.001'))
+        raise ValidationError(
+            f'No exchange rate for {currency.code} → {base.code} on or before {as_of}. '
+            'Add one in Accounting → FX Rates.'
+        )
+
+    @staticmethod
     def moving_avg_unit_cost(item_id, warehouse_id):
         """
         Live moving-average unit cost of AVAILABLE stock for (item, warehouse).
@@ -418,10 +461,13 @@ class GRNCreationService:
 
     @transaction.atomic
     def create_po_grn(self, *, po, warehouse_id, challan_no, receive_date, lines=None,
-                      transport_cost_currency_id=None, transport_cost_exchange_rate='1',
+                      transport_cost_currency_id=None,
                       landed_cost_allocation_method=None, remarks='', strict=False):
         """
         Create a DRAFT GRN against a purchase order, with its lines.
+
+        The transport exchange rate is derived (``resolve_transport_rate``), never
+        taken from the caller.
 
         Returns ``(grn, line_errors)``. With ``strict=True`` a line error raises
         instead, so nothing partial survives.
@@ -451,9 +497,6 @@ class GRNCreationService:
             receive_date=receive_date,
             received_by=self.employee,
             transport_cost_currency_id=transport_cost_currency_id or None,
-            transport_cost_exchange_rate=Decimal(
-                str(transport_cost_exchange_rate or '1')
-            ),
             remarks=remarks or '',
             created_by=self.employee,
             last_updated_by=self.employee,
@@ -463,6 +506,9 @@ class GRNCreationService:
             fields['landed_cost_allocation_method'] = landed_cost_allocation_method
 
         grn = GoodsReceiptNote(**fields)
+        grn.transport_cost_exchange_rate = self.resolve_transport_rate(
+            self.resolve_grn_company(grn), grn.transport_cost_currency_id, receive_date,
+        )
         grn.save()
 
         self._audit('CREATE', grn, {'grn_no': grn.grn_no, 'po_no': po.po_no})

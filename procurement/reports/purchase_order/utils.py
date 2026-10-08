@@ -219,16 +219,21 @@ class ExportPurchaseOrderUtils:
 
         # Mirrors recalculate_po_totals: AIT is withheld, so it is subtracted, and every
         # addition or deduction appears exactly once.
+        # Taxable value and subtotal after VAT are running figures (VAT is charged on
+        # the discounted value); net payable is the stored grand_total.
+        taxable = po.subtotal - po.discount_amount
         totals_rows = [
             ('Subtotal', f'{currency_code} {_fmt_amount(po.subtotal)}', False),
             ('Less: Line Discounts', f'{currency_code} {_fmt_amount(po.discount_amount)}', False),
+            ('Taxable Value', f'{currency_code} {_fmt_amount(taxable)}', False),
             ('Add: VAT', f'{currency_code} {_fmt_amount(po.value_added_tax_amount)}', False),
+            ('Subtotal after VAT', f'{currency_code} {_fmt_amount(taxable + po.value_added_tax_amount)}', False),
             ('Less: AIT (Withheld)', f'{currency_code} {_fmt_amount(po.advance_income_tax_amount)}', False),
         ] + [
             (label, f'{currency_code} {_fmt_amount(abs(signed))}', False)
             for label, signed in adjustments
         ] + [
-            ('GRAND TOTAL', f'{currency_code} {_fmt_amount(po.grand_total)}', True),
+            ('NET PAYABLE', f'{currency_code} {_fmt_amount(po.grand_total)}', True),
         ]
 
         # Totals row inside the line-items grid. The keys must match the column names

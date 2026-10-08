@@ -172,7 +172,9 @@ class MaterialIssueService:
 
         issue = MaterialIssue(
             company=company,
-            warehouse=warehouse or requisition.from_store,
+            # A vendor-purchase requisition has no From store: its goods were
+            # received (GRN) into the To store, so they are issued from there.
+            warehouse=warehouse or requisition.from_store or requisition.to_store,
             project=project or requisition.project,
             cost_center=cost_center or requisition.cost_center,
             requisition=requisition,

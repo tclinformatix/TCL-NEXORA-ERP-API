@@ -122,6 +122,11 @@ class StockTransferService:
                 f'Requisition {requisition.requisition_no} is for a different receiving '
                 f'store than this transfer\'s destination warehouse.'
             )
+        if not requisition.from_store_id:
+            raise ValidationError(
+                f"Requisition {requisition.requisition_no} has no From store — its items are "
+                f"purchased from a vendor, so it can't be fulfilled by a stock transfer."
+            )
         if requisition.from_store_id != transfer.source_warehouse_id:
             raise ValidationError(
                 f'Requisition {requisition.requisition_no} issues from a different source '

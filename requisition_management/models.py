@@ -52,10 +52,12 @@ class Requisition(models.Model):
     )
     
     # Warehouse Details
+    # Empty when the items are bought from a vendor rather than issued from a store;
+    # the purchased goods are received into, and later issued from, to_store.
     from_store = models.ForeignKey(
-        Warehouse, null=False, blank=False, on_delete=models.PROTECT,
+        Warehouse, null=True, blank=True, on_delete=models.PROTECT,
         related_name='requisitions_from',
-        help_text="Source warehouse (issuing store)"
+        help_text="Source warehouse (issuing store); empty when the items are purchased from a vendor"
     )
     to_store = models.ForeignKey(
         Warehouse, null=False, blank=False, on_delete=models.PROTECT,

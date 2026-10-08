@@ -611,7 +611,8 @@ class RequisitionAnalyticsUtils:
             queryset = self._get_base_queryset(params)
             
             # By source warehouse
-            from_store_data = queryset.values(
+            # Vendor-purchase requisitions have no source store to group by.
+            from_store_data = queryset.filter(from_store__isnull=False).values(
                 'from_store__id',
                 'from_store__name',
                 'from_store__warehouse_type'
