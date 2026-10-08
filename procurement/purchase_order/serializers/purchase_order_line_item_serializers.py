@@ -16,6 +16,13 @@ class POLineItemSerializer(serializers.ModelSerializer):
     last_updated_by_name = serializers.CharField(
         source='last_updated_by.employee_full_name', read_only=True, allow_null=True
     )
+    # Which shop's bill this line was bought under (employee-settled purchases).
+    challan_no = serializers.CharField(source='challan.challan_no', read_only=True, allow_null=True)
+    challan_invoice_no = serializers.CharField(source='challan.invoice_no', read_only=True, allow_null=True)
+    challan_document_no = serializers.CharField(source='challan.document_no', read_only=True, allow_null=True)
+    challan_date = serializers.DateField(source='challan.challan_date', read_only=True, allow_null=True)
+    shop_name = serializers.CharField(source='challan.supplier.supplier_name', read_only=True, allow_null=True)
+    shop_id = serializers.UUIDField(source='challan.supplier_id', read_only=True, allow_null=True)
     vat_code = serializers.CharField(source='vat_tax_code.code', read_only=True, allow_null=True)
     ait_code = serializers.CharField(source='ait_tax_code.code', read_only=True, allow_null=True)
 
@@ -25,6 +32,9 @@ class POLineItemSerializer(serializers.ModelSerializer):
             'id',
             'purchase_order',
             'line_no',
+            # shop bill
+            'challan', 'challan_no', 'challan_invoice_no', 'challan_document_no',
+            'challan_date', 'shop_name', 'shop_id',
             # item
             'item', 'item_name', 'item_sku',
             'description',

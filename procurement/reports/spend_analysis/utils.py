@@ -18,7 +18,9 @@ from ..base import (
     breakdown_section, card, cards_section, chart, chart_section, column,
     fmt_date, fmt_int, fmt_number, info_section,
 )
-from ..base.domain import COMMITTED_PO_STATES, DIRECT_PO_LABEL
+from ..base.domain import (
+    COMMITTED_PO_STATES, DIRECT_PO_LABEL, line_vendor_expression, vendor_line_filter,
+)
 
 
 class SpendAnalysisReport(BaseProcurementReport):
@@ -41,7 +43,9 @@ class SpendAnalysisReport(BaseProcurementReport):
         basis_field = f"purchase_order__{ctx.po_date_basis_field(basis)}"
         lines = lines.filter(**{f'{basis_field}__gte': date_from, f'{basis_field}__lte': date_to})
         if vendor:
-            lines = lines.filter(purchase_order__supplier=vendor)
+            # Matches the shop on a line as well as the PO's supplier, so a local
+            # shop's own lines inside an employee purchase are not invisible here.
+            lines = lines.filter(vendor_line_filter(vendor))
         if project:
             lines = lines.filter(tagged_requisition_line__requisition__project=project)
         if cost_center:
@@ -76,13 +80,16 @@ class SpendAnalysisReport(BaseProcurementReport):
             for r in by_category_raw
         ])
 
+        # Attribute each line to the shop it was actually bought from (its shop
+        # bill), falling back to the PO's supplier.
         by_vendor_raw = (
-            lines.values('purchase_order__supplier__supplier_name')
+            lines.annotate(vendor_label=line_vendor_expression())
+            .values('vendor_label')
             .annotate(value=Coalesce(Sum(value_expr), Value(ZERO)))
             .order_by('-value')
         )
         by_vendor = _share([
-            {'vendor': r['purchase_order__supplier__supplier_name'] or '— (vendor unassigned)', 'value': r['value']}
+            {'vendor': r['vendor_label'] or '— (vendor unassigned)', 'value': r['value']}
             for r in by_vendor_raw
         ])
 

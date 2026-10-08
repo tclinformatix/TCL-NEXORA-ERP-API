@@ -139,6 +139,18 @@ class ProcurementAccountingConfig(models.Model):
             'a posted Vendor Bill or refunded. Required only for advance payments.'
         ),
     )
+    employee_purchase_account = models.ForeignKey(
+        'accounting.Account', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='procurement_employee_purchase_config',
+        help_text=(
+            'ROLE = EMPLOYEE PURCHASE CONTROL, an ASSET run as an imprest balance and MUST carry an '
+            'EMPLOYEE sub-ledger policy. An advance to the buyer debits it; an employee-settled '
+            'purchase credits it at receipt approval; a reimbursement debits it; excess advance '
+            'returned credits it. A debit balance means the employee holds company money, a credit '
+            'balance means the company owes the employee.'
+        ),
+    )
     price_tolerance_percentage = models.DecimalField(
         max_digits=6, decimal_places=3, default=0,
         help_text=(

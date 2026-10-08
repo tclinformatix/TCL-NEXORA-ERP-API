@@ -17,7 +17,7 @@ from ..base import (
     breakdown_section, card, cards_section, chart, column,
     fmt_date, fmt_int, fmt_number, group_row, info_section, subtotal_row, table_section,
 )
-from ..base.domain import DIRECT_PO_LABEL, vendor_name
+from ..base.domain import DIRECT_PO_LABEL, line_vendor_name, vendor_line_filter, vendor_name
 
 MAX_ROWS = 6000
 
@@ -114,7 +114,7 @@ class POLineRegisterReport(BaseProcurementReport):
         basis_field = f"purchase_order__{ctx.po_date_basis_field(basis)}"
         lines = lines.filter(**{f'{basis_field}__gte': date_from, f'{basis_field}__lte': date_to})
         if vendor:
-            lines = lines.filter(purchase_order__supplier=vendor)
+            lines = lines.filter(vendor_line_filter(vendor))
         if project:
             lines = lines.filter(tagged_requisition_line__requisition__project=project)
         if item_category:
@@ -152,7 +152,7 @@ class POLineRegisterReport(BaseProcurementReport):
 
         total_count = lines.count()
         ordered_lines = lines.select_related(
-            'purchase_order__supplier', 'item__sub_category__category',
+            'purchase_order__supplier', 'challan__supplier', 'item__sub_category__category',
             'tagged_requisition_line__requisition__project',
         ).order_by(
             'purchase_order__supplier__supplier_name', 'purchase_order__po_no', 'item__name',
@@ -167,7 +167,7 @@ class POLineRegisterReport(BaseProcurementReport):
             project_label = (req_project.short_name or req_project.project_name) if req_project else DIRECT_PO_LABEL
             row = {
                 'po_no': po.po_no,
-                'vendor': vendor_name(po),
+                'vendor': line_vendor_name(line),
                 'project': project_label,
                 'item_name': line.item.name,
                 'category': getattr(getattr(line.item.sub_category, 'category', None), 'name', None) or '—',

@@ -19,7 +19,7 @@ from ..base import (
     breakdown_section, card, cards_section, chart_section, column,
     fmt_date, fmt_int, fmt_number, info_section, note_section, table_section,
 )
-from ..base.domain import COMMITTED_PO_STATES, vendor_name
+from ..base.domain import COMMITTED_PO_STATES, line_vendor_name, vendor_name, vendor_line_filter
 
 MAX_ROWS = 2000
 
@@ -59,7 +59,7 @@ class PriceTrendReport(BaseProcurementReport):
         basis_field = f"purchase_order__{ctx.po_date_basis_field(basis)}"
         lines = lines.filter(**{f'{basis_field}__gte': date_from, f'{basis_field}__lte': date_to})
         if vendor:
-            lines = lines.filter(purchase_order__supplier=vendor)
+            lines = lines.filter(vendor_line_filter(vendor))
 
         price_expr = ExpressionWrapper(
             F('unit_price') * F('purchase_order__exchange_rate'),
@@ -97,12 +97,17 @@ class PriceTrendReport(BaseProcurementReport):
         rows = []
         by_vendor = {}
         prices = []
-        for line in lines.select_related('purchase_order__supplier').order_by(f'-{basis_field}')[:MAX_ROWS]:
+        for line in lines.select_related(
+            'purchase_order__supplier', 'challan__supplier',
+        ).order_by(f'-{basis_field}')[:MAX_ROWS]:
             po = line.purchase_order
-            agreed = _agreed_rate(po.supplier_id)
+            # A price belongs to whoever quoted it: the shop on this line's bill
+            # when the buyer paid cash, else the PO's supplier.
+            shop = line.challan.supplier_id if line.challan_id else None
+            agreed = _agreed_rate(shop or po.supplier_id)
             unit_price = line.unit_price_base or ZERO
             deviation = round(float(unit_price - agreed) / float(agreed) * 100, 2) if agreed else 0
-            v_name = vendor_name(po)
+            v_name = line_vendor_name(line)
             po_date = getattr(po, basis_raw_field)
             rows.append({
                 'po_no': po.po_no,

@@ -15,8 +15,17 @@ class Migration(migrations.Migration):
     its PK, so existing ``SubsidiaryEntity`` GenericForeignKeys stay valid.
     """
 
+    # Every migration that still names ``supplier_management.supplier`` must be
+    # ordered BEFORE this rename, or the graph may place one of them after it and
+    # the project state fails to resolve the lazy reference. Their own
+    # dependencies only reach 0004, which leaves the ordering free — these pin it.
     dependencies = [
         ('supplier_management', '0004_alter_supplier_supplier_name'),
+        ('asset_management', '0001_initial'),
+        ('payment_management', '0001_initial'),
+        ('inventory_management', '0007_batch_itemsupplier_serialnumber_uomconversion_and_more'),
+        ('procurement', '0008_procurementaccountingconfig_ait_payable_account_and_more'),
+        ('planning_and_forecasting', '0053_constructionaccountingconfig_ap_control_account_and_more'),
     ]
 
     operations = [

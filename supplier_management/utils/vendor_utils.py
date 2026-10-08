@@ -86,6 +86,11 @@ class VendorUtils:
             qs = qs.filter(is_active=val)
         if filters.get('type_code'):
             qs = qs.filter(vendor_types__code=filters['type_code'])
+        if filters.get('is_local_shop') is not None:
+            val = filters['is_local_shop']
+            if isinstance(val, str):
+                val = val.lower() in ('true', '1', 'yes')
+            qs = qs.filter(is_local_shop=val)
 
         qs = qs.order_by('-created_at').distinct()
 
@@ -111,12 +116,53 @@ class VendorUtils:
     def get_vendor_dropdown(self):
         company = self._get_user_company()
         rows = Vendor.objects.filter(company=company, is_active=True).values(
-            'id', 'supplier_name'
+            'id', 'supplier_name', 'is_local_shop'
         ).order_by('supplier_name')
         return [
-            {'id': r['id'], 'vendor_name': r['supplier_name'], 'supplier_name': r['supplier_name']}
+            {
+                'id': r['id'],
+                'vendor_name': r['supplier_name'],
+                'supplier_name': r['supplier_name'],
+                'is_local_shop': r['is_local_shop'],
+            }
             for r in rows
         ]
+
+    # --------------------------------------------------------- quick-create
+
+    @transaction.atomic
+    def quick_create_local_shop(self, payload):
+        """Add (or reuse) a lightweight "local shop" vendor from a purchase form.
+
+        The buyer types a shop name; nothing else is demanded. A case-insensitive
+        name match inside the company returns the existing vendor instead of
+        creating a near-duplicate, so typing "Rahim Hardware" on a second
+        purchase lands on the same party and the same sub-ledger.
+        """
+        company = self._get_user_company()
+        name = (payload.get('vendor_name') or payload.get('supplier_name') or '').strip()
+        if not name:
+            raise ValidationError("Shop name is required.")
+
+        existing = Vendor.objects.filter(
+            company=company, supplier_name__iexact=name,
+        ).order_by('created_at').first()
+        if existing is not None:
+            data = VendorDetailSerializer(existing).data
+            data['reused'] = True
+            return data
+
+        instance = Vendor.objects.create(
+            company=company,
+            supplier_name=name,
+            contact_no=(payload.get('contact_no') or '').strip() or None,
+            office_address=(payload.get('office_address') or payload.get('address') or '').strip(),
+            is_local_shop=True,
+        )
+        self.audit_logger.log_action(request=self.request, action='CREATE', instance=instance)
+        data = VendorDetailSerializer(instance).data
+        data['reused'] = False
+        return data
 
     # ----------------------------------------------------------------- writes
 

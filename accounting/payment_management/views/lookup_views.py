@@ -20,6 +20,7 @@ Base path ``/api/accounting/payment/lookups/``:
 """
 
 import logging
+from decimal import Decimal
 
 from rest_framework import viewsets, status as STATUS
 from rest_framework.decorators import action
@@ -209,6 +210,108 @@ class PaymentLookupUtils:
                         'advance_recovery_percent': str(po.advance_recovery_percent or '')})
         return out
 
+    # ---- employees (payee of an EMPLOYEE payment) ----
+    def employees(self):
+        """Employees of this company, for the payee picker."""
+        from snapshot.models import CompanyModelSnapShot, EmployeeModelSnapshot
+        company_id = self._require_company()
+        company = CompanyModelSnapShot.objects.filter(pk=company_id).first()
+        if company is None:
+            raise ValidationError('Company not found.')
+        qs = EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id)
+        search = self._search()
+        if search:
+            qs = qs.filter(
+                Q(employee_full_name__icontains=search) | Q(employee_id__icontains=search)
+            )
+        qs = qs.order_by('employee_full_name')[:_LIMIT]
+        return [
+            {'id': e.employee_id, 'label': f'{e.employee_full_name} ({e.employee_id})',
+             'employee_id': e.employee_id, 'employee_full_name': e.employee_full_name}
+            for e in qs
+        ]
+
+    # ---- an employee's balance on the employee purchase account ----
+    def employee_balance(self):
+        """What the company owes the buyer, or the advance they still hold.
+
+        The employee purchase account is a running balance, not open-item
+        matched: a debit balance means the employee is holding company money, a
+        credit balance means the company owes them.
+        """
+        from django.db.models import Sum
+        from snapshot.models import CompanyModelSnapShot, EmployeeModelSnapshot
+        from accounting.models import JournalLine
+        from accounting.payroll_accounting.utils.employee_subsidiary_resolver import (
+            get_employee_subsidiary,
+        )
+        from procurement.purchase_payable.models import ProcurementAccountingConfig
+
+        company_id = self._require_company()
+        employee_id = self.request.query_params.get('employee')
+        if not employee_id:
+            raise ValidationError('employee is required.')
+        company = CompanyModelSnapShot.objects.filter(pk=company_id).first()
+        if company is None:
+            raise ValidationError('Company not found.')
+        employee = EmployeeModelSnapshot.objects.filter(
+            employee_id=employee_id, company_reference_id=company.reference_id,
+        ).order_by('-created_at').first()
+        if employee is None:
+            raise ValidationError('Employee not found in this company.')
+
+        config = ProcurementAccountingConfig.objects.filter(company=company).first()
+        account = config.employee_purchase_account if config else None
+        if account is None:
+            return {
+                'account': None, 'net_balance': '0.000', 'company_owes_employee': False,
+                'employee_holds_advance': False, 'amount_to_settle': '0.000',
+                'note': 'No employee purchase account is configured for this company.',
+            }
+
+        try:
+            entity = get_employee_subsidiary(company, employee)
+        except ValidationError:
+            entity = None
+        debit = credit = Decimal('0')
+        if entity is not None:
+            agg = JournalLine.objects.filter(
+                entry__company=company, entry__status='POSTED',
+                account=account, subsidiary_entity=entity,
+            ).aggregate(dr=Sum('debit'), cr=Sum('credit'))
+            debit = agg['dr'] or Decimal('0')
+            credit = agg['cr'] or Decimal('0')
+        net = debit - credit
+        return {
+            'account': {'id': str(account.pk), 'code': account.code, 'name': account.name},
+            'employee': {'employee_id': employee.employee_id,
+                         'employee_full_name': employee.employee_full_name},
+            'total_debit': str(debit), 'total_credit': str(credit),
+            'net_balance': str(net),
+            'employee_holds_advance': net > 0,
+            'company_owes_employee': net < 0,
+            'amount_to_settle': str(abs(net)),
+        }
+
+    # ---- employee-settled purchases of one employee (payment PO link) ----
+    def employee_purchase_orders(self):
+        from procurement.purchase_order.models import PurchaseOrder
+        company_id = self._require_company()
+        employee_id = self.request.query_params.get('employee')
+        qs = PurchaseOrder.objects.filter(
+            company__id=company_id, settlement_mode='EMPLOYEE',
+        ).exclude(status__in=('CANCELLED', 'REJECTED', 'DRAFT'))
+        if employee_id:
+            qs = qs.filter(settlement_employee__employee_id=employee_id)
+        search = self._search()
+        if search:
+            qs = qs.filter(po_no__icontains=search)
+        return [
+            {'id': str(po.pk), 'label': f'{po.po_no} — {po.grand_total}',
+             'po_no': po.po_no, 'grand_total': str(po.grand_total), 'status': po.status}
+            for po in qs.order_by('-created_at')[:_LIMIT]
+        ]
+
     # ---- projects (required analysis dimension on a Cheque) ----
     def projects(self):
         from project_management.models import Project
@@ -278,6 +381,31 @@ class PaymentLookupViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='purchase-orders', permission_classes=[IsAuthenticated])
     def purchase_orders(self, request):
         return self._respond(lambda: self.utils.purchase_orders(), 'purchase-orders')
+
+    @require_hrm_permission('payment-management', 'view')
+    @action(detail=False, methods=['GET'], url_path='employees', permission_classes=[IsAuthenticated])
+    def employees(self, request):
+        return self._respond(lambda: self.utils.employees(), 'employees')
+
+    @require_hrm_permission('payment-management', 'view')
+    @action(detail=False, methods=['GET'], url_path='employee-purchase-orders',
+            permission_classes=[IsAuthenticated])
+    def employee_purchase_orders(self, request):
+        return self._respond(lambda: self.utils.employee_purchase_orders(),
+                             'employee-purchase-orders')
+
+    @require_hrm_permission('payment-management', 'view')
+    @action(detail=False, methods=['GET'], url_path='employee-balance', permission_classes=[IsAuthenticated])
+    def employee_balance(self, request):
+        """Not a list: the single balance figure the payment form shows as a hint."""
+        try:
+            return Response(self.utils.employee_balance(), status=STATUS.HTTP_200_OK)
+        except ValidationError as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error fetching employee balance. {flatten_error(e)}", exc_info=True)
+            return Response({'error': f"Unexpected error. {flatten_error(e)}"},
+                            status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
     @require_hrm_permission('payment-management', 'view')
     @action(detail=False, methods=['GET'], url_path='projects', permission_classes=[IsAuthenticated])

@@ -103,6 +103,8 @@ class GRNViewSet(viewsets.ViewSet):
                 'purchase_order': request.query_params.get('purchase_order'),
                 'requisition': request.query_params.get('requisition'),
                 'warehouse': request.query_params.get('warehouse'),
+                'supplier': request.query_params.get('supplier'),
+                'challan': request.query_params.get('challan'),
                 'date_from': request.query_params.get('date_from'),
                 'date_to': request.query_params.get('date_to'),
                 'is_reversed': request.query_params.get('is_reversed'),

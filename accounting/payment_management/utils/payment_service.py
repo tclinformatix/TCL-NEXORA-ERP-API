@@ -39,6 +39,8 @@ class PaymentService:
             company=company,
             payment_type=payload['payment_type'],
             supplier_id=payload.get('supplier'),
+            payee_employee_id=payload.get('payee_employee') or None,
+            related_purchase_order_id=payload.get('related_purchase_order') or None,
             payee_name=payload.get('payee_name', ''),
             bank_account=bank_account,
             ap_account_id=payload.get('ap_account'),
@@ -65,6 +67,7 @@ class PaymentService:
             raise ValidationError("currency is required (bank account has no default currency).")
         if payment.payment_type == PaymentType.VENDOR and not payment.supplier_id:
             raise ValidationError("Vendor payments require a supplier.")
+        self._apply_employee_payee(payment)
         payment.save()
 
         # Cheque payments: if no existing cheque was chosen but a cheque book was, create the
@@ -80,6 +83,51 @@ class PaymentService:
         self._validate_allocations(payment)
         self._history(payment, PaymentStatus.DRAFT, PaymentStatus.DRAFT, "Created", employee)
         return payment
+
+    @staticmethod
+    def _apply_employee_payee(payment):
+        """Resolve an EMPLOYEE payment's payee, party and default debit account.
+
+        The party is resolved strictly: the employee purchase account carries a
+        REQUIRED employee sub-ledger policy, so an unresolved party must stop the
+        payment here rather than have the posting engine refuse the voucher after
+        the cheque has been written.
+        """
+        from accounting.payment_management.models import PaymentType
+
+        if payment.payment_type != PaymentType.EMPLOYEE:
+            return
+        if not payment.payee_employee_id:
+            raise ValidationError("Employee payments require payee_employee.")
+        if payment.supplier_id:
+            raise ValidationError("An employee payment cannot also name a supplier.")
+
+        employee = payment.payee_employee
+        if employee.company_reference_id != payment.company.reference_id:
+            raise ValidationError("The employee belongs to a different company.")
+
+        from accounting.payroll_accounting.utils.employee_subsidiary_resolver import (
+            get_employee_subsidiary,
+        )
+        payment.payee_subsidiary_entity = get_employee_subsidiary(payment.company, employee)
+        if not (payment.payee_name or '').strip():
+            payment.payee_name = employee.employee_full_name or ''
+
+        po = payment.related_purchase_order
+        if po is not None:
+            if str(po.company_id) != str(payment.company_id):
+                raise ValidationError(f"Purchase Order {po.po_no} belongs to a different company.")
+            if not po.is_employee_settled:
+                raise ValidationError(
+                    f"Purchase Order {po.po_no} is settled with a supplier; pay its vendor bill instead.")
+
+        if not payment.ap_account_id:
+            # The running employee purchase balance is the default debit: an advance
+            # and a reimbursement both move that account.
+            from procurement.purchase_payable.models import ProcurementAccountingConfig
+            proc = ProcurementAccountingConfig.objects.filter(company=payment.company).first()
+            if proc is not None and proc.employee_purchase_account_id:
+                payment.ap_account = proc.employee_purchase_account
 
     @staticmethod
     def _write_allocations(payment, rows):
@@ -129,6 +177,8 @@ class PaymentService:
     _EDITABLE_FIELDS = {
         # payload key → (model attribute, cast)
         'supplier': ('supplier_id', None),
+        'payee_employee': ('payee_employee_id', None),
+        'related_purchase_order': ('related_purchase_order_id', None),
         'payee_name': ('payee_name', None),
         'ap_account': ('ap_account_id', None),
         'currency': ('currency_id', None),
@@ -188,6 +238,7 @@ class PaymentService:
                 setattr(payment, attr, value)
         if payment.payment_type == PaymentType.VENDOR and not payment.supplier_id:
             raise ValidationError("Vendor payments require a supplier.")
+        self._apply_employee_payee(payment)
         if not payment.currency_id:
             raise ValidationError("currency is required.")
         if payment.amount is None or payment.amount <= 0:

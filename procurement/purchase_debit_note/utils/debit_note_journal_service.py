@@ -54,6 +54,11 @@ class DebitNoteJournalPostingService:
         from accounting.models import Account
         from procurement.purchase_debit_note.models import DebitNoteReasonType
 
+        po = debit_note.purchase_order
+        # An employee-settled purchase has no payable and no bill, so there is
+        # nothing to split a claim between: the whole claim goes to the buyer.
+        is_employee_settled = po is not None and po.is_employee_settled
+
         config = self._get_accounting_config(debit_note)
         journal = config.debit_note_journal or config.default_grn_journal
         if not journal:
@@ -88,7 +93,7 @@ class DebitNoteJournalPostingService:
             category_amounts[credit_account] += amount
             total_amount += amount
 
-            if not is_scrap:
+            if not is_scrap and not is_employee_settled:
                 split = splits.get(str(line.pk))
                 if split is None:
                     raise ValidationError(f'Debit Note line {line.line_no} was not split for posting.')
@@ -105,7 +110,40 @@ class DebitNoteJournalPostingService:
             )
 
         lines_data = []
-        if is_scrap:
+        if is_employee_settled and not is_scrap:
+            # The shops were paid cash, so there is nothing to claw back from a
+            # payable. The buyer takes the goods back to the shop and recovers the
+            # money, so the claim is debited to their account and the input VAT
+            # claimed on those goods is reversed with it.
+            if not config.employee_purchase_account_id:
+                raise ValidationError(
+                    'No employee purchase account configured in Procurement Accounting Config; '
+                    'an employee-settled rejection cannot be posted.'
+                )
+            subsidiary = self._get_employee_subsidiary(debit_note, po)
+            vat_total = self._employee_vat_share(debit_note, line_values)
+            if vat_total > _ZERO and not config.input_vat_account_id:
+                raise ValidationError(
+                    'The returned goods carry VAT but no input VAT account is configured.'
+                )
+            lines_data.append({
+                'account': config.employee_purchase_account,
+                'description': (
+                    f'Recoverable from {getattr(supplier, "supplier_name", "shop")} — '
+                    f'{debit_note.debit_note_no}'
+                ),
+                'debit': total_amount + vat_total,
+                'credit': _ZERO,
+                'subsidiary_entity': subsidiary,
+            })
+            if vat_total > _ZERO:
+                lines_data.append({
+                    'account': config.input_vat_account,
+                    'description': f'Input VAT reversed on returned local purchase — {debit_note.debit_note_no}',
+                    'debit': _ZERO,
+                    'credit': vat_total,
+                })
+        elif is_scrap:
             # Dr loss account
             loss_account = config.rejected_goods_loss_account
             if not loss_account:
@@ -192,6 +230,46 @@ class DebitNoteJournalPostingService:
         return entry, total_amount
 
     # ── Helpers ────────────────────────────────────────────────────────────────
+
+    def _get_employee_subsidiary(self, debit_note, po):
+        """The buyer's sub-ledger party, strictly — the account requires the tag."""
+        from accounting.payroll_accounting.utils.employee_subsidiary_resolver import (
+            get_employee_subsidiary,
+        )
+        if not po.settlement_employee_id:
+            raise ValidationError(
+                f'Purchase {po.po_no} names no purchasing employee, so this rejection '
+                'cannot be attributed.'
+            )
+        return get_employee_subsidiary(debit_note.company, po.settlement_employee)
+
+    @staticmethod
+    def _employee_vat_share(debit_note, line_values):
+        """VAT to reverse on what is going back, pro-rata on the PO line's own gross.
+
+        A quantity return and a price adjustment both reduce what was bought, so
+        both carry their share of the VAT claimed when the receipt posted.
+        """
+        total = _ZERO
+        for line in debit_note.line_items.select_related(
+            'grn_line__po_line_item',
+        ).all():
+            amount = line_values.get(str(line.pk))
+            if amount is None:
+                amount = line.line_total or _ZERO
+            amount = Decimal(amount)
+            if amount <= _ZERO:
+                continue
+            grn_line = line.grn_line
+            po_line = grn_line.po_line_item if grn_line is not None else None
+            if po_line is None or not po_line.value_added_tax_amount:
+                continue
+            gross = (po_line.ordered_quantity or _ZERO) * (po_line.unit_price or _ZERO)
+            if gross <= _ZERO:
+                continue
+            rate = (po_line.purchase_order.exchange_rate or Decimal('1'))
+            total += (po_line.value_added_tax_amount * amount / (gross * rate) * rate)
+        return total.quantize(_THREE, rounding=ROUND_HALF_UP)
 
     def _credit_account(self, line, config):
         # Always the inventory account the goods sit in: the stock ledger removes them at this

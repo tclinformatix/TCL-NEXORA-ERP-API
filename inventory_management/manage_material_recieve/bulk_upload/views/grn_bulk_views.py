@@ -83,6 +83,16 @@ class GRNBulkUploadViewSet(BulkJobActionsMixin, viewsets.ViewSet):
     def upload_json(self, request):
         return self._upload(request, UploadFormat.JSON)
 
+    # Rows in the body rather than a file, for Nexora AI — which signs an HMAC
+    # over the JSON body and therefore cannot send multipart. Same spec, same
+    # validation, same VALIDATED pause, same separate commit; only the transport
+    # differs. See `BulkJobActionsMixin._upload_rows`.
+    @require_hrm_permission(FEATURE, 'bulk-upload-json')
+    @action(detail=False, methods=['POST'], url_path='rows/json',
+            permission_classes=[IsAuthenticated])
+    def upload_rows_json(self, request):
+        return self._upload_rows(request)
+
     # ── Progress & results ───────────────────────────────────────────────────
 
     @require_hrm_permission(FEATURE, 'view')
@@ -108,6 +118,21 @@ class GRNBulkUploadViewSet(BulkJobActionsMixin, viewsets.ViewSet):
             permission_classes=[IsAuthenticated])
     def job_history(self, request):
         return self._history(request)
+
+    # Correcting what was rejected, without starting the import again — a
+    # multi-supplier file usually fails a few rows, not the whole upload.
+    # See `BulkJobActionsMixin._fix_form`.
+    @require_hrm_permission(FEATURE, 'view')
+    @action(detail=True, methods=['GET'], url_path='fix',
+            permission_classes=[IsAuthenticated])
+    def job_fix_form(self, request, pk=None):
+        return self._fix_form(request, pk)
+
+    @require_any_permission(ANY_UPLOAD)
+    @action(detail=True, methods=['POST'], url_path='fix/submit',
+            permission_classes=[IsAuthenticated])
+    def job_fix_submit(self, request, pk=None):
+        return self._fix_submit(request, pk)
 
     # ── Commit / cancel ──────────────────────────────────────────────────────
 

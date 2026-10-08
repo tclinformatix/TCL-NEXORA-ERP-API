@@ -16,7 +16,7 @@ from ..base import (
     card, cards_section, column,
     fmt_date, fmt_int, fmt_number, info_section, table_section,
 )
-from ..base.domain import COMMITTED_PO_STATES
+from ..base.domain import COMMITTED_PO_STATES, line_vendor_expression, vendor_line_filter
 
 MAX_ROWS = 2000
 
@@ -72,7 +72,7 @@ class VendorPurchaseHistoryReport(BaseProcurementReport):
         lines = lines.annotate(line_value=value_expr)
 
         if vendor:
-            lines = lines.filter(purchase_order__supplier=vendor)
+            lines = lines.filter(vendor_line_filter(vendor))
 
             by_item_raw = (
                 lines.values('item__name')
@@ -92,7 +92,11 @@ class VendorPurchaseHistoryReport(BaseProcurementReport):
             totals_spec = {'qty': 'sum', 'value': 'sum'}
         else:
             by_vendor_raw = (
-                lines.values('purchase_order__supplier__id', 'purchase_order__supplier__supplier_name')
+                # Grouped on the resolved vendor label, not the PO's supplier id:
+                # that id is NULL for every employee purchase, which would collapse
+                # all local shops into one row.
+                lines.annotate(vendor_label=line_vendor_expression())
+                .values('vendor_label')
                 .annotate(
                     po_count=Count('purchase_order', distinct=True),
                     line_count=Count('id'),
@@ -105,7 +109,7 @@ class VendorPurchaseHistoryReport(BaseProcurementReport):
             rows = []
             for r in by_vendor_raw[:MAX_ROWS]:
                 rows.append({
-                    'vendor': r['purchase_order__supplier__supplier_name'] or '— (vendor unassigned)',
+                    'vendor': r['vendor_label'] or '— (vendor unassigned)',
                     'po_count': r['po_count'],
                     'line_count': r['line_count'],
                     'distinct_items': r['distinct_items'],
@@ -117,10 +121,10 @@ class VendorPurchaseHistoryReport(BaseProcurementReport):
             detail_header = 'Vendor Purchase History — Detail'
             totals_spec = {'po_count': 'sum', 'line_count': 'sum', 'total_value': 'sum'}
 
-        totals = lines.aggregate(
+        totals = lines.annotate(vendor_label=line_vendor_expression()).aggregate(
             po_count=Count('purchase_order', distinct=True),
             total_value=Coalesce(Sum(value_expr), Value(ZERO)),
-            vendor_count=Count('purchase_order__supplier', distinct=True),
+            vendor_count=Count('vendor_label', distinct=True),
         )
 
         info = {

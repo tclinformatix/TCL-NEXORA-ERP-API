@@ -77,9 +77,12 @@ class GoodsReceiptNote(models.Model):
     )
 
     # Supplier delivery document — only meaningful for PO receipts; NULL for
-    # REQUISITION_GENERAL (no supplier challan). Postgres treats NULLs as distinct, so the
-    # unique constraint still guards real challan numbers.
-    challan_no = models.CharField(null=True, blank=True, max_length=50, unique=True)
+    # REQUISITION_GENERAL (no supplier challan) and for an employee-settled purchase,
+    # where each line carries its own shop's challan instead of one header number.
+    #
+    # Uniqueness is NOT a database constraint: two unrelated suppliers legitimately
+    # number their challans "001". `GRNCreationService` enforces it per supplier.
+    challan_no = models.CharField(null=True, blank=True, max_length=50)
 
     # Receipt details
     receive_date = models.DateField(null=False, blank=False)

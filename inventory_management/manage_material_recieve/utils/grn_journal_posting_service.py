@@ -159,6 +159,200 @@ class GRNJournalPostingService:
 
         return entry, total_amount
 
+    def post_employee_purchase_journal(self, grn, landed_unit_costs: dict):
+        """Build and post the voucher for an employee-settled purchase receipt.
+
+            Dr  ItemCategory.inventory_account   (warehouse-tagged) = landed stock value
+            Dr  Input VAT                                           = VAT on the shop bills
+            Dr/Cr Other PO charges                                  = charges not in item cost
+                Cr  Employee purchase account   (EMPLOYEE-tagged)   = one line per shop bill
+
+        There is no GR-IR leg and no payable: the shops were paid cash at the
+        counter, so what the receipt creates is a liability to the buyer, settled
+        later through the running balance on the employee purchase account. GRN
+        transport and load/unload were paid by the buyer too, so they ride inside
+        the landed stock value and are credited to the same account.
+
+        Returns ``(JournalEntry, total_debit_base)``.
+        """
+        config = self._get_accounting_config(grn)
+        journal = config.default_grn_journal
+        if not journal:
+            raise ValidationError(
+                'No default GRN journal configured in Procurement Accounting Config. '
+                'Please set default_grn_journal before approving receipts.'
+            )
+
+        po = grn.purchase_order
+        if not config.employee_purchase_account_id:
+            raise ValidationError(
+                'No employee purchase account configured in Procurement Accounting Config. '
+                'Set employee_purchase_account before approving an employee-settled receipt.'
+            )
+
+        company = self._get_company_snapshot(grn)
+        employee_subsidiary = self._get_employee_subsidiary(company, po.settlement_employee)
+
+        period = self._get_open_period(grn)
+        currency = self._get_base_currency(grn)
+        rate = po.exchange_rate or Decimal('1')
+
+        from inventory_management.manage_material_recieve.utils.grn_stock_posting_service import (
+            GRNStockPostingService,
+        )
+        stock_service = GRNStockPostingService()
+
+        category_amounts = defaultdict(Decimal)
+        # Credit per shop bill, keyed by the challan row so the statement line can
+        # name the shop and the document number the buyer holds.
+        per_bill = defaultdict(Decimal)
+        bills = {}
+        total_debit = _ZERO
+        vat_total = _ZERO
+        other_total = _ZERO
+
+        for line in grn.line_items.select_related(
+            'po_line_item__item__sub_category__category',
+            'po_line_item__challan__supplier',
+        ).all():
+            received_qty = line.received_quantity or _ZERO
+            if received_qty <= _ZERO:
+                continue
+
+            po_line = line.po_line_item
+            if line.cost_basis:
+                line_total = line.stock_value_base or _ZERO
+                line_other = (line.other_adjustment_amount or _ZERO) * rate
+            else:
+                unit_cost = landed_unit_costs.get(str(line.pk), _ZERO)
+                line_total = (received_qty * unit_cost).quantize(_THREE, rounding=ROUND_HALF_UP)
+                line_other = _ZERO
+                # Keep the freight the buyer paid inside the credit even without a snapshot.
+                stock_service.compute_line_landed_base(line, grn)
+
+            # VAT follows the goods: only the received share of the line's VAT is
+            # recoverable now, the rest arrives with the rest of the delivery.
+            ordered = po_line.ordered_quantity or _ZERO
+            line_vat = _ZERO
+            if ordered > _ZERO:
+                line_vat = (
+                    (po_line.value_added_tax_amount or _ZERO) * received_qty / ordered * rate
+                ).quantize(_THREE, rounding=ROUND_HALF_UP)
+
+            category = po_line.item.sub_category.category
+            if not category.inventory_account_id:
+                raise ValidationError(
+                    f'Item category "{category.name}" has no inventory account configured. '
+                    f'Set inventory_account on the category before approving receipts.'
+                )
+
+            category_amounts[category] += line_total
+            total_debit += line_total
+            vat_total += line_vat
+            other_total += line_other
+
+            bill = po_line.challan
+            key = str(bill.pk) if bill is not None else '__unassigned__'
+            bills[key] = bill
+            per_bill[key] += line_total + line_vat
+
+        if total_debit <= _ZERO:
+            raise ValidationError(
+                f'Receipt {grn.grn_no} has no received quantities with positive value. '
+                'Cannot post journal entry.'
+            )
+
+        vat_total = vat_total.quantize(_THREE, rounding=ROUND_HALF_UP)
+        other_total = other_total.quantize(_THREE, rounding=ROUND_HALF_UP)
+
+        if vat_total > _ZERO and not config.input_vat_account_id:
+            raise ValidationError(
+                'The shop bills on this purchase carry VAT but no input VAT account is '
+                'configured in Procurement Accounting Config.'
+            )
+        if other_total != _ZERO and not config.other_po_charges_account_id:
+            raise ValidationError(
+                'This purchase carries charges that are not part of item cost but no '
+                '"other PO charges" account is configured in Procurement Accounting Config.'
+            )
+
+        warehouse_subsidiary = self._get_warehouse_subsidiary(grn)
+
+        lines_data = []
+        for category, amount in category_amounts.items():
+            lines_data.append({
+                'account': category.inventory_account,
+                'description': f'{category.name} — {grn.grn_no}',
+                'debit': amount,
+                'credit': _ZERO,
+                'subsidiary_entity': warehouse_subsidiary,
+            })
+
+        if vat_total > _ZERO:
+            lines_data.append({
+                'account': config.input_vat_account,
+                'description': f'Input VAT on local purchase — {po.po_no} — {grn.grn_no}',
+                'debit': vat_total,
+                'credit': _ZERO,
+            })
+
+        if other_total > _ZERO:
+            lines_data.append({
+                'account': config.other_po_charges_account,
+                'description': f'Purchase charges not in item cost — {po.po_no}',
+                'debit': other_total,
+                'credit': _ZERO,
+            })
+        elif other_total < _ZERO:
+            lines_data.append({
+                'account': config.other_po_charges_account,
+                'description': f'Purchase deductions not in item cost — {po.po_no}',
+                'debit': _ZERO,
+                'credit': -other_total,
+            })
+
+        # One credit line per shop bill, so the buyer's statement reads as the pile
+        # of challans they handed in. Rounding is absorbed by the last line.
+        employee_total = (total_debit + vat_total + other_total).quantize(
+            _THREE, rounding=ROUND_HALF_UP,
+        )
+        bill_keys = list(per_bill.keys())
+        running = _ZERO
+        for position, key in enumerate(bill_keys, start=1):
+            bill = bills.get(key)
+            if bill is not None:
+                label = f'{bill.supplier.supplier_name} — {bill.document_no}'
+            else:
+                label = 'Unattributed items'
+            amount = per_bill[key].quantize(_THREE, rounding=ROUND_HALF_UP)
+            is_last = position == len(bill_keys)
+            if is_last:
+                # other_total is a purchase-level figure: it lands on the last line
+                # together with whatever rounding the per-line maths left over.
+                amount = employee_total - running
+            running += amount
+            if amount == _ZERO:
+                continue
+            lines_data.append({
+                'account': config.employee_purchase_account,
+                'description': f'{label} — {grn.grn_no}',
+                'debit': _ZERO,
+                'credit': amount,
+                'subsidiary_entity': employee_subsidiary,
+            })
+
+        buyer = getattr(po.settlement_employee, 'employee_full_name', '')
+        entry = self._build_and_post_entry(
+            journal=journal,
+            grn=grn,
+            period=period,
+            currency=currency,
+            narration=f'Goods Receipt (employee purchase) — {grn.grn_no} | Purchased by: {buyer}',
+            reference=grn.grn_no,
+            lines_data=lines_data,
+        )
+        return entry, total_debit
+
     def post_requisition_receipt_journal(self, grn):
         """
         Build and post the voucher for a REQUISITION_GENERAL receipt (general items
@@ -381,6 +575,25 @@ class GRNJournalPostingService:
             req_no = getattr(req, 'requisition_no', None) if req else None
             cc = getattr(req_no, 'cost_center', None)
         return cc or getattr(grn.warehouse, 'cost_center', None)
+
+    def _get_employee_subsidiary(self, company, employee):
+        """The buyer's sub-ledger party — strictly.
+
+        The employee purchase account carries a REQUIRED employee sub-ledger
+        policy, so an untagged credit line would be refused by the posting engine
+        after stock has already moved. Failing here fails before anything moves.
+        """
+        if employee is None:
+            raise ValidationError(
+                'This purchase has no purchasing employee, so the credit cannot be '
+                'attributed. Set the employee on the purchase before approving.'
+            )
+        if company is None:
+            raise ValidationError('Cannot determine company for the employee purchase voucher.')
+        from accounting.payroll_accounting.utils.employee_subsidiary_resolver import (
+            get_employee_subsidiary,
+        )
+        return get_employee_subsidiary(company, employee)
 
     def _get_warehouse_subsidiary(self, grn):
         """Resolve the WAREHOUSE sub-ledger entity for the GRN's warehouse (best-effort)."""

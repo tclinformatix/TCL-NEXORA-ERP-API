@@ -9,12 +9,14 @@ this is the PO-centric lens procurement asks for. GRN carries no company FK
 (scoped via ``domain.GRN`` — the warehouse/PO union).
 """
 
+from django.db.models import Q
+
 from ..base import (
     FMT_DATE, FMT_MONEY, FMT_NUMBER, BaseProcurementReport, ZERO,
     breakdown_section, card, cards_section, chart, column,
     fmt_date, fmt_int, fmt_number, info_section, table_section,
 )
-from ..base.domain import scope_to_company, vendor_name
+from ..base.domain import scope_to_company, line_vendor_name, vendor_name
 
 MAX_ROWS = 4000
 
@@ -60,12 +62,18 @@ class GoodsReceiptReport(BaseProcurementReport):
             po_line_item__isnull=False,
         ).select_related(
             'grn', 'grn__warehouse', 'grn__purchase_order', 'grn__purchase_order__supplier',
+            'po_line_item__challan__supplier',
             'po_line_item', 'po_line_item__item', 'po_line_item__item__sub_category__category',
         )
         basis_field = f"grn__{ctx.grn_date_basis_field(basis)}"
         lines = lines.filter(**{f'{basis_field}__gte': date_from, f'{basis_field}__lte': date_to})
         if vendor:
-            lines = lines.filter(grn__purchase_order__supplier=vendor)
+            # The shop on the receipt line counts too: an employee purchase has no
+            # PO-level supplier, only per-line shops.
+            lines = lines.filter(
+                Q(grn__purchase_order__supplier=vendor)
+                | Q(po_line_item__challan__supplier=vendor)
+            )
         if warehouse:
             lines = lines.filter(grn__warehouse=warehouse)
         if project:
@@ -96,7 +104,7 @@ class GoodsReceiptReport(BaseProcurementReport):
                 + (line.transport_cost or ZERO) * rate + (line.load_unload_cost or ZERO) * rate
             )
             on_time = bool(po.expected_delivery_date and grn.receive_date <= po.expected_delivery_date)
-            v_name = vendor_name(po)
+            v_name = line_vendor_name(po_line) if po_line is not None else vendor_name(po)
             w_name = grn.warehouse.name
 
             rows.append({

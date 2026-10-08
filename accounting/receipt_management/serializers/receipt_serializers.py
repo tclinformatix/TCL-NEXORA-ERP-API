@@ -28,11 +28,15 @@ class ReceiptDetailSerializer(serializers.ModelSerializer):
     allocated_total = serializers.SerializerMethodField()
     unapplied_amount = serializers.SerializerMethodField()
     status_history = serializers.SerializerMethodField()
+    payer_employee_name = serializers.CharField(
+        source='payer_employee.employee_full_name', read_only=True, default=None,
+    )
 
     class Meta:
         model = Receipt
         fields = [
-            'id', 'receipt_no', 'company', 'receipt_type', 'payer_subsidiary_entity',
+            'id', 'receipt_no', 'company', 'receipt_type',
+            'payer_employee', 'payer_employee_name', 'payer_subsidiary_entity',
             'payer_name', 'bank_account', 'ar_account', 'receipt_method', 'incoming_cheque',
             'amount', 'currency', 'fx_rate', 'receipt_date', 'cost_center', 'narration',
             'status', 'bank_transaction', 'journal_entry', 'created_by', 'submitted_by',
