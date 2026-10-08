@@ -57,6 +57,7 @@ class VendorViewSet(viewsets.ViewSet):
                 'is_foreign': request.query_params.get('is_foreign'),
                 'is_active': request.query_params.get('is_active'),
                 'type_code': request.query_params.get('type_code'),
+                'is_local_shop': request.query_params.get('is_local_shop'),
             }
             filters = {k: v for k, v in filters.items() if v is not None}
             return Response(self.vendor_utils.fetch_vendors(filters), status=STATUS.HTTP_200_OK)
@@ -142,6 +143,26 @@ class VendorViewSet(viewsets.ViewSet):
             logger.error("Error fetching vendor dropdown", exc_info=True)
             return Response({'error': "Error fetching vendor dropdown"},
                             status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission('purchase-order', 'create')
+    @action(detail=False, methods=['POST'], url_path='quick-create-local-shop', permission_classes=[IsAuthenticated])
+    def quick_create_local_shop(self, request):
+        """Add (or reuse) a local shop straight from a purchase form.
+
+        Gated on `purchase-order` create, not `vendors` create: the person
+        recording the purchase is the buyer, who usually holds no vendor
+        permission at all.
+        """
+        try:
+            data = self.vendor_utils.quick_create_local_shop(request.data.copy())
+            return Response(data, status=STATUS.HTTP_200_OK if data.get('reused') else STATUS.HTTP_201_CREATED)
+        except ValidationError as e:
+            return Response({'error': _flatten_django_validation_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except DjangoValidationError as e:
+            return Response({'error': _flatten_django_validation_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"Error quick-creating local shop: {flatten_error(e)}", exc_info=True)
+            return Response({'error': "Error creating local shop"}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
     # ------------------------------------------------------- type assignments
 

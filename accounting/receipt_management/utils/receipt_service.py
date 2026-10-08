@@ -33,6 +33,7 @@ class ReceiptService:
         receipt = Receipt(
             company=company,
             receipt_type=payload['receipt_type'],
+            payer_employee_id=payload.get('payer_employee') or None,
             payer_subsidiary_entity_id=payload.get('payer_subsidiary_entity'),
             payer_name=payload.get('payer_name', ''),
             bank_account=bank_account,
@@ -68,6 +69,24 @@ class ReceiptService:
         if receipt.allocated_total > receipt.amount:
             raise ValidationError(
                 f"Allocations ({receipt.allocated_total}) exceed receipt amount ({receipt.amount}).")
+        if receipt.receipt_type == ReceiptType.EMPLOYEE_REFUND:
+            if not receipt.payer_employee_id:
+                raise ValidationError(
+                    "An employee refund needs the employee who is returning the money "
+                    "(payer_employee).")
+            if receipt.payer_employee.company_reference_id != receipt.company.reference_id:
+                raise ValidationError("The employee belongs to a different company.")
+            if not receipt.payer_subsidiary_entity_id:
+                # The refund credits the employee's own sub-ledger, and that account
+                # carries a REQUIRED policy, so the tag is resolved strictly here.
+                from accounting.payroll_accounting.utils.employee_subsidiary_resolver import (
+                    get_employee_subsidiary,
+                )
+                receipt.payer_subsidiary_entity = get_employee_subsidiary(
+                    receipt.company, receipt.payer_employee)
+                receipt.payer_name = (
+                    receipt.payer_name or receipt.payer_employee.employee_full_name or '')
+                receipt.save(update_fields=['payer_subsidiary_entity', 'payer_name'])
         if receipt.receipt_type == ReceiptType.SUPPLIER_REFUND:
             from procurement.vendor_advance.utils.vendor_advance_service import VendorAdvanceService
             targets = VendorAdvanceService().validate_refund(receipt, at_posting=at_posting)

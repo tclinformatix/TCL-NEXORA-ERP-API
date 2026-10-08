@@ -18,6 +18,9 @@ class ReceiptType(models.TextChoices):
     REFUND = "REFUND", "Refund Receipt"
     # A supplier returning an unused advance or a credit we hold on them (vendor credits).
     SUPPLIER_REFUND = "SUPPLIER_REFUND", "Supplier Refund of Advance / Credit"
+    # An employee handing back what they did not spend of a cash-purchase advance.
+    # Credits the employee purchase account, so the running balance comes back down.
+    EMPLOYEE_REFUND = "EMPLOYEE_REFUND", "Employee Returns Unspent Advance"
 
 
 class ReceiptMethod(models.TextChoices):
@@ -45,6 +48,11 @@ class Receipt(models.Model):
 
     receipt_type = models.CharField(max_length=20, choices=ReceiptType.choices)
 
+    # EMPLOYEE_REFUND: the employee handing the money back. Resolves to their party.
+    payer_employee = models.ForeignKey(
+        'snapshot.EmployeeModelSnapshot', null=True, blank=True, on_delete=models.PROTECT,
+        related_name='receipts_returned',
+        help_text='Employee returning unspent advance. Required for an EMPLOYEE_REFUND receipt.')
     payer_subsidiary_entity = models.ForeignKey(
         SubsidiaryEntity, null=True, blank=True, on_delete=models.PROTECT, related_name='receipts')
     payer_name = models.CharField(max_length=200, blank=True, default="")

@@ -202,10 +202,77 @@ def to_base(unit_price, exchange_rate):
 
 NO_VENDOR = '— (vendor unassigned)'
 
+#: An employee-settled purchase has no supplier at all — the buyer paid cash at
+#: one or more local shops. At PO level there is nothing single to name, so it
+#: reads as this; line level names the actual shop (see :func:`line_vendor_name`).
+EMPLOYEE_PURCHASE_VENDOR = '— Local shops (employee purchase)'
+
 
 def vendor_name(po):
+    """The vendor to print for a whole PO, whatever shape that PO is.
+
+    Three cases: a supplier PO names its supplier; an RFQ/CS PO before award has
+    none yet (:data:`NO_VENDOR`); an employee-settled purchase never has one, and
+    names its shops instead — collapsing to a count past two of them.
+    """
     supplier = getattr(po, 'supplier', None)
-    return getattr(supplier, 'supplier_name', None) or NO_VENDOR
+    name = getattr(supplier, 'supplier_name', None)
+    if name:
+        return name
+    if getattr(po, 'settlement_mode', None) == 'EMPLOYEE':
+        names = list(dict.fromkeys(
+            b.supplier.supplier_name for b in po.shop_bills.all()
+        ))
+        if len(names) == 1:
+            return names[0]
+        if len(names) == 2:
+            return ' + '.join(names)
+        if names:
+            return f'{len(names)} local shops'
+        return EMPLOYEE_PURCHASE_VENDOR
+    return NO_VENDOR
+
+
+def line_vendor_name(line):
+    """The vendor to attribute ONE PO line to.
+
+    On an employee-settled purchase this is the shop whose bill the line was
+    bought under — which is the whole point of the feature: spend and price
+    history must land on the shop that actually sold the item, not on a single
+    PO-level supplier that does not exist.
+    """
+    challan = getattr(line, 'challan', None)
+    if challan is not None:
+        name = getattr(getattr(challan, 'supplier', None), 'supplier_name', None)
+        if name:
+            return name
+    return vendor_name(line.purchase_order)
+
+
+#: ORM form of :func:`line_vendor_name`, for ``values()`` / ``annotate()``
+#: aggregations over PO lines: the line's own shop, else the PO's supplier.
+def line_vendor_expression():
+    return Coalesce(
+        F('challan__supplier__supplier_name'),
+        F('purchase_order__supplier__supplier_name'),
+    )
+
+
+#: ORM form for GRN-line-level queries, which reach the shop through the PO line.
+def grn_line_vendor_expression():
+    return Coalesce(
+        F('po_line_item__challan__supplier__supplier_name'),
+        F('po_line_item__purchase_order__supplier__supplier_name'),
+    )
+
+
+def vendor_line_filter(vendor):
+    """Filtering PO lines by vendor must match the shop as well as the supplier.
+
+    Otherwise a shop's own lines inside an employee purchase are invisible when
+    the report is filtered to that vendor.
+    """
+    return Q(purchase_order__supplier=vendor) | Q(challan__supplier=vendor)
 
 
 # ── direct-PO bucket (trap 4) ────────────────────────────────────────────────

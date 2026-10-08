@@ -51,7 +51,9 @@ from permission_manager.decorators import require_hrm_permission
 from system_manager.error_flattener import flatten_error
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from procurement.purchase_order.models import PurchaseOrder, PurchaseOrderStatusChoices
-from inventory_management.manage_material_recieve.models import GoodsReceiptNote
+from inventory_management.manage_material_recieve.models import (
+    GoodsReceiptNote, GoodsReceiptNoteLineItem,
+)
 from inventory_management.manage_material_recieve.utils.grn_creation_service import (
     RECEIVABLE_REQUISITION_STATUSES,
 )
@@ -154,6 +156,39 @@ class GRNLookupUtils:
         qs = qs.order_by('-created_at').values('id', 'po_no')
         return self._paginate(qs, lambda p: {'id': str(p['id']), 'label': p['po_no']})
 
+    def suppliers(self):
+        """Who the goods came from, for the receipt list's filter.
+
+        Both kinds of seller belong here: the supplier on a credit purchase, and
+        the local shop on a line of an employee-paid one — otherwise an employee
+        purchase cannot be filtered to the shop it came from at all.
+        """
+        from supplier_management.models import Vendor
+
+        company_id = self._require_company()
+        qs = Vendor.objects.filter(company__id=company_id)
+        if self._is_filter_context():
+            # Only sellers that actually appear on a receipt of this company.
+            qs = qs.filter(
+                Exists(
+                    GoodsReceiptNote.objects.filter(purchase_order__supplier_id=OuterRef('pk'))
+                )
+                | Exists(
+                    GoodsReceiptNoteLineItem.objects.filter(
+                        po_line_item__challan__supplier_id=OuterRef('pk'),
+                    )
+                )
+            )
+        qs = self._apply_id(qs)
+        search = self._search()
+        if search:
+            qs = qs.filter(supplier_name__icontains=search)
+        qs = qs.order_by('supplier_name').values('id', 'supplier_name', 'is_local_shop')
+        return self._paginate(qs, lambda row: {
+            'id': str(row['id']),
+            'label': row['supplier_name'] + (' (local shop)' if row['is_local_shop'] else ''),
+        })
+
     def requisitions(self):
         """
         Default: requisitions in this company that still have GENERAL_ITEMS lines open
@@ -211,6 +246,10 @@ class GRNLookupViewSet(viewsets.ViewSet):
         return self._respond(lambda: self.utils.purchase_orders(), 'purchase orders')
 
     @require_hrm_permission('manage-meterials-received', 'view')
+    @action(detail=False, methods=['GET'], url_path='suppliers', permission_classes=[IsAuthenticated])
+    def suppliers(self, request):
+        return self._respond(lambda: self.utils.suppliers(), 'suppliers')
+
     @action(detail=False, methods=['GET'], url_path='requisitions', permission_classes=[IsAuthenticated])
     def requisitions(self, request):
         return self._respond(lambda: self.utils.requisitions(), 'requisitions')

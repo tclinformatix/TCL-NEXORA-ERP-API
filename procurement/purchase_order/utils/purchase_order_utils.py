@@ -14,7 +14,8 @@ from audit.mixins import AuditLogMixin
 
 from procurement.purchase_order.models import (
     PurchaseOrder, PurchaseOrderLineItems, PurchaseOrderStatusChoices,
-    RequisitionRaisedForPO, PurchaseOrderAdjustment,
+    RequisitionRaisedForPO, PurchaseOrderAdjustment, PurchaseOrderChallan,
+    PurchaseOrderSettlementMode,
 )
 from procurement.quotation.models import RequestForQuotation
 from requisition_management.models import (Requisition)
@@ -58,6 +59,119 @@ logger = logging.getLogger(__name__)
 
 _THREE = Decimal('0.001')
 _ZERO = Decimal('0')
+
+# A shop bill is "claimed" once it sits on any purchase that still counts — a
+# cancelled PO releases its challans so a mistyped purchase can be redone.
+_CLAIMING_PO_STATUSES = [
+    s for s in PurchaseOrderStatusChoices.values
+    if s != PurchaseOrderStatusChoices.CANCELLED
+]
+
+
+def _clean_doc_no(value):
+    return (str(value).strip() or None) if value not in (None, '') else None
+
+
+def _shop_bills_from_payload(payload):
+    """Normalize the `shop_bills` list of an employee-settled purchase.
+
+    Each row is `{ref, supplier_id, challan_no, invoice_no, challan_date, remarks}`.
+    `ref` is the client-side handle the line items point at through
+    `shop_bill_ref`; it never reaches the database.
+    """
+    rows = payload.get('shop_bills')
+    if rows is None:
+        return None
+    if not isinstance(rows, (list, tuple)):
+        raise ValidationError({'shop_bills': 'shop_bills must be a list.'})
+
+    normalized = []
+    seen = set()
+    for idx, row in enumerate(rows, start=1):
+        if not isinstance(row, dict):
+            raise ValidationError({'shop_bills': f'Shop bill {idx}: expected an object.'})
+        supplier_id = row.get('supplier_id') or row.get('supplier')
+        if not supplier_id:
+            raise ValidationError({'shop_bills': f'Shop bill {idx}: a shop is required.'})
+        challan_no = _clean_doc_no(row.get('challan_no'))
+        invoice_no = _clean_doc_no(row.get('invoice_no'))
+        if not challan_no and not invoice_no:
+            raise ValidationError({'shop_bills': (
+                f'Shop bill {idx}: a challan number or an invoice number is required.'
+            )})
+        key = (str(supplier_id), (challan_no or '').lower(), (invoice_no or '').lower())
+        if key in seen:
+            raise ValidationError({'shop_bills': (
+                f'Shop bill {idx}: the same shop and document number appears twice on this purchase.'
+            )})
+        seen.add(key)
+        normalized.append({
+            'ref': str(row.get('ref') or row.get('id') or idx),
+            'supplier_id': supplier_id,
+            'challan_no': challan_no,
+            'invoice_no': invoice_no,
+            'challan_date': row.get('challan_date') or None,
+            'remarks': row.get('remarks') or None,
+        })
+    return normalized
+
+
+def _duplicate_claim_error(company_id, rows, exclude_po_id=None):
+    """Has one of these shop bills already been claimed on another purchase?
+
+    Without this the same cash memo can be expensed twice — once per PO — and
+    the employee is paid for it twice.
+    """
+    for row in rows:
+        qs = PurchaseOrderChallan.objects.filter(
+            purchase_order__company_id=company_id,
+            purchase_order__status__in=_CLAIMING_PO_STATUSES,
+            supplier_id=row['supplier_id'],
+        )
+        if row['challan_no']:
+            qs = qs.filter(challan_no__iexact=row['challan_no'])
+        else:
+            qs = qs.filter(challan_no__isnull=True)
+        if row['invoice_no']:
+            qs = qs.filter(invoice_no__iexact=row['invoice_no'])
+        else:
+            qs = qs.filter(invoice_no__isnull=True)
+        if exclude_po_id:
+            qs = qs.exclude(purchase_order_id=exclude_po_id)
+        existing = qs.select_related('purchase_order', 'supplier').first()
+        if existing is not None:
+            doc = existing.document_no
+            return (
+                f'{existing.supplier.supplier_name} — {doc} has already been claimed on '
+                f'Purchase Order {existing.purchase_order.po_no}.'
+            )
+    return None
+
+
+def _po_supplier_label(po):
+    """What to show where a PO's single supplier used to be printed.
+
+    An employee-settled purchase has no supplier: it names its shops instead,
+    and collapses to a count once there are more than two.
+    """
+    if po.supplier_id:
+        return po.supplier.supplier_name
+    names = list(dict.fromkeys(
+        po.shop_bills.select_related('supplier').values_list('supplier__supplier_name', flat=True)
+    ))
+    if not names:
+        return 'No Supplier Assigned'
+    if len(names) <= 2:
+        return ' + '.join(names)
+    return f'{len(names)} local shops'
+
+
+def _settlement_mode(payload, default=PurchaseOrderSettlementMode.SUPPLIER):
+    raw = payload.get('settlement_mode') or default
+    raw = str(raw).upper()
+    if raw not in PurchaseOrderSettlementMode.values:
+        raise ValidationError({'settlement_mode': f'Unknown settlement mode: {raw}.'})
+    return raw
 
 # Raise statuses that can still take a PO for their remaining lines. PO_CREATED / PO_APPROVED
 # are included because a raise can be converted piecemeal — see raise_line_availability.
@@ -374,7 +488,10 @@ class PurchaseOrderUtils:
 
     def _get_po(self, pk):
         try:
-            instance = SystemManager.validate_user_access(PurchaseOrder,pk,self.user_companies,{"requisition__requisition_no__project__project_type__company__in":self.user_companies})
+            # Scope on the PO's own company FK. The requisition chain is NULL for a
+            # Direct Purchase (and the supplier may be NULL too), so dereferencing
+            # it here used to exclude or crash on exactly those POs.
+            instance = SystemManager.validate_user_access(PurchaseOrder,pk,self.user_companies,{"company__in":self.user_companies})
             return instance, None
         except PurchaseOrder.DoesNotExist:
             return None, 'Purchase Order not found.'
@@ -497,7 +614,10 @@ class PurchaseOrderUtils:
         order_lines = PurchaseOrderLineItems.objects.filter(purchase_order=OuterRef('pk'))
         qs = PurchaseOrder.objects.select_related(
             'supplier', 'requisition', 'requisition__requisition_no', 'source_rfq',
-            'purchase_currency', 'created_by',
+            'purchase_currency', 'created_by', 'settlement_employee',
+        ).prefetch_related(
+            # The list's supplier column reads the shop names of an employee purchase.
+            'shop_bills__supplier',
         ).filter(company__id=company_id).annotate(
             line_items_total=Coalesce(
                 Subquery(
@@ -517,7 +637,12 @@ class PurchaseOrderUtils:
         if params.get('status'):
             qs = qs.filter(status=params['status'])
         if params.get('supplier'):
-            qs = qs.filter(supplier_id=params['supplier'])
+            # A shop on an employee purchase is a supplier too — filtering by it
+            # must find the purchases its items were bought on.
+            qs = qs.filter(
+                Q(supplier_id=params['supplier'])
+                | Q(shop_bills__supplier_id=params['supplier'])
+            ).distinct()
         if params.get('rfq'):
             qs = qs.filter(source_rfq_id=params['rfq'])
         if params.get('raised_for_po'):
@@ -528,6 +653,8 @@ class PurchaseOrderUtils:
             qs = qs.filter(created_at__date__lte=params['date_to'])
         if params.get('po_creation_type'):
             qs = qs.filter(po_creation_mode=params.get('po_creation_type'))
+        if params.get('settlement_mode'):
+            qs = qs.filter(settlement_mode=params['settlement_mode'])
         if params.get('search'):
             search = params.get('search')
             qs = qs.filter(
@@ -594,13 +721,74 @@ class PurchaseOrderUtils:
                 str(pk) for pk in raised_for_po.requisition_line_items.values_list('id', flat=True)
             )
 
+        try:
+            settlement_mode = _settlement_mode(payload)
+            shop_bill_rows = _shop_bills_from_payload(payload)
+        except ValidationError as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+        is_employee_settled = settlement_mode == PurchaseOrderSettlementMode.EMPLOYEE
+        settlement_employee = None
+
         supplier_id = payload.get('supplier_id')
-        if not supplier_id:
+        if is_employee_settled:
+            # No supplier at all: the shops are document detail, the buyer is the party.
+            if creation_type != 'direct':
+                return Response(
+                    {'error': 'Only a Direct Purchase can be settled with an employee.'},
+                    status=STATUS.HTTP_400_BAD_REQUEST,
+                )
+            supplier_id = None
+            settlement_employee_id = payload.get('settlement_employee_id') or payload.get('settlement_employee')
+            if settlement_employee_id:
+                settlement_employee = EmployeeModelSnapshot.objects.filter(
+                    employee_id=settlement_employee_id,
+                ).order_by('-created_at').first()
+                if settlement_employee is None:
+                    return Response(
+                        {'error': f'Employee {settlement_employee_id} not found.'},
+                        status=STATUS.HTTP_400_BAD_REQUEST,
+                    )
+            else:
+                # Default to the person recording the purchase — usually the buyer.
+                settlement_employee = employee
+            if settlement_employee is None:
+                return Response(
+                    {'error': 'The employee who paid for the purchase is required.'},
+                    status=STATUS.HTTP_400_BAD_REQUEST,
+                )
+            company = CompanyModelSnapShot.objects.filter(pk=company_id).first()
+            if company is not None and settlement_employee.company_reference_id != company.reference_id:
+                return Response(
+                    {'error': 'The purchasing employee must belong to the same company as the purchase.'},
+                    status=STATUS.HTTP_400_BAD_REQUEST,
+                )
+            if not shop_bill_rows:
+                return Response(
+                    {'error': 'At least one shop bill is required for an employee-settled purchase.'},
+                    status=STATUS.HTTP_400_BAD_REQUEST,
+                )
+            shop_supplier_ids = {str(r['supplier_id']) for r in shop_bill_rows}
+            known = set(
+                str(pk) for pk in Supplier.objects.filter(
+                    id__in=list(shop_supplier_ids), company_id=company_id,
+                ).values_list('id', flat=True)
+            )
+            unknown = shop_supplier_ids - known
+            if unknown:
+                return Response(
+                    {'error': f"Shop not found in this company: {', '.join(sorted(unknown))}."},
+                    status=STATUS.HTTP_400_BAD_REQUEST,
+                )
+            duplicate = _duplicate_claim_error(company_id, shop_bill_rows)
+            if duplicate:
+                return Response({'error': duplicate}, status=STATUS.HTTP_400_BAD_REQUEST)
+        elif not supplier_id:
             return Response(
                 {'error': 'supplier_id is required.'},
                 status=STATUS.HTTP_400_BAD_REQUEST,
             )
-        
+
         line_items_data = payload.get('line_items', [])
         if not line_items_data:
             return Response(
@@ -654,6 +842,11 @@ class PurchaseOrderUtils:
             default_vat = to_decimal(default_vat_raw, 'Default VAT %', default=_ZERO)
             default_ait = to_decimal(default_ait_raw, 'Default AIT %', default=_ZERO)
             recovery_percent = _recovery_percent(payload.get('advance_recovery_percent'))
+            if is_employee_settled:
+                # Nothing is withheld from a cash memo, and there is no supplier
+                # advance to recover against.
+                default_ait = _ZERO
+                recovery_percent = None
             adjustments = _adjustments_from_payload(payload) or []
             errors = header_amount_errors(default_vat=default_vat, default_ait=default_ait)
             parsed_lines = []
@@ -663,7 +856,10 @@ class PurchaseOrderUtils:
                     ordered_quantity=to_decimal(li_data.get('ordered_quantity'), f'{label}: ordered quantity', default=_ZERO),
                     unit_price=to_decimal(li_data.get('unit_price'), f'{label}: unit price', default=_ZERO),
                     value_added_tax_percentage=to_decimal(li_data.get('value_added_tax_percentage'), f'{label}: VAT %', default=_ZERO),
-                    advance_income_tax_percentage=to_decimal(li_data.get('advance_income_tax_percentage'), f'{label}: AIT %', default=_ZERO),
+                    advance_income_tax_percentage=(
+                        _ZERO if is_employee_settled
+                        else to_decimal(li_data.get('advance_income_tax_percentage'), f'{label}: AIT %', default=_ZERO)
+                    ),
                     discount_amount=to_decimal(li_data.get('discount_amount'), f'{label}: discount', default=_ZERO),
                 )
                 errors += line_amount_errors(line, label=label)
@@ -702,9 +898,24 @@ class PurchaseOrderUtils:
                 advance_recovery_percent=recovery_percent,
                 purchaser=employee,
                 created_by=employee,
-                po_creation_mode = creation_type
+                po_creation_mode = creation_type,
+                settlement_mode=settlement_mode,
+                settlement_employee=settlement_employee,
             )
             po.save()
+
+            # Shop bills first: the lines point at them.
+            shop_bills_by_ref = {}
+            for row in (shop_bill_rows or []):
+                shop_bills_by_ref[row['ref']] = PurchaseOrderChallan.objects.create(
+                    purchase_order=po,
+                    supplier_id=row['supplier_id'],
+                    challan_no=row['challan_no'],
+                    invoice_no=row['invoice_no'],
+                    challan_date=row['challan_date'],
+                    remarks=row['remarks'],
+                    created_by=employee,
+                )
             for idx, li_data in enumerate(line_items_data, start=1):
                 item_id = li_data.get('item_id')
                 order_unit_id = li_data.get('order_unit_id')
@@ -733,9 +944,23 @@ class PurchaseOrderUtils:
                             f'Line {idx}: tagged_requisition_line_id {tagged_req_line_id} does not belong to the selected Raised PO.'
                         )
 
+                challan = None
+                if is_employee_settled:
+                    ref = li_data.get('shop_bill_ref')
+                    if ref is None and len(shop_bills_by_ref) == 1:
+                        # A single-shop purchase needs no per-line handle.
+                        challan = next(iter(shop_bills_by_ref.values()))
+                    else:
+                        challan = shop_bills_by_ref.get(str(ref))
+                    if challan is None:
+                        raise ValidationError(
+                            f'Line {idx}: shop_bill_ref must name one of this purchase\'s shop bills.'
+                        )
+
                 PurchaseOrderLineItems.objects.create(
                     purchase_order=po,
                     line_no=idx,
+                    challan=challan,
                     item_id=item_id,
                     description=li_data.get('description', ''),
                     ordered_quantity=parsed_lines[idx - 1].ordered_quantity,
@@ -762,6 +987,15 @@ class PurchaseOrderUtils:
                 instance=po,
                 changes={
                     'po_no': po.po_no, 'supplier': str(supplier_id),
+                    'settlement_mode': settlement_mode,
+                    'settlement_employee': (
+                        settlement_employee.employee_id if settlement_employee else None
+                    ),
+                    'shop_bills': [
+                        {'shop': str(r['supplier_id']), 'challan_no': r['challan_no'],
+                         'invoice_no': r['invoice_no']}
+                        for r in (shop_bill_rows or [])
+                    ],
                     'adjustments': _adjustments_snapshot(adjustments),
                 },
             )
@@ -879,6 +1113,35 @@ class PurchaseOrderUtils:
 
         employee = self._get_employee_snapshot()
         try:
+            if instance.is_employee_settled:
+                # Switching an employee purchase onto a supplier would orphan its
+                # shop bills; the purchase is cancelled and redone instead.
+                if payload.get('supplier_id'):
+                    return Response({
+                        'error': (
+                            'An employee-settled purchase cannot be given a supplier. '
+                            'Cancel it and create a supplier purchase instead.'
+                        )
+                    }, status=STATUS.HTTP_400_BAD_REQUEST)
+                payload.pop('supplier_id', None)
+                new_employee_id = payload.get('settlement_employee_id') or payload.get('settlement_employee')
+                if new_employee_id:
+                    new_employee = EmployeeModelSnapshot.objects.filter(
+                        employee_id=new_employee_id,
+                    ).order_by('-created_at').first()
+                    if new_employee is None:
+                        return Response({'error': f'Employee {new_employee_id} not found.'},
+                                        status=STATUS.HTTP_400_BAD_REQUEST)
+                    if new_employee.company_reference_id != instance.company.reference_id:
+                        return Response({
+                            'error': 'The purchasing employee must belong to the same company as the purchase.'
+                        }, status=STATUS.HTTP_400_BAD_REQUEST)
+                    instance.settlement_employee = new_employee
+                if 'advance_recovery_percent' in payload:
+                    payload.pop('advance_recovery_percent')
+                    recovery_percent = None
+                    instance.advance_recovery_percent = None
+
             updatable = [
                 'supplier_id', 'terms_and_conditions_id', 'terms_and_conditions_text','expected_delivery_date',
                 'delivery_address', 'remarks', 'exchange_rate',
@@ -943,7 +1206,26 @@ class PurchaseOrderUtils:
                 )
             }, status=STATUS.HTTP_400_BAD_REQUEST)
 
-        if not instance.supplier_id:
+        if instance.is_employee_settled:
+            # There is no supplier to check. What must hold instead is that every
+            # line names the shop bill it was bought under, or the receipt cannot
+            # attribute the goods and the voucher cannot describe the credit.
+            if not instance.shop_bills.exists():
+                return Response({
+                    'error': 'At least one shop bill is required before submitting.'
+                }, status=STATUS.HTTP_400_BAD_REQUEST)
+            unassigned = list(
+                instance.line_items.filter(challan__isnull=True)
+                .values_list('line_no', flat=True)
+            )
+            if unassigned:
+                return Response({
+                    'error': (
+                        'Every item must belong to a shop bill before submitting. '
+                        f"Missing on line(s): {', '.join(str(n) for n in unassigned)}."
+                    )
+                }, status=STATUS.HTTP_400_BAD_REQUEST)
+        elif not instance.supplier_id:
             return Response({
                 'error': 'A supplier must be assigned before submitting the Purchase Order.'
             }, status=STATUS.HTTP_400_BAD_REQUEST)
@@ -1045,7 +1327,14 @@ class PurchaseOrderUtils:
         PO must be PENDING_APPROVAL, supplier currently null, source_rfq must be set.
         Status stays PENDING_APPROVAL after assignment.
         """
-        SystemManager._check_user_company_permission(self.user_companies,instance.requisition.requisition_no.project.project_type.company.pk)
+        SystemManager._check_user_company_permission(self.user_companies, instance.company_id)
+        if instance.is_employee_settled:
+            return Response({
+                'error': (
+                    'An employee-settled purchase has no supplier to assign; '
+                    'each shop is recorded as a shop bill.'
+                )
+            }, status=STATUS.HTTP_400_BAD_REQUEST)
         if instance.status != PurchaseOrderStatusChoices.PENDING_APPROVAL:
             return Response({
                 'error': (
@@ -1118,7 +1407,7 @@ class PurchaseOrderUtils:
         - Status is already CANCELLED or is in a received/billed/closed state.
         - The PO's source_rfq has an active CS (DRAFT / PENDING_APPROVAL).
         """
-        SystemManager._check_user_company_permission(self.user_companies,instance.requisition.requisition_no.project.project_type.company.pk)
+        SystemManager._check_user_company_permission(self.user_companies, instance.company_id)
         non_cancellable = {
             PurchaseOrderStatusChoices.CANCELLED,
             PurchaseOrderStatusChoices.PARTIALLY_RECEIVED,
@@ -1187,6 +1476,279 @@ class PurchaseOrderUtils:
             logger.error('cancel_po failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
+    # ── Shop bills (employee-settled purchases) ──────────────────────────────
+
+    _SHOP_BILL_EDITABLE_STATUSES = (
+        PurchaseOrderStatusChoices.DRAFT,
+        PurchaseOrderStatusChoices.REJECTED,
+    )
+
+    def _shop_bill_editable_error(self, instance):
+        if not instance.is_employee_settled:
+            return 'Shop bills exist only on an employee-settled purchase.'
+        if instance.status not in self._SHOP_BILL_EDITABLE_STATUSES:
+            return (
+                f'Shop bills can only be changed on a DRAFT or REJECTED purchase. '
+                f'Current status: {instance.get_status_display()}.'
+            )
+        return None
+
+    @transaction.atomic
+    def add_shop_bill(self, instance, payload):
+        SystemManager._check_user_company_permission(self.user_companies, instance.company_id)
+        blocked = self._shop_bill_editable_error(instance)
+        if blocked:
+            return Response({'error': blocked}, status=STATUS.HTTP_400_BAD_REQUEST)
+        try:
+            rows = _shop_bills_from_payload({'shop_bills': [payload]})
+        except ValidationError as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        row = rows[0]
+
+        if not Supplier.objects.filter(id=row['supplier_id'], company_id=instance.company_id).exists():
+            return Response({'error': 'Shop not found in this company.'}, status=STATUS.HTTP_400_BAD_REQUEST)
+        duplicate = _duplicate_claim_error(instance.company_id, rows, exclude_po_id=None)
+        if duplicate:
+            return Response({'error': duplicate}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+        employee = self._get_employee_snapshot()
+        bill = PurchaseOrderChallan.objects.create(
+            purchase_order=instance,
+            supplier_id=row['supplier_id'],
+            challan_no=row['challan_no'],
+            invoice_no=row['invoice_no'],
+            challan_date=row['challan_date'],
+            remarks=row['remarks'],
+            created_by=employee,
+        )
+        AuditLogMixin().log_action(
+            request=self.request, action='UPDATE', instance=instance,
+            changes={'shop_bill_added': f"{bill.supplier.supplier_name} — {bill.document_no}"},
+        )
+        from ..serializers.purchase_order_serializers import POShopBillSerializer
+        return Response({
+            'message': f'Shop bill {bill.document_no} added.',
+            'data': POShopBillSerializer(bill).data,
+        }, status=STATUS.HTTP_201_CREATED)
+
+    @transaction.atomic
+    def update_shop_bill(self, instance, shop_bill_id, payload):
+        SystemManager._check_user_company_permission(self.user_companies, instance.company_id)
+        blocked = self._shop_bill_editable_error(instance)
+        if blocked:
+            return Response({'error': blocked}, status=STATUS.HTTP_400_BAD_REQUEST)
+        bill = instance.shop_bills.filter(pk=shop_bill_id).first()
+        if bill is None:
+            return Response({'error': 'Shop bill not found on this purchase.'},
+                            status=STATUS.HTTP_404_NOT_FOUND)
+
+        merged = {
+            'supplier_id': payload.get('supplier_id', bill.supplier_id),
+            'challan_no': payload.get('challan_no', bill.challan_no),
+            'invoice_no': payload.get('invoice_no', bill.invoice_no),
+            'challan_date': payload.get('challan_date', bill.challan_date),
+            'remarks': payload.get('remarks', bill.remarks),
+        }
+        try:
+            rows = _shop_bills_from_payload({'shop_bills': [merged]})
+        except ValidationError as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        row = rows[0]
+        if not Supplier.objects.filter(id=row['supplier_id'], company_id=instance.company_id).exists():
+            return Response({'error': 'Shop not found in this company.'}, status=STATUS.HTTP_400_BAD_REQUEST)
+
+        # Same document on another purchase is still a double claim; on this one it
+        # is just the row being edited, so the PO itself is excluded.
+        duplicate = _duplicate_claim_error(instance.company_id, rows, exclude_po_id=instance.pk)
+        if duplicate:
+            return Response({'error': duplicate}, status=STATUS.HTTP_400_BAD_REQUEST)
+        clash = instance.shop_bills.exclude(pk=bill.pk).filter(
+            supplier_id=row['supplier_id'],
+            challan_no=row['challan_no'],
+            invoice_no=row['invoice_no'],
+        ).exists()
+        if clash:
+            return Response({'error': 'This shop and document number is already on this purchase.'},
+                            status=STATUS.HTTP_400_BAD_REQUEST)
+
+        bill.supplier_id = row['supplier_id']
+        bill.challan_no = row['challan_no']
+        bill.invoice_no = row['invoice_no']
+        bill.challan_date = row['challan_date']
+        bill.remarks = row['remarks']
+        bill.save()
+
+        AuditLogMixin().log_action(
+            request=self.request, action='UPDATE', instance=instance,
+            changes={'shop_bill_updated': f"{bill.supplier.supplier_name} — {bill.document_no}"},
+        )
+        from ..serializers.purchase_order_serializers import POShopBillSerializer
+        return Response({
+            'message': f'Shop bill {bill.document_no} updated.',
+            'data': POShopBillSerializer(bill).data,
+        }, status=STATUS.HTTP_200_OK)
+
+    @transaction.atomic
+    def delete_shop_bill(self, instance, shop_bill_id):
+        SystemManager._check_user_company_permission(self.user_companies, instance.company_id)
+        blocked = self._shop_bill_editable_error(instance)
+        if blocked:
+            return Response({'error': blocked}, status=STATUS.HTTP_400_BAD_REQUEST)
+        bill = instance.shop_bills.filter(pk=shop_bill_id).first()
+        if bill is None:
+            return Response({'error': 'Shop bill not found on this purchase.'},
+                            status=STATUS.HTTP_404_NOT_FOUND)
+        line_nos = list(bill.line_items.values_list('line_no', flat=True))
+        if line_nos:
+            return Response({
+                'error': (
+                    'This shop bill still carries item(s) on line '
+                    f"{', '.join(str(n) for n in line_nos)}. Move or remove them first."
+                )
+            }, status=STATUS.HTTP_400_BAD_REQUEST)
+        label = f"{bill.supplier.supplier_name} — {bill.document_no}"
+        bill.delete()
+        AuditLogMixin().log_action(
+            request=self.request, action='UPDATE', instance=instance,
+            changes={'shop_bill_deleted': label},
+        )
+        return Response({'message': f'Shop bill {label} removed.'}, status=STATUS.HTTP_200_OK)
+
+    # ── Employee settlement view ─────────────────────────────────────────────
+
+    def get_employee_settlement(self, instance):
+        """Everything needed to settle with the buyer of an employee purchase.
+
+        Per shop bill: what was ordered, what has been received and the VAT on it.
+        Plus the vouchers the receipts posted, the payments made against this
+        purchase, and the employee's balance on the employee purchase account —
+        which is the settlement, since the account is a running balance.
+        """
+        if not instance.is_employee_settled:
+            return Response(
+                {'error': 'This purchase is settled with a supplier, not an employee.'},
+                status=STATUS.HTTP_400_BAD_REQUEST,
+            )
+
+        from procurement.purchase_payable.models import ProcurementAccountingConfig
+        from accounting.payment_management.models import Payment, PaymentStatus
+
+        lines = list(
+            instance.line_items.select_related('challan', 'challan__supplier', 'item', 'order_unit')
+        )
+
+        shop_rows = []
+        for bill in instance.shop_bills.select_related('supplier').all():
+            bill_lines = [l for l in lines if l.challan_id == bill.pk]
+            ordered = sum((l.line_total or _ZERO) for l in bill_lines)
+            vat = sum((l.value_added_tax_amount or _ZERO) for l in bill_lines)
+            received_value = _ZERO
+            for l in bill_lines:
+                if l.ordered_quantity:
+                    share = (l.received_quantity or _ZERO) / l.ordered_quantity
+                    received_value += (l.line_total or _ZERO) * share
+            shop_rows.append({
+                'id': str(bill.pk),
+                'shop': bill.supplier.supplier_name,
+                'shop_id': str(bill.supplier_id),
+                'is_local_shop': bill.supplier.is_local_shop,
+                'challan_no': bill.challan_no,
+                'invoice_no': bill.invoice_no,
+                'challan_date': bill.challan_date,
+                'line_count': len(bill_lines),
+                'ordered_total': ordered,
+                'value_added_tax_amount': vat,
+                'received_total': received_value.quantize(_THREE, rounding=ROUND_HALF_UP),
+                'fully_received': all(
+                    (l.received_quantity or _ZERO) >= (l.ordered_quantity or _ZERO) for l in bill_lines
+                ) if bill_lines else False,
+            })
+
+        vouchers = []
+        for grn in instance.goods_receipt_notes.select_related('journal_entry').all():
+            if grn.journal_entry_id:
+                vouchers.append({
+                    'grn_id': str(grn.pk),
+                    'grn_no': grn.grn_no,
+                    'grn_status': grn.status,
+                    'journal_entry_id': str(grn.journal_entry_id),
+                    'voucher_no': grn.journal_entry.doc_no,
+                    'voucher_status': grn.journal_entry.status,
+                    'voucher_date': grn.journal_entry.date,
+                })
+            else:
+                vouchers.append({
+                    'grn_id': str(grn.pk), 'grn_no': grn.grn_no, 'grn_status': grn.status,
+                    'journal_entry_id': None, 'voucher_no': None,
+                    'voucher_status': None, 'voucher_date': None,
+                })
+
+        payments = [
+            {
+                'id': str(p.pk), 'payment_no': p.payment_no, 'payment_date': p.payment_date,
+                'amount': p.amount, 'status': p.status, 'payment_type': p.payment_type,
+                'payment_method': p.payment_method,
+            }
+            for p in Payment.objects.filter(related_purchase_order=instance)
+            .exclude(status__in=[PaymentStatus.CANCELLED, PaymentStatus.REJECTED])
+            .order_by('payment_date', 'payment_no')
+        ]
+
+        balance = None
+        config = ProcurementAccountingConfig.objects.filter(company=instance.company).first()
+        account = config.employee_purchase_account if config else None
+        if account is not None and instance.settlement_employee_id:
+            from accounting.models import JournalLine
+            from django.db.models import Sum
+            from accounting.payroll_accounting.utils.employee_subsidiary_resolver import (
+                get_employee_subsidiary,
+            )
+            # The party is a GenericForeignKey, so it is resolved, never filtered on.
+            try:
+                entity = get_employee_subsidiary(instance.company, instance.settlement_employee)
+            except ValidationError:
+                entity = None
+            if entity is not None:
+                agg = JournalLine.objects.filter(
+                    entry__company=instance.company,
+                    entry__status='POSTED',
+                    account=account,
+                    subsidiary_entity=entity,
+                ).aggregate(dr=Sum('debit'), cr=Sum('credit'))
+                dr = agg['dr'] or _ZERO
+                cr = agg['cr'] or _ZERO
+                net = dr - cr
+                balance = {
+                    'account_id': str(account.pk),
+                    'account_code': account.code,
+                    'account_name': account.name,
+                    'subsidiary_entity_id': str(entity.pk),
+                    'total_debit': dr,
+                    'total_credit': cr,
+                    # Positive = the employee is holding company money (an advance).
+                    # Negative = the company owes the employee.
+                    'net_balance': net,
+                    'employee_holds_advance': net > _ZERO,
+                    'company_owes_employee': net < _ZERO,
+                    'amount_to_settle': abs(net),
+                }
+
+        return Response({
+            'po_no': instance.po_no,
+            'status': instance.status,
+            'settlement_mode': instance.settlement_mode,
+            'settlement_employee': {
+                'employee_id': instance.settlement_employee.employee_id,
+                'employee_full_name': instance.settlement_employee.employee_full_name,
+            } if instance.settlement_employee_id else None,
+            'currency': instance.purchase_currency.name if instance.purchase_currency_id else None,
+            'grand_total': instance.grand_total,
+            'shop_bills': shop_rows,
+            'vouchers': vouchers,
+            'payments': payments,
+            'employee_balance': balance,
+        }, status=STATUS.HTTP_200_OK)
+
     # Status History
     def get_po_status_history(self, pk):
         """Return CRUDLog + TransactionLog entries for a PO."""
@@ -1233,7 +1795,9 @@ class PurchaseOrderUtils:
         
     def get_po_history(self,pk):
         try:
-            po = SystemManager.validate_user_access(PurchaseOrder,pk,self.user_companies,{"requisition__requisition_no__project__project_type__company__in":self.user_companies})
+            # Scoped on the PO's own company FK: the requisition chain is NULL for a
+            # Direct Purchase, which made its history read as "Permission Denied".
+            po = SystemManager.validate_user_access(PurchaseOrder,pk,self.user_companies,{"company__in":self.user_companies})
             history_queryset = CRUDLog.objects.for_object(po).order_by('-timestamp')
 
             if not history_queryset.exists():
@@ -1309,7 +1873,17 @@ class PurchaseOrderUtils:
                 "po_pk":po.id,
                 "po_no":po.po_no,
                 "requisition_no":po.requisition.requisition_no.requisition_no if po.requisition and po.requisition.requisition_no else None,
-                "supplier":po.supplier.supplier_name,
+                "supplier": _po_supplier_label(po),
+                "settlement_mode": po.settlement_mode,
+                "settlement_employee": (
+                    f"{po.settlement_employee.employee_full_name} ({po.settlement_employee.employee_id})"
+                    if po.settlement_employee_id else None
+                ),
+                "shop_bills": [
+                    {"shop": b.supplier.supplier_name, "challan_no": b.challan_no,
+                     "invoice_no": b.invoice_no, "challan_date": b.challan_date}
+                    for b in po.shop_bills.select_related('supplier').all()
+                ],
                 "terms_and_conditions": {
                     "id": str(po.terms_and_conditions.id),
                     "title": po.terms_and_conditions.title,

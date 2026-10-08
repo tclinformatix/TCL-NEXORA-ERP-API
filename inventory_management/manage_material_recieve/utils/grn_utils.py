@@ -122,12 +122,20 @@ class GRNUtils:
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             if company_id:
                 information['purchase_orders'] = list(PurchaseOrder.objects.filter(company__id=company_id,status__in=[PurchaseOrderStatusChoices.APPROVED,PurchaseOrderStatusChoices.PARTIALLY_RECEIVED])
-                                                      .values('id','po_no'))
+                                                      .values('id','po_no','settlement_mode',
+                                                              'settlement_employee__employee_full_name'))
                 information['warehouse'] = list(Warehouse.objects.filter(project__project_type__company__id=company_id,
                                                                          project__project_location__in=self.user_locations).values('id','code','name'))
                 information['currency'] = list(Currency.objects.filter(company__id=company_id).values('id','code','name'))
                 if po_id:
-                    information['po_lines'] = POLineItemSerializer(PurchaseOrderLineItems.objects.filter(purchase_order__id=po_id),many=True).data
+                    # select_related the shop bill: the GRN modal groups the lines
+                    # by shop and challan for an employee-settled purchase.
+                    information['po_lines'] = POLineItemSerializer(
+                        PurchaseOrderLineItems.objects
+                        .filter(purchase_order__id=po_id)
+                        .select_related('challan__supplier', 'item', 'order_unit'),
+                        many=True,
+                    ).data
 
                 # ── Requisition-general receipt picker ─────────────────────────
                 # Requisitions in this company that have GENERAL_ITEMS lines still open to
@@ -193,7 +201,9 @@ class GRNUtils:
         # GRN (no purchase_order), because those are inner joins.
         qs = GoodsReceiptNote.objects.select_related(
             'purchase_order__supplier', 'warehouse', 'received_by',
-            'purchase_order__purchaser', 'requisition',
+            'purchase_order__purchaser', 'purchase_order__settlement_employee', 'requisition',
+        ).prefetch_related(
+            'line_items__po_line_item__challan__supplier',
         ).filter(
             warehouse__project__project_type__company__id=company_id,
             warehouse__project__project_location__in=self.user_locations,
@@ -209,6 +219,20 @@ class GRNUtils:
             qs = qs.filter(requisition_id=params['requisition'])
         if params.get('warehouse'):
             qs = qs.filter(warehouse_id=params['warehouse'])
+        if params.get('supplier'):
+            # Either the PO's supplier, or the shop on one of this receipt's lines
+            # (an employee purchase has no PO-level supplier at all).
+            qs = qs.filter(
+                Q(purchase_order__supplier_id=params['supplier'])
+                | Q(line_items__po_line_item__challan__supplier_id=params['supplier'])
+            ).distinct()
+        if params.get('challan'):
+            token = str(params['challan']).strip()
+            qs = qs.filter(
+                Q(challan_no__iexact=token)
+                | Q(line_items__po_line_item__challan__challan_no__iexact=token)
+                | Q(line_items__po_line_item__challan__invoice_no__iexact=token)
+            ).distinct()
         if params.get('date_from'):
             qs = qs.filter(receive_date__gte=params['date_from'])
         if params.get('date_to'):
@@ -219,8 +243,13 @@ class GRNUtils:
             search = params.get('search')
             qs = qs.filter(Q(grn_no__icontains=search)|
                            Q(challan_no__icontains=search)|
+                           # An employee purchase has no header challan — its numbers
+                           # sit on the shop bills its lines belong to.
+                           Q(line_items__po_line_item__challan__challan_no__icontains=search)|
+                           Q(line_items__po_line_item__challan__invoice_no__icontains=search)|
+                           Q(line_items__po_line_item__challan__supplier__supplier_name__icontains=search)|
                            Q(purchase_order__po_no__icontains=search)| 
-                           Q(status__icontains=search))
+                           Q(status__icontains=search)).distinct()
 
         return qs
 
@@ -229,6 +258,7 @@ class GRNUtils:
             return GoodsReceiptNote.objects.select_related(
                 'purchase_order__supplier',
                 'purchase_order__purchaser',
+                'purchase_order__settlement_employee',
                 'purchase_order__purchase_currency',
                 'requisition',
                 'warehouse',
@@ -240,6 +270,7 @@ class GRNUtils:
             ).prefetch_related(
                 'line_items__po_line_item__item',
                 'line_items__po_line_item__order_unit',
+                'line_items__po_line_item__challan__supplier',
                 'line_items__item',
                 'line_items__requisition_line__requisition_item',
             ).get(pk=pk), None
@@ -446,6 +477,22 @@ class GRNUtils:
                     status=STATUS.HTTP_400_BAD_REQUEST
                 )
             payload['receive_date'] = receive_date
+
+        # The database no longer makes challan numbers unique (two suppliers
+        # legitimately both use "001"), so an edited number is checked here the
+        # same way creation checks it.
+        if 'challan_no' in payload and grn.purchase_order_id:
+            new_challan = str(payload.get('challan_no') or '').strip()
+            if grn.purchase_order.is_employee_settled:
+                payload['challan_no'] = None
+            elif new_challan and new_challan.lower() != str(grn.challan_no or '').lower():
+                from inventory_management.manage_material_recieve.utils.grn_creation_service import (
+                    GRNCreationService,
+                )
+                try:
+                    GRNCreationService.ensure_challan_unused(grn.purchase_order, new_challan)
+                except ValidationError as e:
+                    return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
         try:
             for field in updatable:

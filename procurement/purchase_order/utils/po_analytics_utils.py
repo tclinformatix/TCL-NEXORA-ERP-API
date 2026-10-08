@@ -50,6 +50,20 @@ def _to_base(unit_price, exchange_rate):
     return _q3(Decimal(str(unit_price or 0)) * Decimal(str(rate)))
 
 
+def _po_vendor_label(po):
+    """The seller to print for a whole PO — null-safe for employee purchases."""
+    if po.supplier_id:
+        return po.supplier.supplier_name
+    names = list(dict.fromkeys(
+        b.supplier.supplier_name for b in po.shop_bills.all()
+    ))
+    if not names:
+        return ''
+    if len(names) <= 2:
+        return ' + '.join(names)
+    return f'{len(names)} local shops'
+
+
 def _f(value):
     return float(_q3(value))
 
@@ -200,13 +214,18 @@ class PurchaseOrderAnalyticsUtils:
         if not item_id:
             return self._empty_price_history()
 
+        from django.db.models import Q as _Q
+
         qs = PurchaseOrderLineItems.objects.filter(
             item_id=item_id,
-            purchase_order__supplier__isnull=False,
             purchase_order__status__in=COMMITTED_PO_STATES,
-            # A zero unit price is an unpriced/placeholder line, not a price anyone
-            # agreed to. Including it would report a "best price" of 0.00 to a buyer.
+            # Either the PO names a supplier, or the line names the shop it was
+            # bought from (an employee cash purchase) — both are real prices from
+            # a real seller, and a local shop's price history is the point of the
+            # feature. A line with neither has no seller to attribute it to.
             unit_price__gt=0,
+        ).filter(
+            _Q(purchase_order__supplier__isnull=False) | _Q(challan__isnull=False),
         )
         if self.user_companies:
             qs = qs.filter(purchase_order__purchase_currency__company__in=self.user_companies)
@@ -215,6 +234,7 @@ class PurchaseOrderAnalyticsUtils:
 
         qs = qs.select_related(
             'purchase_order__supplier',
+            'challan__supplier',
             'purchase_order__purchase_currency',
             'order_unit',
         ).annotate(
@@ -233,8 +253,11 @@ class PurchaseOrderAnalyticsUtils:
         for line in rows:
             po = line.purchase_order
             price_base = _to_base(line.unit_price, po.exchange_rate)
-            supplier_id = str(po.supplier_id)
-            supplier_name = getattr(po.supplier, 'supplier_name', '') or 'Unknown'
+            # The seller is the shop on this line's bill when the buyer paid cash,
+            # otherwise the PO's own supplier.
+            seller = line.challan.supplier if line.challan_id else po.supplier
+            supplier_id = str(getattr(seller, 'pk', '') or '')
+            supplier_name = getattr(seller, 'supplier_name', '') or 'Unknown'
 
             points.append({
                 'po_id': str(po.id),
@@ -370,7 +393,8 @@ class PurchaseOrderAnalyticsUtils:
 
         return {
             'po_no': po.po_no,
-            'supplier_name': getattr(po.supplier, 'supplier_name', ''),
+            'supplier_name': _po_vendor_label(po),
+            'settlement_mode': po.settlement_mode,
             'grns': grns,
             'vendor_bills': bills,
             'payment_progress': {

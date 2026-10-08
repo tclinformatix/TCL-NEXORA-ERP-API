@@ -131,6 +131,34 @@ class GRNCreationService:
             )
 
     @staticmethod
+    def ensure_challan_unused(po, challan_no):
+        """One supplier may not deliver the same challan number twice.
+
+        Uniqueness is per supplier, not global: two unrelated suppliers both
+        numbering a challan "001" is ordinary, and a global unique index on the
+        column rejected the second one outright. A reversed receipt releases its
+        number, since that delivery was undone.
+        """
+        token = str(challan_no or '').strip()
+        if not token or po is None or not po.supplier_id:
+            return
+        clash = (
+            GoodsReceiptNote.objects
+            .filter(
+                purchase_order__supplier_id=po.supplier_id,
+                challan_no__iexact=token,
+            )
+            .exclude(status=GoodsReceiptNoteStatus.REVERSED)
+            .select_related('purchase_order')
+            .first()
+        )
+        if clash is not None:
+            raise ValidationError(
+                f'Challan {token} has already been received from this supplier on '
+                f'{clash.grn_no}.'
+            )
+
+    @staticmethod
     def resolve_requisition(requisition_id):
         from requisition_management.models import Requisition
 
@@ -402,8 +430,14 @@ class GRNCreationService:
         self.ensure_po_receivable(po)
 
         challan = str(challan_no or '').strip()
-        if not challan:
+        if po.is_employee_settled:
+            # One receipt covers every shop of the purchase, so there is no single
+            # header challan; each line carries its own through its PO line.
+            challan = ''
+        elif not challan:
             raise ValidationError('Challan number is required.')
+        if challan:
+            self.ensure_challan_unused(po, challan)
         if not warehouse_id:
             raise ValidationError('A warehouse is required.')
 
@@ -413,7 +447,7 @@ class GRNCreationService:
             source_type=GoodsReceiptNoteSource.PURCHASE_ORDER,
             purchase_order=po,
             warehouse_id=warehouse_id,
-            challan_no=challan,
+            challan_no=challan or None,
             receive_date=receive_date,
             received_by=self.employee,
             transport_cost_currency_id=transport_cost_currency_id or None,

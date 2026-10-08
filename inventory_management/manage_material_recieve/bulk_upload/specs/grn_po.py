@@ -70,6 +70,11 @@ class GRNPurchaseOrderBulkUploadSpec(BulkUploadSpec):
         'outstanding lines. Same for Warehouse → Bin.',
         'Received Qty cannot exceed what is still outstanding on the PO line — '
         'across the whole file, not just this row.',
+        'Employee purchases (one buyer, several local shops): leave Challan No blank. '
+        'One receipt covers every shop — each line keeps its own shop and challan '
+        'from the purchase.',
+        'Supplier / Shop is optional: fill it and the row is rejected unless it '
+        'matches, which catches rows pasted under the wrong PO.',
         'Everything is created as DRAFT. Submit for approval afterwards.',
     )
 
@@ -92,8 +97,12 @@ class GRNPurchaseOrderBulkUploadSpec(BulkUploadSpec):
             help_text='Where the goods are received.',
         ),
         ColumnSpec(
-            'challan_no', 'Challan No', KIND_TEXT, required=True, width=18,
-            help_text="The supplier's delivery document number. Must be unique.",
+            'challan_no', 'Challan No', KIND_TEXT, width=18,
+            help_text=(
+                "The supplier's delivery document number — required for a supplier "
+                "purchase, and unique per supplier. Leave blank for an employee "
+                "purchase: each line carries its own shop's challan."
+            ),
         ),
         ColumnSpec(
             'receive_date', 'Receive Date', KIND_DATE, required=True, width=14,
@@ -122,6 +131,14 @@ class GRNPurchaseOrderBulkUploadSpec(BulkUploadSpec):
             help_text='The line number on the PO. Pick the PO first.',
         ),
         ColumnSpec(
+            'supplier_check', 'Supplier / Shop', KIND_TEXT, width=24,
+            help_text=(
+                'Optional safety net. If filled it must match the PO supplier, or the '
+                "shop on this line's bill — it catches rows pasted under the wrong PO "
+                'in a multi-supplier file.'
+            ),
+        ),
+        ColumnSpec(
             'received_quantity', 'Received Qty', KIND_DECIMAL, required=True, width=14,
             help_text='Must be greater than 0 and within the outstanding quantity.',
         ),
@@ -129,6 +146,13 @@ class GRNPurchaseOrderBulkUploadSpec(BulkUploadSpec):
             'bin_code', 'Bin', KIND_LOOKUP, reference='bins',
             depends_on='warehouse_code', width=14,
             help_text='Optional put-away bin. Blank = warehouse level.',
+        ),
+        ColumnSpec(
+            'challan_quantity', 'Challan Qty', KIND_DECIMAL, width=13,
+            help_text=(
+                "What the shop's or supplier's own document says was sent. Optional; "
+                'recorded for comparison with what was actually received.'
+            ),
         ),
         ColumnSpec('transport_cost', 'Transport Cost', KIND_DECIMAL, width=14),
         ColumnSpec('load_unload_cost', 'Load/Unload Cost', KIND_DECIMAL, width=15),
@@ -158,6 +182,7 @@ class GRNPurchaseOrderBulkUploadSpec(BulkUploadSpec):
             'warehouse_code': warehouses[0]['code'] if warehouses else '',
             'challan_no': 'CH-0001',
             'po_line_no': 1,
+            'supplier_check': '',
             'received_quantity': 10,
         }
 
@@ -198,14 +223,75 @@ class GRNPurchaseOrderBulkUploadSpec(BulkUploadSpec):
                         'received_quantity',
                     )
 
+        if po is not None:
+            self._validate_challan(po, po_line, row, errors)
+            self._validate_supplier_check(po, po_line, row, errors)
+
         # Carried into commit so nothing is resolved twice, and so the committer
         # works from what was actually checked.
         row['_po_id'] = str(po.pk) if po else None
+        # Challan uniqueness is per supplier, so the cross-file check needs to know
+        # whose challan this is.
+        row['_supplier_id'] = str(po.supplier_id) if (po and po.supplier_id) else None
         row['_po_line_id'] = str(po_line.pk) if po_line else None
         row['_warehouse_id'] = str(warehouse.pk) if warehouse else None
         row['_bin_id'] = str(location.pk) if location else None
         row['_currency_id'] = str(currency.pk) if currency else None
         return row
+
+    @staticmethod
+    def _validate_challan(po, po_line, row, errors):
+        """Challan rules, which differ by who settles the purchase.
+
+        A supplier purchase needs the delivery document number on the header. An
+        employee purchase has one challan per shop, already recorded on the
+        purchase, and one receipt spans all of them — so a header number is
+        meaningless. If the uploader types it anyway it must match that line's own
+        challan, and it is then blanked, or the header-agreement check would
+        reject a receipt covering several challans.
+        """
+        typed = str(row.get('challan_no') or '').strip()
+        if not po.is_employee_settled:
+            if not typed:
+                errors.add('Challan No is required.', 'challan_no')
+            return
+
+        if typed and po_line is not None:
+            bill = po_line.challan
+            expected = bill.document_no if bill is not None else ''
+            if not expected:
+                errors.add(
+                    'This purchase line does not belong to a shop bill, so it has no '
+                    'challan number. Leave Challan No blank.',
+                    'challan_no',
+                )
+            elif typed.lower() != str(expected).lower():
+                errors.add(
+                    f'Challan No "{typed}" is not this line\'s challan ("{expected}" from '
+                    f'{bill.supplier.supplier_name}). Leave it blank — the challan comes '
+                    f'from the purchase.',
+                    'challan_no',
+                )
+        row['challan_no'] = ''
+
+    @staticmethod
+    def _validate_supplier_check(po, po_line, row, errors):
+        """An optional typed supplier/shop name, checked against reality."""
+        typed = str(row.get('supplier_check') or '').strip()
+        if not typed:
+            return
+        allowed = []
+        if po.supplier_id:
+            allowed.append(po.supplier.supplier_name)
+        if po_line is not None and po_line.challan_id:
+            allowed.append(po_line.challan.supplier.supplier_name)
+        if not any(typed.lower() == str(name).lower() for name in allowed if name):
+            shown = ' / '.join(n for n in allowed if n) or '—'
+            errors.add(
+                f'Supplier / Shop "{typed}" does not match this purchase line ({shown}). '
+                f'The row may belong to a different PO.',
+                'supplier_check',
+            )
 
     def _resolve_po(self, ctx, po_no, errors):
         cache = ctx.cache.setdefault('_po_by_no', {})
@@ -236,38 +322,50 @@ class GRNPurchaseOrderBulkUploadSpec(BulkUploadSpec):
 
     def _check_challan_numbers(self, rows):
         """
-        A challan number identifies one delivery and is globally unique on the model.
+        A challan number identifies one delivery *from one supplier*.
 
-        Checked per *document*, not per row: every row of a receipt legitimately
-        carries the same challan.
+        Uniqueness is per supplier, not global: two unrelated suppliers both
+        numbering a challan "001" is ordinary, and the same number under two
+        suppliers in one file is fine. Checked per *document*, not per row, since
+        every row of a receipt legitimately carries the same challan.
         """
-        by_challan = {}
-        typed = []
+        by_key = {}
+        typed_by_supplier = {}
         for row_number, normalized, errors in rows:
             challan = str(normalized.get('challan_no') or '').strip()
             document = str(normalized.get(common.DOCUMENT_KEY) or '').strip()
+            supplier_id = normalized.get('_supplier_id')
             if not challan or not document:
                 continue
-            typed.append(challan)
-            by_challan.setdefault(challan.lower(), {}).setdefault(
-                document, [],
-            ).append((row_number, errors))
+            key = (str(supplier_id or ''), challan.lower())
+            typed_by_supplier.setdefault(str(supplier_id or ''), set()).add(challan)
+            by_key.setdefault(key, {}).setdefault(document, []).append((row_number, errors))
 
-        # One query for every challan in the file, rather than one per row.
-        existing = {
-            str(value).strip().lower()
-            for value in GoodsReceiptNote.objects
-            .filter(challan_no__in=typed)
-            .values_list('challan_no', flat=True)
-        } if typed else set()
+        # One query per supplier in the file, rather than one per row.
+        existing = set()
+        for supplier_id, challans in typed_by_supplier.items():
+            if not supplier_id or not challans:
+                continue
+            for value in (
+                GoodsReceiptNote.objects
+                .filter(
+                    purchase_order__supplier_id=supplier_id,
+                    challan_no__in=list(challans),
+                )
+                .exclude(status=GoodsReceiptNoteStatus.REVERSED)
+                .values_list('challan_no', flat=True)
+            ):
+                existing.add((supplier_id, str(value).strip().lower()))
 
-        for challan, documents in by_challan.items():
-            if challan in existing:
+        for key, documents in by_key.items():
+            supplier_id, challan = key
+            if key in existing:
                 for entries in documents.values():
                     for _row_number, errors in entries:
                         errors.add(
-                            'Challan No already exists on another goods receipt. '
-                            'Each delivery document may only be received once.',
+                            'This supplier has already delivered a goods receipt under '
+                            'this Challan No. Each delivery document may only be '
+                            'received once per supplier.',
                             'challan_no',
                         )
                 continue
@@ -276,9 +374,9 @@ class GRNPurchaseOrderBulkUploadSpec(BulkUploadSpec):
                 for entries in documents.values():
                     for _row_number, errors in entries:
                         errors.add(
-                            f'The same Challan No is used by more than one receipt '
-                            f'in this file ({names}). Give each delivery its own '
-                            f'challan number.',
+                            f'The same Challan No is used by more than one receipt of '
+                            f'this supplier in this file ({names}). Give each delivery '
+                            f'its own challan number.',
                             'challan_no',
                         )
 
@@ -358,6 +456,7 @@ class GRNPurchaseOrderBulkUploadSpec(BulkUploadSpec):
             {
                 'po_line_item_id': row['_po_line_id'],
                 'received_quantity': row.get('received_quantity'),
+                'challan_quantity': row.get('challan_quantity'),
                 'bin_id': row.get('_bin_id'),
                 'transport_cost': row.get('transport_cost'),
                 'load_unload_cost': row.get('load_unload_cost'),

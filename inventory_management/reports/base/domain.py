@@ -237,8 +237,31 @@ def vendor_of(obj):
 
 
 def vendor_name(obj, default=NO_VENDOR):
-    """Display name of the vendor behind ``obj``, or ``default`` when unsourced."""
-    return getattr(vendor_of(obj), VENDOR_NAME_FIELD, None) or default
+    """Display name of the vendor behind ``obj``, or ``default`` when unsourced.
+
+    An employee-settled purchase has no supplier at all — the buyer paid cash at
+    local shops — so the shops are named instead, collapsing to a count past two.
+    """
+    name = getattr(vendor_of(obj), VENDOR_NAME_FIELD, None)
+    if name:
+        return name
+
+    purchase_order = obj
+    if not hasattr(obj, VENDOR_RELATION):
+        purchase_order = (getattr(obj, 'purchase_order', None)
+                          or getattr(getattr(obj, 'grn', None), 'purchase_order', None))
+    if getattr(purchase_order, 'settlement_mode', None) == 'EMPLOYEE':
+        names = list(dict.fromkeys(
+            b.supplier.supplier_name for b in purchase_order.shop_bills.all()
+        ))
+        if len(names) == 1:
+            return names[0]
+        if len(names) == 2:
+            return ' + '.join(names)
+        if names:
+            return f'{len(names)} local shops'
+        return '— Local shops (employee purchase)'
+    return default
 
 
 # ── self-check (called by the report-engine regression test) ────────────────

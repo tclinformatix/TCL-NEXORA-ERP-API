@@ -37,6 +37,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 from django.db.models import Count, ExpressionWrapper, F, Max, Q
+from django.db.models.functions import Coalesce
 
 from analytics.core.cache import DOMAIN_PROCUREMENT, TTL_SERIES
 from analytics.core.provider import AIMetric, register
@@ -111,8 +112,12 @@ class PriceMovers(ProcurementBase):
                     cur_value=total(VALUE_BASE, filter=in_current),
                     base_qty=total('ordered_quantity', filter=in_baseline),
                     base_value=total(VALUE_BASE, filter=in_baseline),
-                    suppliers=Count('purchase_order__supplier', distinct=True,
-                                    filter=in_current),
+                    # Count whoever actually sold the item: the shop on the line
+                    # for an employee purchase, else the PO's supplier.
+                    suppliers=Count(
+                        Coalesce('challan__supplier_id', 'purchase_order__supplier_id'),
+                        distinct=True, filter=in_current,
+                    ),
                     last_bought=Max('purchase_order__created_at', filter=in_current))
                 .filter(cur_qty__gt=0, base_qty__gt=0)
                 .order_by('-cur_value')[:COMPARE_LIMIT])
