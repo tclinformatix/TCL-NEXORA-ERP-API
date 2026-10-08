@@ -707,6 +707,10 @@ class ERPSignatoryApproval(models.Model):
         can_action, message = self.can_be_actioned_by(employee)
         if not can_action:
             raise ValidationError(f"Not Authorized To Approve Now. {message}")
+
+        # An auto-approval follows an approval that already asked.
+        if not auto:
+            ERPSignatoryApproval._refuse_if_hrm_objects(self.task)
         
         previous_status = self.status
         self.status = 'Approved'
@@ -1297,10 +1301,26 @@ class ERPSignatoryApproval(models.Model):
         if main_status.lower() not in allowed_main_statuses:
             raise ValidationError(f"Already {main_status}. Cannot {action} Now")
 
+    @staticmethod
+    def _refuse_if_hrm_objects(task):
+        """
+        Let HRM veto approving one of its tasks. HRM owns the record behind it and can know
+        what ERP cannot — e.g. that a salary advance's period has already been paid out.
+        ERP-native tasks are untouched.
+        """
+        from hrm_bridge.utils import hrm_approval_refusal, is_hrm_bridge_content_type
+
+        if task is None or not is_hrm_bridge_content_type(ContentType.objects.get_for_model(task)):
+            return
+        reason = hrm_approval_refusal(task)
+        if reason:
+            raise ValidationError(reason)
+
     @classmethod
     @transaction.atomic
     def override_approve(cls, task, employee, comments=''):
         cls._refuse_if_hrm_task_closed(task, cls.APPROVABLE_MAIN_STATUSES, 'Approve')
+        cls._refuse_if_hrm_objects(task)
         from django.utils import timezone
         from .erp_signatory_approval.utils import ERPSignatoryApprovalUtils
         

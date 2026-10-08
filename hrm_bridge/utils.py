@@ -15,6 +15,11 @@ HRM_TASK_SNAPSHOT_MODEL = 'hrmtasksnapshot'
 
 SIGNATORY_CALLBACK_ENDPOINT = 'sync_provider/signatory-callback/'
 
+APPROVAL_PRECHECK_ENDPOINT = 'sync_provider/signatory-approval-precheck/'
+
+#: Seconds to wait for HRM's answer before approving anyway. The approver is waiting on it.
+APPROVAL_PRECHECK_TIMEOUT = 5
+
 #: Attempts to deliver one signatory callback, and the pause before each retry. Kept
 #: short: the caller is an approve/reject request holding its transaction open.
 CALLBACK_ATTEMPTS = 3
@@ -27,6 +32,35 @@ def is_hrm_bridge_content_type(content_type):
         and content_type.app_label == HRM_BRIDGE_APP_LABEL
         and content_type.model == HRM_TASK_SNAPSHOT_MODEL
     )
+
+
+def hrm_approval_refusal(snapshot):
+    """
+    HRM's reason for refusing an approval of ``snapshot`` right now, or None.
+
+    HRM owns the business record, so only it knows that, say, a salary advance's period has
+    already been paid. Asked before the approval is written so the approver gets the error.
+    Fails open: an HRM that cannot be reached returns None and the approval proceeds, as it
+    did before this check existed — HRM's own guards on what happens next still apply.
+    """
+    response = HRMServiceClient().post(
+        APPROVAL_PRECHECK_ENDPOINT,
+        {'task_type': snapshot.task_type.key, 'hrm_object_id': snapshot.hrm_object_id},
+        timeout=APPROVAL_PRECHECK_TIMEOUT,
+    )
+    if response is None:
+        logger.warning(
+            "HRM approval precheck unavailable for %s:%s; approving without it.",
+            snapshot.task_type.key, snapshot.hrm_object_id,
+        )
+        return None
+    try:
+        body = response.json()
+    except ValueError:
+        return None
+    if body.get('allowed', True):
+        return None
+    return body.get('reason') or 'HRM refused this approval.'
 
 
 def approver_payload(employee):
