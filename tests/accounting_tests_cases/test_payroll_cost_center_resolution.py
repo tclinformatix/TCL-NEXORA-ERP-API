@@ -31,6 +31,7 @@ from accounting.payroll_accounting.utils.config_resolver import (
     find_unassigned_employees,
     get_active_employees,
     payroll_location_ref,
+    pin_payroll_locations,
     resolve_cost_center_for_employee,
     validate_cost_center_coverage,
 )
@@ -335,3 +336,40 @@ class SalaryLocationTests(CostCenterResolutionBase):
 
         cc_map = build_cost_center_map(self.company, self.payroll_config, set())
         self.assertIsNone(cc_map.for_employee(employee))
+
+
+class PinnedPayrollLocationTests(CostCenterResolutionBase):
+    """
+    ``pin_payroll_locations`` — HRM's record says where the pay belongs, not the snapshot.
+
+    HRM freezes the payroll location onto each record when it is calculated. An employee moved
+    to another salary location before the run is posted must still be charged to the site the
+    record was calculated for.
+    """
+
+    def test_the_record_location_outranks_the_employees_current_one(self):
+        employee = self._employee('E11', salary_location=self.location_none)
+        employees = {'E11': employee}
+
+        pin_payroll_locations(employees, [{'employee_id': 'E11', 'payroll_location_id': '1'}])
+
+        self.assertEqual(payroll_location_ref(employee), '1')
+        cc_map = build_cost_center_map(self.company, self.payroll_config, {'1'})
+        self.assertEqual(cc_map.for_employee(employee), self.cc_single)
+
+    def test_a_row_without_one_keeps_the_snapshot_location(self):
+        employee = self._employee('E12', salary_location=self.location_single)
+        employees = {'E12': employee}
+
+        pin_payroll_locations(employees, [{'employee_id': 'E12'}])
+        pin_payroll_locations(employees, [{'employee_id': 'E12', 'payroll_location_id': None}])
+
+        self.assertEqual(payroll_location_ref(employee), '1')
+
+    def test_pinning_is_never_saved(self):
+        employee = self._employee('E13', salary_location=self.location_none)
+
+        pin_payroll_locations({'E13': employee}, [{'employee_id': 'E13', 'payroll_location_id': '1'}])
+
+        employee.refresh_from_db()
+        self.assertEqual(employee.salary_location_id, '3')

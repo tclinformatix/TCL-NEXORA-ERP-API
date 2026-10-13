@@ -52,6 +52,7 @@ from accounting.payroll_accounting.utils.config_resolver import (
     get_base_currency,
     get_payroll_config,
     payroll_location_ref,
+    pin_payroll_locations,
     quantize_amount,
     require_account,
     resolve_component_account,
@@ -155,6 +156,7 @@ def post_payroll_accrual(*, company, payload):
         )
 
     employees = get_employees_by_id(company, employee_ids)
+    pin_payroll_locations(employees, employee_rows)
     subsidiaries = get_employee_subsidiaries(company, list(employees.values()))
     # Employee locations, plus every mess fooding location referenced by a deduction. The
     # mess is usually a site the run already pays from, but it need not be — someone can be
