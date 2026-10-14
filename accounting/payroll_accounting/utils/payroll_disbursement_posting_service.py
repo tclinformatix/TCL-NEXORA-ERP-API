@@ -35,6 +35,7 @@ from accounting.payroll_accounting.utils.config_resolver import (
     get_base_currency,
     get_payroll_config,
     payroll_location_ref,
+    pin_payroll_locations,
     quantize_amount,
     require_account,
     resolve_cost_center_for_employee,
@@ -163,6 +164,7 @@ def post_payroll_disbursement(*, company, payload):
         )
 
     employees = get_employees_by_id(company, employee_ids)
+    pin_payroll_locations(employees, employee_rows)
     subsidiaries = get_employee_subsidiaries(company, list(employees.values()))
     cost_center_map = build_cost_center_map(
         company, config,

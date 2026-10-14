@@ -341,6 +341,27 @@ def payroll_location_ref(employee):
     return str(getattr(employee, 'working_location_id', '') or '')
 
 
+def pin_payroll_locations(employees, employee_rows):
+    """
+    Charge each employee against the location their HRM payroll record was calculated for.
+
+    HRM freezes the payroll location onto each record and sends it as ``payroll_location_id``.
+    The snapshot here follows the employee's *current* salary location, so a transfer between
+    HRM's calculation and this posting would otherwise charge the new site's cost centre for
+    pay HRM still shows under the old one. Pinning it onto the in-memory snapshot (never
+    saved) routes every resolver — cost centre, narration, the reasons a centre is missing —
+    through the record's location without each having to know about the payload.
+
+    A row without the field — an older HRM, or a record calculated before HRM kept it — keeps
+    the snapshot's own location, which is the behaviour before this existed.
+    """
+    for row in employee_rows:
+        ref = row.get('payroll_location_id')
+        employee = employees.get(str(row.get('employee_id') or ''))
+        if ref and employee is not None:
+            employee.salary_location_id = str(ref)
+
+
 class CostCenterMap:
     """
     Cost centers resolved per employee and per payroll location, plus why any of them failed.
