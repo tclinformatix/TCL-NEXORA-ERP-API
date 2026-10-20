@@ -128,7 +128,7 @@ class PaymentListSerializer(serializers.ModelSerializer):
         model = Payment
         fields = [
             'id', 'payment_no', 'payment_type', 'payment_type_display', 'payee_name',
-            'supplier', 'bank_account', 'bank_account_number', 'amount', 'currency',
+            'supplier', 'payee_employee', 'bank_account', 'bank_account_number', 'amount', 'currency',
             'payment_method', 'payment_date', 'status', 'status_display', 'created_at',
             'advance_amount', 'allocation_strategy',
         ]
@@ -151,11 +151,20 @@ class PaymentDetailSerializer(serializers.ModelSerializer):
     vendor_advances = serializers.SerializerMethodField()
     # Cash out of the bank (and the cheque's face value): amount − AIT withheld.
     net_amount = serializers.DecimalField(max_digits=18, decimal_places=3, read_only=True)
+    # Employee payments: who is being paid, and (traceability only) which purchase.
+    payee_employee_name = serializers.CharField(
+        source='payee_employee.employee_full_name', read_only=True, default=None,
+    )
+    related_purchase_order_no = serializers.CharField(
+        source='related_purchase_order.po_no', read_only=True, default=None,
+    )
 
     class Meta:
         model = Payment
         fields = [
             'id', 'payment_no', 'company', 'payment_type', 'supplier',
+            'payee_employee', 'payee_employee_name',
+            'related_purchase_order', 'related_purchase_order_no',
             'payee_subsidiary_entity', 'payee_name', 'bank_account', 'ap_account',
             'payment_method', 'cheque', 'amount', 'currency', 'fx_rate',
             'withheld_ait', 'net_amount', 'ait_account', 'payment_date', 'cost_center', 'narration',

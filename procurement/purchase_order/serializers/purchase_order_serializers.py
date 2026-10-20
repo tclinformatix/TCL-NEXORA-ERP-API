@@ -5,6 +5,7 @@ from rest_framework import serializers
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 from procurement.purchase_order.models import (
     PurchaseOrder, PurchaseOrderAdjustment, PurchaseOrderAdjustmentDirection, PurchaseOrderStatusChoices,
+    PurchaseOrderChallan,
 )
 from .purchase_order_line_item_serializers import POLineItemSerializer
 from requisition_management.serializers.line_item_serializers import LineItemListSerializer
@@ -12,18 +13,41 @@ from requisition_management.serializers.line_item_serializers import LineItemLis
 logger = logging.getLogger(__name__)
 
 
+class POShopBillSerializer(serializers.ModelSerializer):
+    """One shop's bill inside an employee-settled purchase."""
+
+    shop_name = serializers.CharField(source='supplier.supplier_name', read_only=True)
+    is_local_shop = serializers.BooleanField(source='supplier.is_local_shop', read_only=True)
+    document_no = serializers.CharField(read_only=True)
+    line_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = PurchaseOrderChallan
+        fields = [
+            'id', 'supplier', 'shop_name', 'is_local_shop',
+            'challan_no', 'invoice_no', 'document_no', 'challan_date', 'remarks',
+            'line_count', 'created_at',
+        ]
+
+    def get_line_count(self, obj):
+        return obj.line_items.count()
+
+
 class POListSerializer(serializers.ModelSerializer):
     """Lightweight PO list serializer."""
 
     status_display = serializers.CharField(source='get_status_display', read_only=True)
-    supplier_name = serializers.CharField(
-        source='supplier.supplier_name', read_only=True, allow_null=True
-    )
+    # An employee purchase has no supplier — it names its shops instead, and
+    # collapses to a count past two of them.
+    supplier_name = serializers.SerializerMethodField()
     supplier_code = serializers.CharField(
         source='supplier.supplier_code', read_only=True, allow_null=True
     )
     purchase_currency_code = serializers.CharField(
         source='purchase_currency.code', read_only=True, allow_null=True
+    )
+    settlement_employee_name = serializers.CharField(
+        source='settlement_employee.employee_full_name', read_only=True, allow_null=True
     )
     requisition_no = serializers.SerializerMethodField()
     requisition_id = serializers.UUIDField(
@@ -47,8 +71,10 @@ class POListSerializer(serializers.ModelSerializer):
             'requisition', 'requisition_id',
             'requisition_no',
             'source_rfq', 'source_rfq_no',
-            # supplier
+            # supplier (NULL on an employee-settled purchase)
             'supplier', 'supplier_name', 'supplier_code',
+            # settlement
+            'settlement_mode', 'settlement_employee', 'settlement_employee_name',
             # financials
             'subtotal', 'grand_total',
             'purchase_currency', 'purchase_currency_code',
@@ -62,6 +88,18 @@ class POListSerializer(serializers.ModelSerializer):
             'created_at',
             'last_updated_at',
         ]
+
+    def get_supplier_name(self, obj):
+        if obj.supplier_id:
+            return obj.supplier.supplier_name
+        names = list(dict.fromkeys(
+            obj.shop_bills.values_list('supplier__supplier_name', flat=True)
+        ))
+        if not names:
+            return None
+        if len(names) <= 2:
+            return ' + '.join(names)
+        return f'{len(names)} local shops'
 
     def get_line_items_count(self, obj):
         annotated = getattr(obj, 'line_items_total', None)  # set by fetch_pos
@@ -111,6 +149,7 @@ class PODetailSerializer(POListSerializer):
 
     # PO-level charges / deductions, applied once, after tax, to the grand total.
     adjustments = POAdjustmentSerializer(many=True, read_only=True)
+    shop_bills = POShopBillSerializer(many=True, read_only=True)
     lines_total = serializers.SerializerMethodField()
     adjustments_added_total = serializers.SerializerMethodField()
     adjustments_deducted_total = serializers.SerializerMethodField()
@@ -165,7 +204,8 @@ class PODetailSerializer(POListSerializer):
             'default_value_added_tax_percentage', 'value_added_tax_amount',
             'default_advance_income_tax_percentage', 'advance_income_tax_amount',
             'discount_amount',
-            'adjustments', 'lines_total', 'adjustments_added_total', 'adjustments_deducted_total',
+            'adjustments', 'shop_bills',
+            'lines_total', 'adjustments_added_total', 'adjustments_deducted_total',
             'cost_allocation',
             # deprecated aliases
             'value_added_tax_percentage', 'advance_income_tax_percentage',
@@ -272,7 +312,16 @@ class PODetailSerializer(POListSerializer):
         return False
 
     def get_can_submit(self, obj):
-        return obj.status == PurchaseOrderStatusChoices.DRAFT and bool(obj.supplier_id)
+        if obj.status != PurchaseOrderStatusChoices.DRAFT:
+            return False
+        if obj.is_employee_settled:
+            # What stands in for "has a supplier" is "every item names its shop bill".
+            return (
+                obj.shop_bills.exists()
+                and obj.line_items.exists()
+                and not obj.line_items.filter(challan__isnull=True).exists()
+            )
+        return bool(obj.supplier_id)
 
     def get_can_cancel(self, obj):
         return obj.status in (

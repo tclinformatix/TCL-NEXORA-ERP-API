@@ -148,6 +148,18 @@ class ReceiptPostingService:
                     elif diff < 0:
                         lines.append(self._line(entry, len(lines) + 1, config.fx_realized_loss, cc, receipt,
                                                 debit=-diff, credit=Decimal("0")))
+            elif receipt.receipt_type == ReceiptType.EMPLOYEE_REFUND:
+                # Dr bank (above) / Cr employee purchase account: the buyer's running
+                # balance falls by exactly what they handed back.
+                from procurement.purchase_payable.models import ProcurementAccountingConfig
+                proc = ProcurementAccountingConfig.objects.filter(company=company).first()
+                account = proc.employee_purchase_account if proc else None
+                if account is None:
+                    raise ValidationError(
+                        "Configure ProcurementAccountingConfig.employee_purchase_account before "
+                        "taking back an employee's unspent advance.")
+                lines.append(self._line(entry, 2, account, cc, receipt, debit=Decimal("0"),
+                                        credit=amount, sub_entity=sub_entity))
             elif receipt.receipt_type == ReceiptType.SECURITY_DEPOSIT:
                 dep = config.security_deposit_account
                 if not dep:

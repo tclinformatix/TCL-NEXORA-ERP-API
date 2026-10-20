@@ -4,9 +4,56 @@ from inventory_management.manage_material_recieve.serializers.grn_line_serialize
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 from ..utils.grn_approval_service import GRNApprovalService
 
+def _shop_label(grn):
+    """What to show where the one supplier's name used to be.
+
+    An employee-settled receipt has no supplier: it names the shops its lines
+    were bought from, collapsing to a count past two.
+    """
+    po = grn.purchase_order
+    if po is None:
+        return None
+    if po.supplier_id:
+        return po.supplier.supplier_name
+    names = list(dict.fromkeys(
+        n for n in grn.line_items.values_list(
+            'po_line_item__challan__supplier__supplier_name', flat=True,
+        ) if n
+    ))
+    if not names:
+        return None
+    if len(names) <= 2:
+        return ' + '.join(names)
+    return f'{len(names)} local shops'
+
+
+def _shop_challans(grn):
+    """The shop bills this receipt's lines belong to, de-duplicated and ordered."""
+    po = grn.purchase_order
+    if po is None or po.supplier_id:
+        return []
+    rows, seen = [], set()
+    for line in grn.line_items.select_related('po_line_item__challan__supplier').all():
+        bill = line.po_line_item.challan if line.po_line_item_id else None
+        if bill is None or bill.pk in seen:
+            continue
+        seen.add(bill.pk)
+        rows.append({
+            'id': str(bill.pk),
+            'shop': bill.supplier.supplier_name,
+            'shop_id': str(bill.supplier_id),
+            'challan_no': bill.challan_no,
+            'invoice_no': bill.invoice_no,
+            'document_no': bill.document_no,
+            'challan_date': bill.challan_date,
+        })
+    return rows
+
+
 class GRNListSerializer(serializers.ModelSerializer):
-    supplier_name = serializers.CharField(
-        source='purchase_order.supplier.supplier_name', read_only=True, default=None
+    supplier_name = serializers.SerializerMethodField()
+    settlement_mode = serializers.CharField(
+        source='purchase_order.settlement_mode', read_only=True, default=None
     )
     po_no = serializers.CharField(source='purchase_order.po_no', read_only=True, default=None)
     requisition_no = serializers.CharField(source='requisition.requisition_no', read_only=True, default=None)
@@ -20,7 +67,7 @@ class GRNListSerializer(serializers.ModelSerializer):
             'id', 'grn_no', 'status', 'source_type',
             'purchase_order', 'po_no',
             'requisition', 'requisition_no',
-            'supplier_name',
+            'supplier_name', 'settlement_mode',
             'warehouse', 'warehouse_name',
             'challan_no', 'receive_date',
             'received_by_name',
@@ -31,14 +78,23 @@ class GRNListSerializer(serializers.ModelSerializer):
             'created_at',
         ]
 
+    def get_supplier_name(self, obj):
+        return _shop_label(obj)
+
     def get_line_count(self, obj):
         return obj.line_items.count()
 
 
 class GRNDetailSerializer(serializers.ModelSerializer):
-    supplier_name = serializers.CharField(
-        source='purchase_order.supplier.supplier_name', read_only=True, default=None
+    supplier_name = serializers.SerializerMethodField()
+    settlement_mode = serializers.CharField(
+        source='purchase_order.settlement_mode', read_only=True, default=None
     )
+    settlement_employee_name = serializers.CharField(
+        source='purchase_order.settlement_employee.employee_full_name',
+        read_only=True, default=None,
+    )
+    challans = serializers.SerializerMethodField()
     supplier_id = serializers.UUIDField(
         source='purchase_order.supplier.id', read_only=True, default=None
     )
@@ -73,6 +129,13 @@ class GRNDetailSerializer(serializers.ModelSerializer):
 
     line_items = GRNLineDetailSerializer(many=True, read_only=True)
     status_display = serializers.CharField(source='get_status_display', read_only=True)
+
+    def get_supplier_name(self, obj):
+        return _shop_label(obj)
+
+    def get_challans(self, obj):
+        return _shop_challans(obj)
+
     can_submit = serializers.SerializerMethodField()
     can_reverse = serializers.SerializerMethodField()
     signatory_details = serializers.SerializerMethodField()
@@ -90,6 +153,7 @@ class GRNDetailSerializer(serializers.ModelSerializer):
             'requisition', 'requisition_no', 'requisition_project',
             'po_requisition_detail',
             'supplier_id', 'supplier_name',
+            'settlement_mode', 'settlement_employee_name', 'challans',
             'warehouse', 'warehouse_name', 'warehouse_code',
             'challan_no', 'receive_date',
             'transport_cost_currency', 'transport_cost_exchange_rate',

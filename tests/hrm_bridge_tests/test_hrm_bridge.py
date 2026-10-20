@@ -167,6 +167,62 @@ class ClosedTasksRefuseActionTests(HRMBridgeTestCase):
             ERPSignatoryApproval.override_reject(self.snapshot, self.first)
 
 
+class HRMVetoesApprovalTests(HRMBridgeTestCase):
+    """HRM can refuse an approval of its own task — e.g. an advance whose salary is paid."""
+
+    REASON = "The salary for June 2026 has already been disbursed."
+
+    def setUp(self):
+        super().setUp()
+        from system_manager.signatory_layer.models import ERPSignatoryEngine
+        ERPSignatoryEngine.objects.create(
+            company=self.company, task_content_type=self.content_type, task_type=self.task_type,
+        )
+        self.approval = self._layer(1, self.first)
+        for patcher in (mock.patch('hrm_bridge.utils.HRMServiceClient'),
+                        mock.patch.object(ERPSignatoryApproval, 'notify_current_layer')):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        import hrm_bridge.utils
+        self.client_class = hrm_bridge.utils.HRMServiceClient
+
+    def _hrm_answers(self, body):
+        self.client_class.return_value.post.return_value = mock.Mock(json=lambda: body)
+
+    def test_a_refused_layer_approval_raises_hrms_reason(self):
+        self._hrm_answers({'allowed': False, 'reason': self.REASON})
+
+        with self.assertRaisesMessage(ValidationError, self.REASON):
+            self.approval.approve(self.first)
+        self.approval.refresh_from_db()
+        self.assertEqual(self.approval.status, 'Pending')
+        endpoint, payload = self.client_class.return_value.post.call_args.args
+        self.assertEqual(endpoint, bridge.APPROVAL_PRECHECK_ENDPOINT)
+        self.assertEqual(payload, {'task_type': 'employee_loan', 'hrm_object_id': '7'})
+
+    def test_a_refused_override_raises_hrms_reason(self):
+        self._hrm_answers({'allowed': False, 'reason': self.REASON})
+
+        with self.assertRaisesMessage(ValidationError, self.REASON):
+            ERPSignatoryApproval.override_approve(self.snapshot, self.first)
+
+    @mock.patch('hrm_bridge.utils.notify_hrm')
+    def test_an_allowed_approval_goes_through(self, _notify):
+        self._hrm_answers({'allowed': True, 'reason': ''})
+
+        self.approval.approve(self.first)
+        self.approval.refresh_from_db()
+        self.assertEqual(self.approval.status, 'Approved')
+
+    @mock.patch('hrm_bridge.utils.notify_hrm')
+    def test_an_unreachable_hrm_does_not_block_approval(self, _notify):
+        self.client_class.return_value.post.return_value = None
+
+        self.approval.approve(self.first)
+        self.approval.refresh_from_db()
+        self.assertEqual(self.approval.status, 'Approved')
+
+
 class NotifyHRMRetryTests(TestCase):
 
     def setUp(self):

@@ -38,13 +38,32 @@ def load_purchase_orders(ctx):
     """POs this company may still receive against."""
     from procurement.purchase_order.models import PurchaseOrder
 
-    return [
-        {'code': po_no, 'name': f'{supplier or "—"} · {status}'}
-        for po_no, supplier, status in PurchaseOrder.objects
+    rows = []
+    for po in (
+        PurchaseOrder.objects
         .filter(company_id=ctx.company_id, status__in=GRN_ALLOWED_PO_STATUSES)
+        .select_related('supplier', 'settlement_employee')
+        .prefetch_related('shop_bills__supplier')
         .order_by('-created_at')
-        .values_list('po_no', 'supplier__supplier_name', 'status')
-    ]
+    ):
+        if po.supplier_id:
+            who = po.supplier.supplier_name
+        else:
+            # An employee purchase has no supplier: say who paid and how many shops,
+            # so a multi-supplier file can be checked against the right PO.
+            shops = list(dict.fromkeys(
+                b.supplier.supplier_name for b in po.shop_bills.all()
+            ))
+            buyer = getattr(po.settlement_employee, 'employee_full_name', 'employee')
+            if len(shops) == 1:
+                who = f'{shops[0]} (paid by {buyer})'
+            else:
+                who = f'{len(shops)} local shops (paid by {buyer})'
+        rows.append({
+            'code': po.po_no,
+            'name': f'{who or "—"} · {po.settlement_mode} · {po.status}',
+        })
+    return rows
 
 
 def load_po_lines(ctx):
@@ -57,7 +76,8 @@ def load_po_lines(ctx):
     from procurement.purchase_order.models import PurchaseOrderLineItems
 
     rows = []
-    for line_no, sku, name, ordered, received, po_no in (
+    for (line_no, sku, name, ordered, received, po_no,
+         shop, challan_no, invoice_no) in (
         PurchaseOrderLineItems.objects
         .filter(
             purchase_order__company_id=ctx.company_id,
@@ -67,15 +87,22 @@ def load_po_lines(ctx):
         .values_list(
             'line_no', 'item__sku', 'item__name',
             'ordered_quantity', 'received_quantity', 'purchase_order__po_no',
+            'challan__supplier__supplier_name', 'challan__challan_no', 'challan__invoice_no',
         )
     ):
         remaining = (ordered or _ZERO) - (received or _ZERO)
         if remaining <= _ZERO:
             continue
+        # The shop and its document number, so the uploader can see which challan a
+        # line belongs to without opening the purchase.
+        document = challan_no or invoice_no or ''
+        shop_part = f'  [{shop} · {document}]' if shop else ''
         rows.append({
             'code': str(line_no),
-            'name': f'{sku} — {name}  (remaining {remaining:g})',
+            'name': f'{sku} — {name}  (remaining {remaining:g}){shop_part}',
             'po_no': po_no,
+            'shop': shop or '',
+            'challan_no': document,
         })
     return rows
 

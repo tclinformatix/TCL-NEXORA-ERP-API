@@ -60,8 +60,10 @@ class PurchaseOrderViewSet(viewsets.ViewSet):
                 'requisition', 'supplier', 'source_rfq',
                 'purchase_currency', 'exchange_currency',
                 'terms_and_conditions', 'purchaser',
-                'created_by', 'last_updated_by', 'approved_by',
-            ).prefetch_related('line_items').get(pk=pk), None
+                'created_by', 'last_updated_by', 'approved_by', 'settlement_employee',
+            ).prefetch_related(
+                'line_items', 'line_items__challan__supplier', 'shop_bills__supplier',
+            ).get(pk=pk), None
         except PurchaseOrder.DoesNotExist:
             return None, 'Purchase Order not found.'
 
@@ -92,7 +94,8 @@ class PurchaseOrderViewSet(viewsets.ViewSet):
                 'date_from': request.query_params.get('date_from'),
                 'date_to': request.query_params.get('date_to'),
                 'search':request.query_params.get('search'),
-                'po_creation_type':request.query_params.get('po_creation_type')
+                'po_creation_type':request.query_params.get('po_creation_type'),
+                'settlement_mode': request.query_params.get('settlement_mode'),
             }.items() if v is not None}
 
             queryset = self.utils.fetch_pos(params)
@@ -221,6 +224,52 @@ class PurchaseOrderViewSet(viewsets.ViewSet):
         if error:
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
         return self.utils.assign_supplier_to_po(po, request.data)
+
+    # ── Shop bills (employee-settled purchases) ───────────────────────────────
+
+    @require_hrm_permission('purchase-order', 'update')
+    @action(detail=True, methods=['POST'], url_path='shop-bills/add',
+            permission_classes=[IsAuthenticated])
+    def add_shop_bill(self, request, pk=None):
+        """Add one shop's bill to a DRAFT/REJECTED employee-settled purchase.
+
+        Body: supplier_id (uuid, required), challan_no and/or invoice_no
+        (one required), challan_date, remarks.
+        """
+        po, error = self._get_po(pk)
+        if error:
+            return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
+        return self.utils.add_shop_bill(po, request.data)
+
+    @require_hrm_permission('purchase-order', 'update')
+    @action(detail=True, methods=['PUT', 'PATCH'], url_path='shop-bills/(?P<shop_bill_id>[^/.]+)/update',
+            permission_classes=[IsAuthenticated])
+    def update_shop_bill(self, request, pk=None, shop_bill_id=None):
+        """Correct a shop bill's shop, challan/invoice number or date."""
+        po, error = self._get_po(pk)
+        if error:
+            return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
+        return self.utils.update_shop_bill(po, shop_bill_id, request.data)
+
+    @require_hrm_permission('purchase-order', 'update')
+    @action(detail=True, methods=['DELETE'], url_path='shop-bills/(?P<shop_bill_id>[^/.]+)/delete',
+            permission_classes=[IsAuthenticated])
+    def delete_shop_bill(self, request, pk=None, shop_bill_id=None):
+        """Remove a shop bill that no item line points at."""
+        po, error = self._get_po(pk)
+        if error:
+            return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
+        return self.utils.delete_shop_bill(po, shop_bill_id)
+
+    @require_hrm_permission('purchase-order', 'view')
+    @action(detail=True, methods=['GET'], url_path='employee-settlement',
+            permission_classes=[IsAuthenticated])
+    def employee_settlement(self, request, pk=None):
+        """Per-shop figures, receipt vouchers, payments and the buyer's balance."""
+        po, error = self._get_po(pk)
+        if error:
+            return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
+        return self.utils.get_employee_settlement(po)
 
     # ── Cancel ────────────────────────────────────────────────────────────────
 

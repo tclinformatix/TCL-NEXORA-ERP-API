@@ -62,6 +62,18 @@ class Payment(models.Model):
     payee_subsidiary_entity = models.ForeignKey(
         SubsidiaryEntity, null=True, blank=True, on_delete=models.PROTECT, related_name='payments')
     payee_name = models.CharField(max_length=200, blank=True, default="")
+    # EMPLOYEE payments: the employee being paid (an advance for a cash purchase, or
+    # the reimbursement afterwards). Resolves to their sub-ledger party.
+    payee_employee = models.ForeignKey(
+        EmployeeModelSnapshot, null=True, blank=True, on_delete=models.PROTECT,
+        related_name='received_payments',
+        help_text='Employee being paid. Required for an EMPLOYEE payment.')
+    # Traceability only — the employee purchase account is a running balance, not
+    # open-item matched, so this never reserves or settles anything.
+    related_purchase_order = models.ForeignKey(
+        'procurement.PurchaseOrder', null=True, blank=True, on_delete=models.PROTECT,
+        related_name='employee_settlement_payments',
+        help_text='Purchase this payment relates to (traceability; no open-item matching).')
 
     # Bank + method
     bank_account = models.ForeignKey(BankAccount, on_delete=models.PROTECT, related_name='payments')

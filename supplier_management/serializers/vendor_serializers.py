@@ -41,6 +41,7 @@ class VendorListSerializer(serializers.ModelSerializer):
             'country',
             'is_a_foreign_supplier',
             'is_active',
+            'is_local_shop',
             'type_codes',
             'created_at',
         ]
@@ -74,6 +75,7 @@ class VendorDetailSerializer(serializers.ModelSerializer):
             'office_address',
             'is_a_foreign_supplier',
             'is_active',
+            'is_local_shop',
             # Bank
             'bank_name',
             'branch_name',
@@ -90,6 +92,50 @@ class VendorDetailSerializer(serializers.ModelSerializer):
             'created_at',
             'updated_at',
         ]
+
+
+# Bank + address are demanded only of a full supplier. A "local shop" is quick-
+# added from a purchase form with nothing but a name, and clearing
+# `is_local_shop` is the upgrade — which is exactly when these become required.
+_FULL_SUPPLIER_REQUIRED_FIELDS = (
+    ('office_address', 'Office address'),
+    ('bank_name', 'Bank name'),
+    ('branch_name', 'Branch name'),
+    ('account_name', 'Account name'),
+    ('account_no', 'Account number'),
+    ('bank_routing_no', 'Bank routing number'),
+)
+
+
+class _LocalShopRulesMixin:
+    """Requires the full profile unless the vendor is flagged a local shop.
+
+    On a partial update the flag and each field fall back to the stored value,
+    so PATCHing `is_local_shop=False` alone is rejected until the profile is
+    complete.
+    """
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        instance = getattr(self, 'instance', None)
+
+        def current(name):
+            if name in attrs:
+                return attrs[name]
+            return getattr(instance, name, None) if instance is not None else None
+
+        is_local_shop = current('is_local_shop') or False
+        if is_local_shop:
+            return attrs
+
+        missing = {}
+        for field, label in _FULL_SUPPLIER_REQUIRED_FIELDS:
+            value = current(field)
+            if value is None or str(value).strip() == '':
+                missing[field] = f"{label} is required for a full supplier."
+        if missing:
+            raise serializers.ValidationError(missing)
+        return attrs
 
 
 class _NestedTagsMixin(serializers.Serializer):
@@ -125,13 +171,14 @@ _VENDOR_WRITE_FIELDS = [
     'tin_no',
     'bin_no',
     'is_active',
+    'is_local_shop',
     # write-only nested tags (handled by VendorUtils, not by ModelSerializer)
     'type_assignments',
     'capabilities',
 ]
 
 
-class VendorCreateSerializer(_CompanyScopedVendorNameMixin, _NestedTagsMixin, serializers.ModelSerializer):
+class VendorCreateSerializer(_CompanyScopedVendorNameMixin, _LocalShopRulesMixin, _NestedTagsMixin, serializers.ModelSerializer):
     """Create serializer. Accepts ``vendor_name`` (mapped to ``supplier_name``)
     plus optional nested ``type_assignments`` / ``capabilities``."""
     vendor_name = serializers.CharField(source='supplier_name', max_length=200)
@@ -146,7 +193,7 @@ class VendorCreateSerializer(_CompanyScopedVendorNameMixin, _NestedTagsMixin, se
         return value
 
 
-class VendorUpdateSerializer(_CompanyScopedVendorNameMixin, _NestedTagsMixin, serializers.ModelSerializer):
+class VendorUpdateSerializer(_CompanyScopedVendorNameMixin, _LocalShopRulesMixin, _NestedTagsMixin, serializers.ModelSerializer):
     """Update serializer (partial supported)."""
     vendor_name = serializers.CharField(source='supplier_name', max_length=200, required=False)
 

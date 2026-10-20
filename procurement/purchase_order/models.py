@@ -119,6 +119,18 @@ class PurchaseOrderStatusChoices(models.TextChoices):
     CLOSED = 'CLOSED', 'Closed'
 
 
+class PurchaseOrderSettlementMode(models.TextChoices):
+    """Who the company settles this purchase with.
+
+    SUPPLIER is every PO that existed before: one listed supplier, bought on
+    credit, settled through a vendor bill. EMPLOYEE is a Direct Purchase an
+    employee paid cash for at one or more local shops — the shops carry no
+    payable at all, and the single accounting party is the employee.
+    """
+    SUPPLIER = 'SUPPLIER', 'Supplier (on credit)'
+    EMPLOYEE = 'EMPLOYEE', 'Employee paid cash'
+
+
 class PurchaseOrder(models.Model):
 
     # Primary Key
@@ -162,6 +174,24 @@ class PurchaseOrder(models.Model):
         on_delete=models.PROTECT,
         related_name='purchase_orders'
     )
+
+    # Settlement — see PurchaseOrderSettlementMode. EMPLOYEE purchases leave
+    # `supplier` NULL and name the buyer in `settlement_employee`; the shops are
+    # kept as document detail on `PurchaseOrderChallan`.
+    settlement_mode = models.CharField(
+        max_length=20, null=False, blank=False,
+        choices=PurchaseOrderSettlementMode.choices,
+        default=PurchaseOrderSettlementMode.SUPPLIER,
+        db_default=PurchaseOrderSettlementMode.SUPPLIER,
+        help_text="SUPPLIER: bought on credit from one listed supplier. EMPLOYEE: an employee paid cash at local shops.",
+    )
+    settlement_employee = models.ForeignKey(
+        EmployeeModelSnapshot, null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='employee_settled_purchase_orders',
+        help_text="The employee who paid for this purchase and is settled with (EMPLOYEE mode only).",
+    )
+
     terms_and_conditions = models.ForeignKey(
         TermsandConditions, null=True, blank=True,
         on_delete=models.PROTECT,
@@ -292,13 +322,42 @@ class PurchaseOrder(models.Model):
             models.Index(fields=['expected_delivery_date']),
         ]
 
+    @property
+    def is_employee_settled(self):
+        return self.settlement_mode == PurchaseOrderSettlementMode.EMPLOYEE
+
     def clean(self):
         """
         Business-layer validations:
         - Supplier is required once the PO reaches PENDING_APPROVAL (before approval).
         - Direct POs (no source_rfq) must always have a supplier.
+        - EMPLOYEE-settled POs carry no supplier at all; the buyer is the party.
         """
         errors = {}
+
+        if self.is_employee_settled:
+            # The supplier rules above are deliberately skipped: there is no one
+            # supplier, and the shops are never an accounting party.
+            if self.po_creation_mode != 'direct':
+                errors['settlement_mode'] = (
+                    'Only a Direct Purchase can be settled with an employee.'
+                )
+            if not self.settlement_employee_id:
+                errors['settlement_employee'] = (
+                    'The employee who paid for the purchase is required.'
+                )
+            if self.supplier_id:
+                errors['supplier'] = (
+                    'An employee-settled purchase must not carry a supplier; '
+                    'record each shop as a shop bill instead.'
+                )
+            if self.advance_recovery_percent:
+                errors['advance_recovery_percent'] = (
+                    'Advance recovery applies to supplier purchases only.'
+                )
+            if errors:
+                raise ValidationError(errors)
+            return
 
         if self.status == PurchaseOrderStatusChoices.PENDING_APPROVAL:
             if not self.supplier_id:
@@ -377,6 +436,79 @@ class PurchaseOrder(models.Model):
         return f"PO: {self.po_no} | Supplier: {supplier_name} | Status: {self.get_status_display()}"
 
 
+class PurchaseOrderChallan(models.Model):
+    """One shop's bill inside a purchase — the "shop bill".
+
+    An employee who buys cash items for the company comes back with several
+    challans or cash memos, one per shop. Each becomes a row here and the PO
+    lines point at the row they were bought under. This is document detail
+    only: the shop never carries a payable, and no voucher line is tagged to it.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+
+    purchase_order = models.ForeignKey(
+        PurchaseOrder, null=False, blank=False,
+        on_delete=models.CASCADE,
+        related_name='shop_bills',
+    )
+    supplier = models.ForeignKey(
+        Supplier, null=False, blank=False,
+        on_delete=models.PROTECT,
+        related_name='purchase_order_challans',
+        help_text="The shop the items were bought from (often a quick-added local shop).",
+    )
+
+    challan_no = models.CharField(max_length=100, null=True, blank=True)
+    invoice_no = models.CharField(max_length=100, null=True, blank=True)
+    challan_date = models.DateField(null=True, blank=True)
+    remarks = models.TextField(null=True, blank=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    created_by = models.ForeignKey(
+        EmployeeModelSnapshot, null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='created_po_challans',
+    )
+
+    class Meta:
+        verbose_name = 'Purchase Order Shop Bill'
+        verbose_name_plural = 'Purchase Order Shop Bills'
+        ordering = ['purchase_order', 'created_at', 'id']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['purchase_order', 'supplier', 'challan_no', 'invoice_no'],
+                name='uniq_po_shop_bill_document',
+            ),
+        ]
+        indexes = [
+            models.Index(fields=['purchase_order']),
+            models.Index(fields=['supplier']),
+        ]
+
+    @property
+    def document_no(self):
+        """The number a human reads off the paper — challan first, else invoice."""
+        return self.challan_no or self.invoice_no or ''
+
+    def clean(self):
+        if not (self.challan_no or '').strip() and not (self.invoice_no or '').strip():
+            raise ValidationError({
+                'challan_no': 'A challan number or an invoice number is required for each shop bill.',
+            })
+
+    def save(self, *args, **kwargs):
+        # Empty strings and NULL must not both be storable, or the uniqueness
+        # constraint stops catching the same bill entered twice.
+        self.challan_no = (self.challan_no or '').strip() or None
+        self.invoice_no = (self.invoice_no or '').strip() or None
+        self.full_clean()
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"{self.supplier.supplier_name} — {self.document_no}"
+
+
 class PurchaseOrderLineItems(models.Model):
 
     # Parent PO
@@ -406,6 +538,14 @@ class PurchaseOrderLineItems(models.Model):
         on_delete=models.PROTECT,
         related_name='generated_po_lines',
         help_text="ComparisonLineAward that originated this PO line (CS-generated POs only)"
+    )
+
+    # Which shop bill this line was bought under (EMPLOYEE-settled purchases).
+    challan = models.ForeignKey(
+        PurchaseOrderChallan, null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='line_items',
+        help_text="Shop bill this line belongs to; required on an employee-settled purchase.",
     )
 
     # Item

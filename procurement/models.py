@@ -19,7 +19,9 @@ from procurement.terms_and_conditions.models import TermsandConditions  # noqa: 
 from procurement.purchase_order.models import (  # noqa: F401
     RequisitionRaisedForPO,
     PurchaseOrderStatusChoices,
+    PurchaseOrderSettlementMode,
     PurchaseOrder,
+    PurchaseOrderChallan,
     PurchaseOrderLineItems,
     PurchaseOrderAdjustmentDirection,
     PurchaseOrderAdjustment,

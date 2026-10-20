@@ -164,6 +164,10 @@ class VendorAdvanceService:
                 "between them. Pay the advance as its own payment.")
         po = payment.advance_purchase_order
         if po is not None:
+            if po.is_employee_settled:
+                raise ValidationError(
+                    f"PO {po.po_no} is paid in cash by an employee, so there is no supplier to "
+                    "advance money to. Advance the employee with an EMPLOYEE payment instead.")
             if po.supplier_id and str(po.supplier_id) != str(payment.supplier_id):
                 raise ValidationError(f"PO {po.po_no} is with a different supplier.")
             if str(po.company_id) != str(payment.company_id):

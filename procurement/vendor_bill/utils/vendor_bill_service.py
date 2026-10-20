@@ -296,6 +296,13 @@ class VendorBillService:
         except PurchaseOrder.DoesNotExist:
             raise ValidationError('Purchase Order not found.')
 
+        if po.is_employee_settled:
+            raise ValidationError(
+                f'Purchase Order {po.po_no} was paid in cash by '
+                f'{getattr(po.settlement_employee, "employee_full_name", "an employee")} and is '
+                'settled with them, not billed by a supplier. Reimburse the employee with an '
+                'EMPLOYEE payment instead.'
+            )
         if not po.supplier_id:
             raise ValidationError('Purchase Order has no supplier assigned.')
 

@@ -48,6 +48,15 @@ class PaymentPostingService:
     def _resolve_ap_account(self, payment, config):
         if payment.ap_account_id:
             return payment.ap_account
+        if payment.payment_type == PaymentType.EMPLOYEE:
+            from procurement.purchase_payable.models import ProcurementAccountingConfig
+            proc = ProcurementAccountingConfig.objects.filter(company=payment.company).first()
+            acc = (proc.employee_purchase_account if proc else None)
+            if not acc:
+                raise ValidationError(
+                    "No employee purchase account: set "
+                    "ProcurementAccountingConfig.employee_purchase_account, or pass ap_account.")
+            return acc
         if payment.payment_type == PaymentType.VENDOR:
             # Real AP from procurement config.
             from procurement.purchase_payable.models import ProcurementAccountingConfig
@@ -70,6 +79,11 @@ class PaymentPostingService:
             return self._resolver.resolve_subsidiary_entity(
                 company=payment.company, entity_type=SubsidiaryEntityType.SUPPLIER,
                 obj=payment.supplier)
+        if payment.payee_employee_id:
+            from accounting.payroll_accounting.utils.employee_subsidiary_resolver import (
+                get_employee_subsidiary,
+            )
+            return get_employee_subsidiary(payment.company, payment.payee_employee)
         return None
 
     @staticmethod
@@ -166,7 +180,14 @@ class PaymentPostingService:
             raise ValidationError("Net cash amount must be greater than zero.")
 
         ap_account = self._resolve_ap_account(payment, config)
-        sub_entity = self._supplier_entity(payment) if payment.payment_type == PaymentType.VENDOR else None
+        # Tag the party for an employee payment too: the employee purchase account
+        # carries a REQUIRED employee sub-ledger policy, which would otherwise
+        # reject the voucher.
+        sub_entity = (
+            self._supplier_entity(payment)
+            if payment.payment_type in (PaymentType.VENDOR, PaymentType.EMPLOYEE)
+            else None
+        )
 
         # Direct method: cheque payments credit Bank at post, exactly like a bank transfer.
         # The uncleared cheque is a bank-reconciliation item (tracked by cheque status), not a

@@ -33,6 +33,34 @@ logger = logging.getLogger(__name__)
 _ZERO = Decimal('0')
 
 
+def _resolve_challan(po, payload, *, required, current=None):
+    """Which shop bill does this line belong to?
+
+    Returns `(challan_id, error)`. On an employee-settled purchase every line
+    must name one of that purchase's own shop bills — a single-shop purchase is
+    allowed to leave it out, since there is only one answer.
+    """
+    if not po.is_employee_settled:
+        if payload.get('challan_id'):
+            return None, 'Shop bills exist only on an employee-settled purchase.'
+        return None, None
+
+    if 'challan_id' in payload:
+        challan_id = payload.get('challan_id') or None
+    else:
+        challan_id = current
+
+    if challan_id is None and required:
+        bills = list(po.shop_bills.values_list('id', flat=True))
+        if len(bills) == 1:
+            return bills[0], None
+        return None, 'challan_id is required: name the shop bill this item was bought under.'
+
+    if challan_id is not None and not po.shop_bills.filter(pk=challan_id).exists():
+        return None, 'challan_id must name one of this purchase\'s shop bills.'
+    return challan_id, None
+
+
 def _line_amounts(data, label):
     """Parse a line payload's amount fields; absent ones default to zero (as before)."""
     return {
@@ -183,6 +211,10 @@ class PurchaseOrderLineItemUtils:
                         status=STATUS.HTTP_400_BAD_REQUEST,
                     )
 
+        challan_id, challan_error = _resolve_challan(po, payload, required=True)
+        if challan_error:
+            return Response({'error': challan_error}, status=STATUS.HTTP_400_BAD_REQUEST)
+
         employee = self._get_employee_snapshot()
         try:
             po = PurchaseOrder.objects.select_for_update().get(pk=po.pk)
@@ -191,6 +223,7 @@ class PurchaseOrderLineItemUtils:
             line_item = PurchaseOrderLineItems(
                 purchase_order=po,
                 line_no=line_no,
+                challan_id=challan_id,
                 item_id=item_id,
                 description=payload.get('description', ''),
                 order_unit_id=order_unit_id,
@@ -271,6 +304,10 @@ class PurchaseOrderLineItemUtils:
             if item.get('ordered_quantity') is None:
                 item_errors.append('ordered_quantity is required.')
 
+            _, challan_error = _resolve_challan(po, item, required=True)
+            if challan_error:
+                item_errors.append(challan_error)
+
             tagged_req_line_id = item.get('tagged_requisition_line_id')
             if is_requisition_based:
                 if not tagged_req_line_id:
@@ -296,9 +333,11 @@ class PurchaseOrderLineItemUtils:
             # lines 1..N-1 saved (the handler below returns a 400 without rolling back).
             new_lines = []
             for offset, item in enumerate(items):
+                challan_id, _ = _resolve_challan(po, item, required=True)
                 new_lines.append(PurchaseOrderLineItems(
                     purchase_order=po,
                     line_no=line_no + offset,
+                    challan_id=challan_id,
                     item_id=item['item_id'],
                     description=item.get('description', ''),
                     order_unit_id=item['order_unit_id'],
@@ -384,6 +423,17 @@ class PurchaseOrderLineItemUtils:
                         if val != getattr(line_item, field):
                             changed_fields.add(field)
                     setattr(line_item, field, val)
+
+            # A line can be moved to another of this purchase's shop bills — the
+            # buyer sorts the receipts out after typing the items in.
+            if 'challan_id' in payload:
+                challan_id, challan_error = _resolve_challan(
+                    line_item.purchase_order, payload, required=True,
+                    current=line_item.challan_id,
+                )
+                if challan_error:
+                    return Response({'error': challan_error}, status=STATUS.HTTP_400_BAD_REQUEST)
+                line_item.challan_id = challan_id
 
             # Tax code FKs (master source of rate + GL routing)
             if 'vat_tax_code_id' in payload:

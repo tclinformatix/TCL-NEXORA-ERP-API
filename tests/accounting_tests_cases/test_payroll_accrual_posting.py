@@ -401,3 +401,25 @@ class AccrualStillBalancesTests(PayrollAccrualBase):
 
         self.assertEqual(entry.pk, again.pk)
         self.assertEqual(total, again_total)
+
+
+class CostCentreFollowsTheHrmRecordTests(PayrollAccrualBase):
+    """HRM sends the location each record was calculated against; ERP charges that one."""
+
+    def test_a_transferred_employee_is_charged_to_the_site_the_record_names(self):
+        # A1's snapshot says Head Office; HRM calculated the record against Site B.
+        row = self._row('A1')
+        row['payroll_location_id'] = self.location_b.reference_id
+        entry, _ = self._post([row])
+
+        self.assertEqual(
+            entry.lines.get(account=self.basic_expense).cost_center_id, self.cc_b.pk,
+        )
+
+    def test_a_row_without_a_location_keeps_the_snapshot_cost_centre(self):
+        """Older HRM payloads carry no location, and must keep posting as they did."""
+        entry, _ = self._post([self._row('A1')])
+
+        self.assertEqual(
+            entry.lines.get(account=self.basic_expense).cost_center_id, self.cc_a.pk,
+        )

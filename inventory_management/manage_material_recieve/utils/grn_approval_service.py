@@ -275,6 +275,11 @@ class GRNApprovalService:
 
         self._validate_approval_preconditions(grn)
 
+        # An employee-settled purchase was paid cash at the counter, so it owes the
+        # buyer, not the shops: no GR-IR leg and no payable record. Everything else
+        # — costing, stock, PO fulfilment, requisition sync — is identical.
+        is_employee_settled = grn.purchase_order.is_employee_settled
+
         # Cost each line once (PO price − discount share ± item-cost adjustment shares + third-
         # party landed cost) and store the snapshot on the line; stock, voucher, payable and the
         # later vendor bill all read that snapshot, so they can't disagree.
@@ -287,9 +292,14 @@ class GRNApprovalService:
 
         # B. GL journal (SUBMITTED → voucher approval queue; attributed to the GRN approver)
         grn.approved_by = approver_employee
-        journal_entry, grn_value_base = self._journal_service.post_grn_journal(
-            grn, landed_unit_costs
-        )
+        if is_employee_settled:
+            journal_entry, grn_value_base = self._journal_service.post_employee_purchase_journal(
+                grn, landed_unit_costs
+            )
+        else:
+            journal_entry, grn_value_base = self._journal_service.post_grn_journal(
+                grn, landed_unit_costs
+            )
 
         # Link journal entry back to ledger entries
         self._stock_service.link_journal_to_ledger_entries(grn, journal_entry)
@@ -297,8 +307,10 @@ class GRNApprovalService:
         # C. Update PO line received quantities + PO status
         self._update_po_fulfillment(grn)
 
-        # D. Create PurchasePayableRecord
-        payable = self._create_payable_record(grn, journal_entry, landed_unit_costs, approver_employee)
+        # D. Create PurchasePayableRecord (supplier-settled purchases only)
+        payable = None
+        if not is_employee_settled:
+            payable = self._create_payable_record(grn, journal_entry, landed_unit_costs, approver_employee)
 
         # E. Finalize GRN
         GoodsReceiptNote.objects.filter(pk=grn.pk).update(
@@ -318,7 +330,7 @@ class GRNApprovalService:
             'GRN %s approved. Value: %s | Journal: %s | Payable: %s',
             grn.grn_no, grn_value_base,
             getattr(journal_entry, 'doc_no', '?'),
-            payable.pk,
+            payable.pk if payable is not None else 'n/a (employee-settled)',
         )
 
     def _execute_requisition_receipt_cascade(self, grn, approver_employee):
@@ -474,8 +486,61 @@ class GRNApprovalService:
         if not has_received:
             errors.append('GRN has no line items with received quantity > 0.')
 
+        if po.is_employee_settled:
+            errors.extend(self._employee_settlement_errors(grn, po))
+
         if errors:
             raise ValidationError(errors)
+
+    def _employee_settlement_errors(self, grn, po):
+        """Everything the employee voucher needs, checked before stock moves.
+
+        The posting engine would otherwise refuse the voucher for a missing
+        account or an untagged sub-ledger line only after the stock ledger had
+        already been written.
+        """
+        from procurement.purchase_payable.models import ProcurementAccountingConfig
+
+        errors = []
+        if not po.settlement_employee_id:
+            errors.append(
+                f'PO {po.po_no} is settled with an employee but names none. '
+                'Set the purchasing employee before approving this receipt.'
+            )
+
+        config = ProcurementAccountingConfig.objects.filter(company=po.company).first()
+        if config is None:
+            errors.append(
+                'No Procurement Accounting Config found for this company. Configure the '
+                'employee purchase account before approving an employee-settled receipt.'
+            )
+        elif not config.employee_purchase_account_id:
+            errors.append(
+                'No employee purchase account configured in Procurement Accounting Config. '
+                'Set employee_purchase_account before approving an employee-settled receipt.'
+            )
+
+        unattributed = [
+            line.line_no for line in grn.line_items.select_related('po_line_item').all()
+            if (line.received_quantity or _ZERO) > _ZERO and line.po_line_item.challan_id is None
+        ]
+        if unattributed:
+            errors.append(
+                'Received line(s) '
+                f"{', '.join(str(n) for n in unattributed)} do not belong to any shop bill, "
+                'so the credit cannot be attributed.'
+            )
+
+        if po.settlement_employee_id:
+            from django.core.exceptions import ValidationError as DjangoValidationError
+            from accounting.payroll_accounting.utils.employee_subsidiary_resolver import (
+                get_employee_subsidiary,
+            )
+            try:
+                get_employee_subsidiary(po.company, po.settlement_employee)
+            except DjangoValidationError as exc:
+                errors.extend(getattr(exc, 'messages', [str(exc)]))
+        return errors
 
     def _validate_reversal_preconditions(self, grn):
         errors = []

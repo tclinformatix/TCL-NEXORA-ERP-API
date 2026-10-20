@@ -67,32 +67,77 @@ class DebitNoteService:
     @transaction.atomic
     def create_for_qc_lines(self, qc, lines, reason_type, employee):
         """
-        Create a single DRAFT Debit Note for a set of QC lines under one reason.
+        Create the DRAFT Debit Note(s) for a set of QC lines under one reason.
 
         RETURN / SCRAP : amount = rejected_qty × quarantine avg unit cost
         PRICE_ADJUSTMENT: amount = line.price_adjustment (value-only, qty 0)
+
+        A supplier purchase produces exactly one note. An employee-settled
+        purchase has a different shop behind each line and no single supplier, so
+        it produces one note per shop — the employee goes back to that shop with
+        that shop's goods. The first note is returned (callers use the side
+        effect, not the value).
         """
         if not lines:
             return None
 
         grn = qc.grn
         po = grn.purchase_order
+
+        if po is not None and po.is_employee_settled:
+            groups = {}
+            for line in lines:
+                grn_line = line.grn_line
+                po_line = grn_line.po_line_item if grn_line is not None else None
+                shop_id = po_line.challan.supplier_id if (po_line and po_line.challan_id) else None
+                groups.setdefault(shop_id, []).append(line)
+            notes = [
+                self._create_qc_debit_note(qc, group, reason_type, employee, shop_id=shop_id)
+                for shop_id, group in groups.items()
+            ]
+            return notes[0] if notes else None
+
+        return self._create_qc_debit_note(qc, lines, reason_type, employee)
+
+    def _create_qc_debit_note(self, qc, lines, reason_type, employee, shop_id=None):
+        grn = qc.grn
+        po = grn.purchase_order
         payable = getattr(grn, 'payable_record', None)
         warehouse = grn.warehouse
         is_price_adjustment = reason_type == DebitNoteReasonType.PRICE_ADJUSTMENT
+
+        supplier_id = shop_id if shop_id is not None else (po.supplier_id if po else None)
+        if supplier_id is None:
+            raise ValidationError(
+                'This rejection cannot be attributed to a shop: the receipt line does not '
+                'belong to any shop bill.'
+            )
+
+        if payable is not None:
+            currency = payable.currency
+            exchange_rate = payable.exchange_rate
+            ap_account = payable.ap_account
+        else:
+            # An employee-settled purchase has no payable: the money is recovered
+            # from the shop by the buyer, against the employee purchase account.
+            from procurement.purchase_payable.models import ProcurementAccountingConfig
+            config = ProcurementAccountingConfig.objects.filter(company=qc.company).first()
+            currency = po.purchase_currency if po else None
+            exchange_rate = (po.exchange_rate if po else None) or Decimal('1')
+            ap_account = config.employee_purchase_account if config else None
 
         debit_note = ProcurementDebitNote(
             company=qc.company,
             grn=grn,
             qc_inspection=qc,
             purchase_order=po,
-            supplier=po.supplier,
+            supplier_id=supplier_id,
             purchase_payable=payable,
             reason_type=reason_type,
-            currency=payable.currency if payable else None,
-            exchange_rate=payable.exchange_rate if payable else Decimal('1'),
+            currency=currency,
+            exchange_rate=exchange_rate,
             status=DebitNoteStatus.DRAFT,
-            ap_account=payable.ap_account if payable else None,
+            ap_account=ap_account,
             is_system_created=True,
             created_by=employee,
             last_updated_by=employee,
@@ -259,9 +304,14 @@ class DebitNoteService:
                     line.qc_line, line.line_total or _ZERO, approver)
             line_values[str(line.pk)] = value
 
-        # B. Split each supplier claim between GR-IR (not yet billed) and AP (already billed)
+        # B. Split each supplier claim between GR-IR (not yet billed) and AP (already billed).
+        #    An employee-settled purchase has neither: nothing was billed and no
+        #    payable exists, so the whole claim goes against the buyer's account
+        #    and the split step is skipped entirely.
+        po = debit_note.purchase_order
+        is_employee_settled = po is not None and po.is_employee_settled
         splits = {}
-        if reason != DebitNoteReasonType.SCRAP:
+        if reason != DebitNoteReasonType.SCRAP and not is_employee_settled:
             from procurement.purchase_debit_note.utils.debit_note_split import split_debit_note_line
             for line in debit_note.line_items.select_related('grn_line__po_line_item__purchase_order').all():
                 value = line_values.get(str(line.pk))
@@ -280,7 +330,7 @@ class DebitNoteService:
 
         # D. The receipt's open GR-IR shrinks by the unbilled part; bills by the credit on theirs.
         #    Scrap is an internal loss: the supplier is owed exactly as before.
-        if reason != DebitNoteReasonType.SCRAP:
+        if reason != DebitNoteReasonType.SCRAP and not is_employee_settled:
             self._reduce_payable(debit_note, sum((s['clearing'] for s in splits.values()), _ZERO))
             self._credit_bills(splits)
 

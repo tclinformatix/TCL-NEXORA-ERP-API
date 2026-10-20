@@ -32,15 +32,15 @@ class Vendor(models.Model):
     email=models.EmailField(null=True,blank=True)
     representative=models.CharField(null=True,blank=True,max_length=50)
     country=models.CharField(null=True,blank=True,max_length=50)
-    office_address=models.TextField(null=False,blank=False)
+    office_address=models.TextField(null=False,blank=True,default='')
     is_a_foreign_supplier=models.BooleanField(null=False,blank=False,default=False)
 
     # Vendor Bank account information
-    bank_name=models.CharField(null=False,blank=False,max_length=200)
-    branch_name=models.CharField(null=False,blank=False,max_length=200)
-    account_name=models.CharField(null=False,blank=False,max_length=150)
-    account_no=models.CharField(null=False,blank=False,max_length=100)
-    bank_routing_no=models.CharField(null=False,blank=False,max_length=50)
+    bank_name=models.CharField(null=False,blank=True,max_length=200,default='')
+    branch_name=models.CharField(null=False,blank=True,max_length=200,default='')
+    account_name=models.CharField(null=False,blank=True,max_length=150,default='')
+    account_no=models.CharField(null=False,blank=True,max_length=100,default='')
+    bank_routing_no=models.CharField(null=False,blank=True,max_length=50,default='')
 
     # business information
     tin_no=models.CharField(null=True,blank=True,max_length=100)
@@ -56,6 +56,13 @@ class Vendor(models.Model):
 
     # Soft-delete / lifecycle flag (added with the vendor redesign).
     is_active=models.BooleanField(null=False,blank=False,default=True)
+
+    # A "local shop" is a lightweight vendor quick-added from a purchase form
+    # (e.g. the hardware shop an employee bought cash items from). Bank details
+    # and address are not demanded while this is True; clearing the flag forces
+    # a complete profile through the vendor serializer, which is the "upgrade
+    # to full supplier" path.
+    is_local_shop=models.BooleanField(null=False,blank=False,default=False)
 
     created_at=models.DateTimeField(null=False,blank=False,auto_now_add=True)
     updated_at=models.DateTimeField(null=True,blank=True,auto_now=True)
