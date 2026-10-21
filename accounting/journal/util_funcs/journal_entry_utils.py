@@ -553,6 +553,13 @@ class JournalEntryUtils:
             previous_data=JournalEntrySerializer(entry,context={'request':self.request}).data
             # Only draft, submitted entries can be archived.
             if entry.status.lower() in ['draft','submitted','resubmitted']:
+                from accounting.payroll_accounting.utils.posting_reversal_service import (
+                    assert_accrual_reversible,
+                )
+                try:
+                    assert_accrual_reversible(entry)
+                except ValidationError as e:
+                    return False, ' '.join(e.messages)
                 entry.status='ARCHIVED'
                 entry.save()
                 changed_data=JournalEntrySerializer(entry,context={'request':self.request}).data
@@ -576,6 +583,13 @@ class JournalEntryUtils:
             SystemManager._check_user_company_permission(self.user_companies,entry.company.id)
             if entry.status.lower() != 'posted':
                 return False, f"Only posted voucher entries can be reversed"
+            from accounting.payroll_accounting.utils.posting_reversal_service import (
+                assert_accrual_reversible,
+            )
+            try:
+                assert_accrual_reversible(entry)
+            except ValidationError as e:
+                return False, ' '.join(e.messages)
             previous_data=JournalEntrySerializer(entry,context={'request':self.request}).data
             data = self.request.data
             reversal_date = data.get('reversal_date')

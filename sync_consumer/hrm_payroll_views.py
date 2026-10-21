@@ -38,7 +38,7 @@ from django.db import DatabaseError, IntegrityError, transaction
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_exempt
 from rest_framework import status as STATUS
-from rest_framework.exceptions import ValidationError as DRFValidationError
+from rest_framework.exceptions import APIException, ValidationError as DRFValidationError
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -49,7 +49,11 @@ from system_manager.error_flattener import flatten_error
 from accounting.bank_management.models import BankAccount, BankAccountStatus
 from accounting.models import JournalEntry
 from accounting.payroll_accounting.models import PayrollAccountingConfig
-from accounting.payroll_accounting.utils.config_resolver import build_config_status
+from accounting.payroll_accounting.utils.config_resolver import (
+    build_config_status, find_unassigned_employees, get_payroll_config, pin_payroll_locations,
+)
+from accounting.payroll_accounting.utils.employee_subsidiary_resolver import get_employees_by_id
+from snapshot.models import EmployeeModelSnapshot
 from accounting.payroll_accounting.utils.employee_advance_posting_service import (
     post_employee_advance_disbursement,
     post_employee_advance_disbursement_batch,
@@ -72,7 +76,12 @@ from accounting.payroll_accounting.utils.posting_reversal_service import (
     reverse_payroll_voucher,
 )
 from accounting.payroll_accounting.utils.posting_support import entry_debit_total
+from accounting.payroll_accounting.utils.payroll_cost_center_reclass_service import (
+    NothingToPost,
+    post_payroll_cost_center_reclass,
+)
 
+from . import instance_pairing
 from .authentication import ServiceAuthentication
 from sync_consumer.authentication import IsVerifiedService
 
@@ -195,6 +204,11 @@ def _unwind_payload(reversal, original):
     return {}
 
 
+class InstanceMismatchRefused(APIException):
+    status_code = STATUS.HTTP_409_CONFLICT
+    default_code = instance_pairing.CODE
+
+
 @method_decorator(csrf_exempt, name='dispatch')
 class HRMPayrollBaseView(APIView):
     authentication_classes = [ServiceAuthentication]
@@ -204,6 +218,25 @@ class HRMPayrollBaseView(APIView):
 
     # Named by the subclass so failures are greppable to one endpoint.
     log_label = 'hrm-payroll'
+
+    def initial(self, request, *args, **kwargs):
+        # After authentication, so only a verified HRM gets to pair with this database.
+        super().initial(request, *args, **kwargs)
+        try:
+            instance_pairing.check_peer(request.headers.get(instance_pairing.HEADER))
+        except instance_pairing.InstanceMismatch as e:
+            logger.error("%s refused: %s", self.log_label, e)
+            raise InstanceMismatchRefused(
+                {'success': False, 'error': str(e), 'code': instance_pairing.CODE})
+
+    def finalize_response(self, request, response, *args, **kwargs):
+        response = super().finalize_response(request, response, *args, **kwargs)
+        # HRM checks this the same way, so an HRM pointed at the wrong ERP finds out too.
+        try:
+            response[instance_pairing.HEADER] = instance_pairing.own_instance_id()
+        except Exception:
+            logger.exception("%s could not stamp the instance header", self.log_label)
+        return response
 
     def _error(self, e, code=STATUS.HTTP_400_BAD_REQUEST):
         return Response({'success': False, 'error': flatten_error(e)}, status=code)
@@ -332,6 +365,42 @@ class HRMPayrollPostAccrualView(HRMPayrollBaseView):
         return self._post_voucher(
             post_payroll_accrual, company=company, payload=request.data,
         )
+
+
+class HRMPayrollPostCostCenterReclassView(HRMPayrollBaseView):
+    """
+    POST — move one payroll record's accrual (and its disbursements' salary payable) from
+    the cost centre it was posted to onto the one its corrected salary location resolves to.
+
+    See ``post_payroll_cost_center_reclass``. Idempotent on (run, record, change). A request
+    with nothing to move answers 200 with ``outcome`` NO_CHANGE or NOTHING_TO_RECLASS and no
+    voucher, so HRM can record the change as settled.
+    """
+
+    log_label = 'hrm-payroll post-cost-center-reclass'
+
+    def post(self, request):
+        try:
+            company = _get_company(request.data)
+        except DjangoValidationError as e:
+            return self._error(e)
+        try:
+            with transaction.atomic():
+                entry, amount = post_payroll_cost_center_reclass(
+                    company=company, payload=request.data,
+                )
+        except NothingToPost as e:
+            return Response({'success': True, 'outcome': e.outcome, 'detail': e.message,
+                             'voucher_no': None, 'journal_entry_id': None},
+                            status=STATUS.HTTP_200_OK)
+        except (DjangoValidationError, DRFValidationError) as e:
+            logger.warning("%s refused: %s", self.log_label, flatten_error(e))
+            return self._error(e)
+        except Exception as e:
+            logger.error("%s failed: %s", self.log_label, e, exc_info=True)
+            return self._error(e, STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+        return Response({'success': True, 'outcome': 'POSTED', **_voucher_payload(entry, amount)},
+                        status=STATUS.HTTP_200_OK)
 
 
 class HRMPayrollPostDisbursementView(HRMPayrollBaseView):
@@ -1027,6 +1096,126 @@ class HRMPayrollConfigStatusView(HRMPayrollBaseView):
                 },
                 status=STATUS.HTTP_200_OK,
             )
+        except DjangoValidationError as e:
+            return self._error(e)
+        except Exception as e:
+            logger.error("%s failed: %s", self.log_label, e, exc_info=True)
+            return self._error(e, STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+_RUN_VOUCHER_SOURCES = ('PAYROLL_ACCRUAL', 'PAYROLL_DISB', 'PAYROLL_CC_RECLASS')
+
+
+def _parse_payroll_key(external_id):
+    """
+    ``(source_type, run_id, rest, released)`` from a payroll voucher's key.
+
+    ``PAYROLL_DISB:300:ab12cd34ef56`` -> ('PAYROLL_DISB', '300', 'ab12cd34ef56', False). A
+    released key carries ``:REVERSED:<uuid>`` or ``:CANCELLED:<uuid>`` on the end; a reclass
+    key carries ``<record>:<change>`` where a disbursement carries its batch.
+    """
+    parts = (external_id or '').split(':')
+    marks = [i for i, p in enumerate(parts) if p in ('REVERSED', 'CANCELLED')]
+    if marks:
+        parts = parts[:marks[0]]
+    source_type = parts[0] if parts else ''
+    run_id = parts[1] if len(parts) > 1 else ''
+    return source_type, run_id, ':'.join(parts[2:]), bool(marks)
+
+
+class HRMPayrollRunVouchersView(HRMPayrollBaseView):
+    """
+    GET ``?company_reference_id=&hrm_object_id=<payroll run id>`` - every voucher ERP holds
+    for one payroll run: the accrual, each disbursement batch and each cost-centre reclass,
+    live or not, keys released or not.
+
+    ``voucher-status`` answers "where does this voucher I know about stand". This answers the
+    other half of a reconciliation - "what do you have that I might not know about" - which
+    is how HRM finds a voucher posted for one of its runs by some other HRM database, or a
+    batch whose reference row it never managed to write.
+    """
+
+    log_label = 'hrm-payroll run-vouchers'
+
+    def get(self, request):
+        try:
+            company = _get_company(request.query_params)
+            run_id = str(request.query_params.get('hrm_object_id') or '').strip()
+            if not run_id.isdigit():
+                raise DjangoValidationError("'hrm_object_id' (the payroll run id) is required.")
+            pattern = r"^(%s):%s(:|$)" % ('|'.join(_RUN_VOUCHER_SOURCES), run_id)
+            entries = (JournalEntry.objects
+                       .filter(company=company, external_id__regex=pattern)
+                       .order_by('created_at'))
+            vouchers = []
+            for entry in entries:
+                source_type, _, rest, released = _parse_payroll_key(entry.external_id)
+                vouchers.append({
+                    'journal_entry_id': str(entry.pk),
+                    'voucher_no': entry.doc_no or '',
+                    'status': entry.status,
+                    'voucher_date': entry.date.isoformat() if entry.date else None,
+                    'amount': str(entry_debit_total(entry)),
+                    'external_id': entry.external_id,
+                    'source_type': source_type,
+                    'batch_seq': rest if source_type == 'PAYROLL_DISB' else '',
+                    'reclass_key': rest if source_type == 'PAYROLL_CC_RECLASS' else '',
+                    'key_released': released,
+                })
+            return Response({'success': True, 'company_reference_id': company.reference_id,
+                             'payroll_run_id': run_id, 'vouchers': vouchers},
+                            status=STATUS.HTTP_200_OK)
+        except DjangoValidationError as e:
+            return self._error(e)
+        except Exception as e:
+            logger.error("%s failed: %s", self.log_label, e, exc_info=True)
+            return self._error(e, STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class HRMPayrollCostCenterCoverageView(HRMPayrollBaseView):
+    """
+    POST ``{company_reference_id, employees: [{employee_id, payroll_location_id}]}`` - which
+    of *these* employees have no cost centre to charge.
+
+    The company-wide check (config-status, the unassigned-employees screen) looks at active
+    employees and their current location. A payroll run is posted for its own employees -
+    leavers included - at the location frozen on each record. This resolves exactly that
+    population the way the accrual will (``get_employees_by_id`` with no status filter,
+    then ``pin_payroll_locations``), so HRM can refuse to send a run for approval that the
+    accrual would refuse later. An employee ERP has never received is reported too.
+    """
+
+    log_label = 'hrm-payroll cost-center-coverage'
+
+    def post(self, request):
+        try:
+            company = _get_company(request.data)
+            rows = [row for row in (request.data.get('employees') or [])
+                    if str(row.get('employee_id') or '').strip()]
+            employee_ids = [str(row['employee_id']) for row in rows]
+            # get_employees_by_id refuses the whole list over one unknown id; here an
+            # unknown id is an answer ("never synced"), so only the known ones go through it.
+            synced = set(EmployeeModelSnapshot.objects.filter(
+                company_reference_id=company.reference_id, employee_id__in=employee_ids,
+            ).values_list('employee_id', flat=True))
+            employees = get_employees_by_id(company, [i for i in employee_ids if i in synced])
+            pin_payroll_locations(employees, rows)
+            unassigned = find_unassigned_employees(
+                company, get_payroll_config(company), employees.values())
+            for employee_id in employee_ids:
+                if employee_id not in employees:
+                    unassigned.append({
+                        'employee_id': employee_id, 'employee_name': '',
+                        'working_location_id': None, 'working_location_name': None,
+                        'reason': 'EMPLOYEE_NOT_SYNCED',
+                        'reason_label': 'Not in ERP',
+                        'reason_display': ('ERP has never received this employee from HRM. '
+                                           'Re-save the employee in HRM so it syncs.'),
+                    })
+            return Response({'success': True, 'checked': len(employee_ids),
+                             'unassigned_employees': unassigned,
+                             'unassigned_employee_count': len(unassigned)},
+                            status=STATUS.HTTP_200_OK)
         except DjangoValidationError as e:
             return self._error(e)
         except Exception as e:

@@ -19,6 +19,7 @@ from .hrm_signatory_views import (
 )
 from .hrm_payroll_views import (
     HRMPayrollPostAccrualView,
+    HRMPayrollPostCostCenterReclassView,
     HRMPayrollPostDisbursementView,
     HRMPayrollPostLoanDisbursementBatchView,
     HRMPayrollPostLoanDisbursementView,
@@ -35,6 +36,8 @@ from .hrm_payroll_views import (
     HRMPayrollCostCentersView,
     HRMPayrollConfigStatusView,
     HRMPayrollVoucherStatusView,
+    HRMPayrollRunVouchersView,
+    HRMPayrollCostCenterCoverageView,
 )
 
 urlpatterns = [
@@ -61,6 +64,9 @@ urlpatterns = [
     # on the HRM object id; the two GETs are HRM's preflight before it lets anyone press pay.
     path('hrm-payroll/post-accrual/', HRMPayrollPostAccrualView.as_view(), name='hrm-payroll-post-accrual'),
     path('hrm-payroll/post-disbursement/', HRMPayrollPostDisbursementView.as_view(), name='hrm-payroll-post-disbursement'),
+    # An admin moved a payroll record to its correct salary location after the accrual
+    # posted: one balanced voucher moves that employee's lines between cost centres.
+    path('hrm-payroll/post-cost-center-reclass/', HRMPayrollPostCostCenterReclassView.as_view(), name='hrm-payroll-post-cost-center-reclass'),
     path('hrm-payroll/post-loan-disbursement/', HRMPayrollPostLoanDisbursementView.as_view(), name='hrm-payroll-post-loan-disbursement'),
     path('hrm-payroll/post-advance-disbursement/', HRMPayrollPostAdvanceDisbursementView.as_view(), name='hrm-payroll-post-advance-disbursement'),
     # Paying out an approved batch of loans or advances: one voucher for the batch,
@@ -84,4 +90,6 @@ urlpatterns = [
     path('hrm-payroll/cost-centers/', HRMPayrollCostCentersView.as_view(), name='hrm-payroll-cost-centers'),
     path('hrm-payroll/config-status/', HRMPayrollConfigStatusView.as_view(), name='hrm-payroll-config-status'),
     path('hrm-payroll/voucher-status/', HRMPayrollVoucherStatusView.as_view(), name='hrm-payroll-voucher-status'),
+    path('hrm-payroll/run-vouchers/', HRMPayrollRunVouchersView.as_view(), name='hrm-payroll-run-vouchers'),
+    path('hrm-payroll/cost-center-coverage/', HRMPayrollCostCenterCoverageView.as_view(), name='hrm-payroll-cost-center-coverage'),
 ]
