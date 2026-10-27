@@ -31,11 +31,14 @@ DATABASES = {
 }
 
 # Non-prod Redis is local: the VPS Redis DB 3 is prod's cache and broker, and a test cache.clear() flushes it.
+# Containers (Kubernetes) point DEV_REDIS_HOST / DEV_REDIS_PASSWORD at the cluster Redis.
+_redis_host = os.environ.get('DEV_REDIS_HOST') or '127.0.0.1'
+_redis_auth = f":{os.environ['DEV_REDIS_PASSWORD']}@" if os.environ.get('DEV_REDIS_PASSWORD') else ''
 # Cache Configuration
 CACHES = {
         "default": {
             "BACKEND": "django_redis.cache.RedisCache",
-            "LOCATION": f"redis://127.0.0.1:{os.environ.get('REDIS_SERVER_PORT', '6379')}/3",
+            "LOCATION": f"redis://{_redis_auth}{_redis_host}:{os.environ.get('REDIS_SERVER_PORT', '6379')}/3",
             "OPTIONS": {
                 "CLIENT_CLASS": "django_redis.client.DefaultClient",
                 "SOCKET_CONNECT_TIMEOUT": 2,
@@ -45,8 +48,8 @@ CACHES = {
     }
 
 #Celery Configuration
-CELERY_BROKER_URL = f"redis://127.0.0.1:{os.environ.get('REDIS_SERVER_PORT', '6379')}/3"
-CELERY_RESULT_BACKEND = f"redis://127.0.0.1:{os.environ.get('REDIS_SERVER_PORT', '6379')}/3"
+CELERY_BROKER_URL = f"redis://{_redis_auth}{_redis_host}:{os.environ.get('REDIS_SERVER_PORT', '6379')}/3"
+CELERY_RESULT_BACKEND = f"redis://{_redis_auth}{_redis_host}:{os.environ.get('REDIS_SERVER_PORT', '6379')}/3"
 CELERY_ACCEPT_CONTENT = ['json']
 CELERY_TASK_SERIALIZER = 'json'
 CELERY_RESULT_SERIALIZER = 'json'

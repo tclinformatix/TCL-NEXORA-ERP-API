@@ -76,6 +76,51 @@ def _cancellation_narration(entry, reason, source_type, hrm_object_id):
     return f"{original} {stamped}".strip()[:2000] if original else stamped[:2000]
 
 
+#: A voucher in one of these is off the books for good; anything else still stands.
+_FINISHED_STATUSES = ('REVERSED', 'ARCHIVED')
+
+
+def live_disbursements_for_accrual(entry):
+    """
+    The disbursement vouchers still standing for the run this accrual belongs to.
+
+    Empty for anything that is not a payroll accrual. The accrual's key is
+    ``PAYROLL_ACCRUAL:<run>`` (plus a ``:REVERSED:``/``:CANCELLED:`` suffix once released),
+    and every batch paid against that run is keyed ``PAYROLL_DISB:<run>:<batch>``.
+    """
+    external_id = entry.external_id or ''
+    prefix = f'{SOURCE_PAYROLL_ACCRUAL}:'
+    if not external_id.startswith(prefix):
+        return JournalEntry.objects.none()
+    run_id = external_id[len(prefix):].split(':', 1)[0]
+    if not run_id:
+        return JournalEntry.objects.none()
+    return (JournalEntry.objects
+            .filter(company_id=entry.company_id,
+                    external_id__startswith=f'{SOURCE_PAYROLL_DISB}:{run_id}:')
+            .exclude(status__in=_FINISHED_STATUSES)
+            .order_by('date', 'doc_no'))
+
+
+def assert_accrual_reversible(entry):
+    """
+    Refuse to take a payroll accrual off the books while money paid against it stands.
+
+    Reversing the accrual alone leaves "paid but never accrued": the disbursements debit
+    Salary Payable for salaries the ledger no longer says were owed, and the control account
+    goes negative. That is the state true_test's run 300 was found in. The disbursements come
+    off first (HRM's run reversal already does it in that order), then the accrual.
+    """
+    standing = list(live_disbursements_for_accrual(entry)[:20])
+    if standing:
+        listed = ', '.join(f'{e.doc_no or e.pk} ({e.status})' for e in standing)
+        raise ValidationError(
+            f"Voucher {entry.doc_no} is a payroll accrual and {len(standing)} disbursement "
+            f"voucher(s) paid against it still stand: {listed}. Reverse or cancel those "
+            "first - otherwise the ledger shows salary paid that was never accrued."
+        )
+
+
 def reverse_payroll_voucher(*, company, source_type=None, hrm_object_id=None,
                             reversal_date=None, reason=None, batch_seq=None,
                             release_key=False, journal_entry_id=None):
@@ -150,6 +195,9 @@ def reverse_payroll_voucher(*, company, source_type=None, hrm_object_id=None,
         raise ValidationError(
             f"Voucher {entry.doc_no} does not belong to this company."
         )
+
+    if entry.status not in _FINISHED_STATUSES:
+        assert_accrual_reversible(entry)
 
     if entry.status == 'REVERSED':
         # Idempotent, for the same reason posting is: HRM may retry after a timeout.

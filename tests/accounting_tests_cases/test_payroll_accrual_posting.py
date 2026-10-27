@@ -423,3 +423,56 @@ class CostCentreFollowsTheHrmRecordTests(PayrollAccrualBase):
         self.assertEqual(
             entry.lines.get(account=self.basic_expense).cost_center_id, self.cc_a.pk,
         )
+
+
+class CarriedComponentsTests(PayrollAccrualBase):
+    """An arrear collected from an earlier payroll credits the same account as this month's
+    amount of its family, on a line of its own so the ledger shows what was recovered late."""
+
+    def test_a_carried_advance_credits_the_advance_receivable_on_its_own_line(self):
+        row = self._row('A1', advance='1500')
+        row['advance_recovery_carried'] = '500'
+        entry, _ = self._post([row])
+
+        lines = entry.lines.filter(account=self.advance_account).order_by('credit')
+        self.assertEqual([line.credit for line in lines], [Decimal('500'), Decimal('1000')])
+        carried = lines.get(credit=Decimal('500'))
+        self.assertIn('carried from earlier period', carried.description)
+        self.assertEqual({line.subsidiary_entity_id for line in lines},
+                         {entry.lines.get(account=self.salary_payable).subsidiary_entity_id})
+
+    def test_carried_tax_and_loan_credit_their_own_accounts(self):
+        row = self._row('A1', tax='900', loan_principal='2000')
+        row['tax_carried'] = '900'
+        row['loan_principal_carried'] = '800'
+        entry, _ = self._post([row])
+
+        tax = entry.lines.get(account=self.tax_payable)
+        self.assertEqual(tax.credit, Decimal('900'))
+        self.assertIn('carried from earlier period', tax.description)
+        loans = sorted(line.credit for line in entry.lines.filter(account=self.loan_receivable))
+        self.assertEqual(loans, [Decimal('800'), Decimal('1200')])
+
+    def test_a_carried_mess_component_stays_on_the_mess_account_but_on_its_own_line(self):
+        row = self._row('A1', mess='1200')
+        row['deductions'].append({'component_ref_id': MESS_FOODING_REF_ID,
+                                  'label': 'Mess Fooding', 'amount': '300', 'carried': True})
+        row['net_salary'] = str(Decimal(row['net_salary']) - Decimal('300'))
+        entry, _ = self._post([row])
+
+        lines = entry.lines.filter(account=self.mess_payable).order_by('credit')
+        self.assertEqual([line.credit for line in lines], [Decimal('300'), Decimal('1200')])
+        self.assertIn('carried from earlier period', lines[0].description)
+
+    def test_a_carried_amount_larger_than_its_total_is_refused(self):
+        from django.core.exceptions import ValidationError
+
+        row = self._row('A1', advance='500')
+        row['advance_recovery_carried'] = '600'
+        with self.assertRaises(ValidationError):
+            self._post([row])
+
+    def test_a_payload_without_carried_fields_posts_exactly_as_before(self):
+        entry, _ = self._post([self._row('A1', tax='400', advance='700')])
+        self.assertEqual(entry.lines.filter(account=self.advance_account).count(), 1)
+        self.assertEqual(entry.lines.filter(account=self.tax_payable).count(), 1)

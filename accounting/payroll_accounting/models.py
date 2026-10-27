@@ -470,6 +470,9 @@ class HRMVoucherSourceLink(models.Model):
     # perfectly valid rows as invalid.
     SOURCE_EMP_LOAN_OPENING = 'EMP_LOAN_OPENING'
     SOURCE_EMP_ADV_OPENING = 'EMP_ADV_OPENING'
+    # One payroll record moved to its corrected salary location after the run accrued:
+    # the voucher that moves that employee's lines between cost centres.
+    SOURCE_PAYROLL_CC_RECLASS = 'PAYROLL_CC_RECLASS'
 
     SOURCE_TYPE_CHOICES = [
         (SOURCE_PAYROLL_ACCRUAL, 'Payroll Accrual'),
@@ -479,6 +482,7 @@ class HRMVoucherSourceLink(models.Model):
         (SOURCE_EMP_LOAN_OPENING, 'Employee Loan Opening Balance'),
         (SOURCE_EMP_ADV_OPENING, 'Employee Advance Opening Balance'),
         (SOURCE_BANK_ADVICE, 'Bank Advice'),
+        (SOURCE_PAYROLL_CC_RECLASS, 'Payroll Cost Centre Reclass'),
     ]
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
