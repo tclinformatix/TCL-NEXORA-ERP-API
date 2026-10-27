@@ -8,6 +8,7 @@ from audit.models import CRUDLog
 from audit.utils import _format_field_name, _format_change_display
 from django.db import DatabaseError
 from ..models import ERPSignatoryApproval, ERPSignatoryEngine
+from ..handler_registry import get_approval_handler
 from ...utils.system_manager_utils import SystemManager
 from django.utils.timezone import localtime
 from system_manager.utils.pagination_utils import Pagination
@@ -1121,6 +1122,11 @@ class ERPSignatoryApprovalUtils:
                 )
             return
 
+        handler = get_approval_handler(task_content_type.model)
+        if handler is not None:
+            handler.post_approval_logic(task_object_id)
+            return
+
         # TODO:
         # add lgoic for business logic accoring to content type and sending notifiations to user
         if task_content_type.model == BOQ_BUDGET_VERSION:
@@ -1241,6 +1247,11 @@ class ERPSignatoryApprovalUtils:
         # need to do some logic changing after all
         # can add notify user here FIRST
 
+        handler = get_approval_handler(task_content_type.model)
+        if handler is not None:
+            handler.post_rejection_logic(task_object_id)
+            return
+
         if task_content_type.model == BOQ_BUDGET_VERSION:
             #task object id here is id of boq budget version
             from project_management.budgeting_and_estimation.boq_budgeting_header.utils import BOQBudgetingHeaderUtils
@@ -1348,6 +1359,10 @@ class ERPSignatoryApprovalUtils:
             from hrm_bridge.models import HRMTaskSnapshot
             snapshot = HRMTaskSnapshot.objects.filter(pk=task_object_id).first()
             return snapshot.status if snapshot else 'Unknown'
+
+        handler = get_approval_handler(task_content_type.model)
+        if handler is not None:
+            return handler.get_main_status(task_object_id)
 
         if task_content_type.model == BOQ_BUDGET_VERSION:
             from project_management.budgeting_and_estimation.boq_budgeting_header.utils import BOQBudgetingHeaderUtils

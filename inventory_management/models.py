@@ -204,6 +204,23 @@ class ItemCategory(models.Model):
         related_name="direct_cost_item_categories"
     )
 
+    # Sales: revenue credited when an item of this category is invoiced, the contra-revenue
+    # debited on a return / credit note, and where line discounts go when shown gross.
+    # Blank falls back to SalesAccountingConfig. Finished goods are stocked at this
+    # category's inventory_account, so production output reconciles like any receipt.
+    sales_revenue_account = models.ForeignKey(
+        Account, null=True, blank=True, on_delete=models.PROTECT,
+        related_name="sales_revenue_item_categories"
+    )
+    sales_return_account = models.ForeignKey(
+        Account, null=True, blank=True, on_delete=models.PROTECT,
+        related_name="sales_return_item_categories"
+    )
+    sales_discount_account = models.ForeignKey(
+        Account, null=True, blank=True, on_delete=models.PROTECT,
+        related_name="sales_discount_item_categories"
+    )
+
     is_active = models.BooleanField(default=True)
     category_priority=models.IntegerField(null=False,blank=False,default=0)
 

@@ -35,6 +35,7 @@ CONSUMPTION_TYPES = [
     StockMovementType.MATERIAL_ISSUE_OUT,
     StockMovementType.ADJUSTMENT_OUT,
     StockMovementType.SALES_ISSUE,
+    StockMovementType.PRODUCTION_ISSUE,
 ]
 
 CLASS_A, CLASS_B, CLASS_C = 'A — top 80% of value', 'B — next 15%', 'C — last 5%'

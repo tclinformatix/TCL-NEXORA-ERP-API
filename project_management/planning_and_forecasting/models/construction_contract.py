@@ -45,6 +45,10 @@ class Contract(models.Model):
     contract_no = models.CharField(max_length=60)
     title = models.CharField(max_length=200)
     client_name = models.CharField(max_length=200, null=True, blank=True, help_text="External client party")
+    # The client as a customer: its receivable (IPC) lines are tagged with this customer's
+    # sub-ledger party. client_name stays as the printed name / legacy free text.
+    customer = models.ForeignKey(
+        'customer_management.Customer', null=True, blank=True, on_delete=models.PROTECT, related_name='contracts')
     client_ref = models.CharField(max_length=120, null=True, blank=True, help_text="Client's own contract reference")
 
     contract_type = models.CharField(choices=CONTRACT_TYPE_CHOICES, max_length=20, default='item_rate')

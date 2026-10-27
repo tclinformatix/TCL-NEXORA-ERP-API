@@ -41,6 +41,7 @@ CONSUMPTION_TYPES = [
     StockMovementType.MATERIAL_ISSUE_OUT,
     StockMovementType.ADJUSTMENT_OUT,
     StockMovementType.SALES_ISSUE,
+    StockMovementType.PRODUCTION_ISSUE,
 ]
 
 DAYS_IN_YEAR = Decimal('365')

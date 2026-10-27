@@ -2,12 +2,19 @@ from rest_framework import serializers
 from project_management.models import Project,ProjectWorks
 from decimal import Decimal
 
+def _check_customer_company(customer, project_type):
+    """A project's client must be a customer of the project's own company."""
+    if customer is not None and project_type is not None and customer.company_id != project_type.company_id:
+        raise serializers.ValidationError({'customer': 'The customer belongs to another company.'})
+
+
 class ProjectListSerializer(serializers.ModelSerializer):
     """List view serializer for Project"""
     project_type_name = serializers.CharField(source='project_type.type_name', read_only=True)
     company_name = serializers.CharField(source='project_type.company.company_name', read_only=True)
     location_name = serializers.CharField(source='project_location.location_name', read_only=True, default=None)
     manager_name = serializers.CharField(source='manager.employee_full_name', read_only=True, default=None)
+    customer_name = serializers.CharField(source='customer.customer_name', read_only=True, default=None)
     works_count = serializers.SerializerMethodField()
     
     class Meta:
@@ -15,7 +22,7 @@ class ProjectListSerializer(serializers.ModelSerializer):
         fields = [
             'project_code', 'project_name', 'short_name', 'project_type_name',
             'company_name', 'location_name', 'manager_name', 'project_value',
-            'works_count', 'created_at'
+            'customer', 'customer_name', 'works_count', 'created_at'
         ]
     
     def get_works_count(self, obj):
@@ -29,12 +36,13 @@ class ProjectDetailSerializer(serializers.ModelSerializer):
     manager = serializers.SerializerMethodField()
     works = serializers.SerializerMethodField()
     statistics = serializers.SerializerMethodField()
+    customer_name = serializers.CharField(source='customer.customer_name', read_only=True, default=None)
     
     class Meta:
         model = Project
         fields = [
             'project_code', 'project_name', 'short_name', 'project_type',
-            'project_location', 'manager', 'project_value', 'works',
+            'project_location', 'manager', 'project_value', 'customer', 'customer_name', 'works',
             'statistics', 'created_at', 'updated_at'
         ]
     
@@ -103,8 +111,12 @@ class ProjectCreateSerializer(serializers.ModelSerializer):
         model = Project
         fields = [
             'project_name', 'short_name', 'project_type',
-            'project_location', 'manager', 'project_value'
+            'project_location', 'manager', 'project_value', 'customer'
         ]
+
+    def validate(self, data):
+        _check_customer_company(data.get('customer'), data.get('project_type'))
+        return data
     
     def validate_project_name(self, value):
         """Validate project name"""
@@ -165,7 +177,7 @@ class ProjectUpdateSerializer(serializers.ModelSerializer):
         model = Project
         fields = [
             'project_code', 'project_name', 'short_name', 'project_type',
-            'project_location', 'manager', 'project_value'
+            'project_location', 'manager', 'project_value', 'customer'
         ]
     
     def validate_project_name(self, value):
@@ -182,6 +194,7 @@ class ProjectUpdateSerializer(serializers.ModelSerializer):
 
     def validate(self, data):
         """Additional validations"""
+        _check_customer_company(data.get('customer'), data.get('project_type') or getattr(self.instance, 'project_type', None))
         if 'manager' in data and data['manager']:
             if data['manager'].health != 'active':
                 raise serializers.ValidationError({

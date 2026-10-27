@@ -16,6 +16,8 @@ _MOVEMENT_COLOUR = {
     'ADJUSTMENT_IN':          '#84cc16',  # lime
     'REVERSAL_RECEIPT':       '#ef4444',  # red    — stock out (reversal)
     'SALES_ISSUE':            '#f59e0b',  # amber
+    'PRODUCTION_ISSUE':       '#eab308',  # yellow
+    'PRODUCTION_RECEIPT':     '#14b8a6',  # teal
     'INTERNAL_TRANSFER_OUT':  '#8b5cf6',  # purple
     'ADJUSTMENT_OUT':         '#f97316',  # orange
 }

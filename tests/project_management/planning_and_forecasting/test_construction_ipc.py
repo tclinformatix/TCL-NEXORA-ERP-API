@@ -178,6 +178,69 @@ class TestIPCPosting(TestCase):
         IPCUtils.post_ipc_approval(ipc.pk)  # already certified → no second posting
         self.assertEqual(InterimPaymentCertificate.objects.get(pk=ipc.pk).journal_entry_id, first_entry)
 
+    def test_voucher_is_a_routed_system_voucher_locked_against_edits(self):
+        """F-1: the IPC voucher goes to Finance like every other system voucher, not left loose."""
+        from accounting.journal.util_funcs.system_voucher_workflow import is_locked_system_voucher
+        ipc = self._make_ipc()
+        with patch('accounting.payroll_accounting.utils.voucher_approval.route_for_approval',
+                   return_value={'routed': True, 'reason': 'test', 'layers': 1}) as route:
+            IPCUtils.post_ipc_approval(ipc.pk)
+        entry = InterimPaymentCertificate.objects.get(pk=ipc.pk).journal_entry
+        self.assertEqual((entry.status, entry.system_source, entry.is_system_generated), ('SUBMITTED', 'IPC', True))
+        self.assertTrue(is_locked_system_voucher(entry))
+        route.assert_called_once()
+
+    def test_customer_lines_are_tagged_with_the_contract_customer(self):
+        """F-2: receivable, retention and advance lines carry the client's CUSTOMER party."""
+        from customer_management.models import Customer
+        from customer_management.utils.customer_ledger import customer_entity, ledger_balance
+        customer = Customer.objects.create(company=self.company, customer_name="Acme Client Ltd")
+        Contract.objects.filter(pk=self.contract.pk).update(customer=customer)
+        ipc = self._make_ipc()
+        IPCUtils.post_ipc_approval(ipc.pk)
+        entry = InterimPaymentCertificate.objects.get(pk=ipc.pk).journal_entry
+        entity = customer_entity(customer)
+        tagged = {jl.account_id for jl in entry.lines.filter(subsidiary_entity=entity)}
+        self.assertEqual(tagged, {self.ar.pk, self.retention_recv.pk, self.advance_recv.pk})
+        self.assertFalse(entry.lines.filter(account=self.revenue, subsidiary_entity__isnull=False).exists())
+        self.assertEqual(ledger_balance(customer), Decimal("105000.000"))
+
+    def test_backfill_links_contracts_and_tags_old_ipc_lines(self):
+        from io import StringIO
+        from django.core.management import call_command
+        from customer_management.models import Customer
+        from customer_management.utils.customer_ledger import ledger_balance
+        ipc = self._make_ipc()
+        IPCUtils.post_ipc_approval(ipc.pk)  # certified before the contract had a customer
+        customer = Customer.objects.create(company=self.company, customer_name="ACME CLIENT LTD")
+
+        out = StringIO()
+        call_command('backfill_ipc_customer_tags', stdout=out)
+        self.assertIn('Dry run', out.getvalue())
+        self.assertIn('3 IPC line(s) tagged', out.getvalue())
+        self.contract.refresh_from_db()
+        self.assertIsNone(self.contract.customer_id)
+        self.assertEqual(ledger_balance(customer), Decimal("0"))
+
+        call_command('backfill_ipc_customer_tags', '--apply', '--company', str(self.company.pk), stdout=StringIO())
+        self.contract.refresh_from_db()
+        self.assertEqual(self.contract.customer, customer)
+        self.assertEqual(ledger_balance(customer), Decimal("105000.000"))
+
+    def test_backfill_reports_ambiguous_and_unmatched_clients(self):
+        from io import StringIO
+        from django.core.management import call_command
+        from customer_management.models import Customer
+        Customer.objects.create(company=self.company, customer_name="Acme Client Ltd")
+        Customer.objects.create(company=self.company, customer_name="Acme Holdings", trade_name="Acme Client Ltd")
+        other = Contract.objects.create(
+            company=self.company, project=self.project, contract_no="CON-IPC-02", title="Other",
+            contract_value=Decimal("1"), status="active", cost_center=self.cost_center, client_name="Nobody")
+        out = StringIO()
+        call_command('backfill_ipc_customer_tags', stdout=out)
+        self.assertIn('Several customers match, link by hand: CON-IPC-01', out.getvalue())
+        self.assertIn(f'No customer matches: {other.contract_no}', out.getvalue())
+
     def test_client_withheld_tax_posts_ait_receivable_and_balances(self):
         """tax_amount is debited to AIT/TDS receivable so the entry self-balances net of withholding."""
         ipc = InterimPaymentCertificate.objects.create(

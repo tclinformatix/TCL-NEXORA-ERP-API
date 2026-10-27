@@ -31,12 +31,13 @@ class ContractListSerializer(serializers.ModelSerializer):
     contract_type_display = serializers.CharField(source='get_contract_type_display', read_only=True)
     status_display = serializers.CharField(source='get_status_display', read_only=True)
     currency_code = serializers.CharField(source='currency.code', read_only=True, default=None)
+    customer_name = serializers.CharField(source='customer.customer_name', read_only=True, default=None)
 
     class Meta:
         model = Contract
         fields = [
             'id', 'project', 'project_code', 'project_name', 'company',
-            'contract_no', 'title', 'client_name', 'client_ref',
+            'contract_no', 'title', 'client_name', 'client_ref', 'customer', 'customer_name',
             'contract_type', 'contract_type_display', 'contract_value', 'original_value',
             'currency', 'currency_code', 'status', 'status_display',
             'start_date', 'completion_date','created_at',
@@ -76,7 +77,7 @@ class ContractWriteSerializer(serializers.ModelSerializer):
     class Meta:
         model = Contract
         fields = [
-            'project', 'company', 'contract_no', 'title', 'client_name', 'client_ref',
+            'project', 'company', 'contract_no', 'title', 'client_name', 'client_ref', 'customer',
             'contract_type', 'contract_value', 'currency', 'cost_center',
             'retention_pct', 'retention_cap_pct', 'mobilization_advance_pct', 'advance_recovery_pct',
             'has_escalation', 'escalation_formula', 'defect_liability_days',
@@ -92,6 +93,13 @@ class ContractWriteSerializer(serializers.ModelSerializer):
         value = attrs.get('contract_value')
         if value is not None and value < 0:
             raise serializers.ValidationError({'contract_value': "Contract value cannot be negative."})
+        customer = attrs.get('customer')
+        if customer is not None:
+            company = attrs.get('company') or getattr(self.instance, 'company', None)
+            if company is not None and customer.company_id != company.pk:
+                raise serializers.ValidationError({'customer': "The customer belongs to another company."})
+            if not (attrs.get('client_name') or getattr(self.instance, 'client_name', None)):
+                attrs['client_name'] = customer.customer_name
         return attrs
 
 

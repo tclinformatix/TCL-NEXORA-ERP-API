@@ -28,7 +28,7 @@ from project_management.budgeting_and_estimation.models import BOQBudgetingLine,
 from project_management.models import Project
 from cost_center.models import CostCenter
 from accounting.models import FxRate,CompanyAccountingConfig,Account,Currency
-from accounting.tax_management.models import TaxCode
+from accounting.tax_management.models import SALES_TAX_TYPES, TaxCode
 from inventory_management.models import UnitOfMeasure
 
 from ..models import (
@@ -617,6 +617,7 @@ class BudgetLineUtils(_BaseBudgetUtils):
                 else:
                     information['accounts'] = [{'id':'-1','code':'N/A','name':'No Accounting Configuration Set'}]
                 information['tax_codes'] = list(TaxCode.objects.filter(company=company)
+                                                .exclude(tax_type__in=SALES_TAX_TYPES)
                                                 .values('id','code','name'))
                 information['uom'] = list(UnitOfMeasure.objects.filter(company=company)
                                           .values('id','symbol','name'))

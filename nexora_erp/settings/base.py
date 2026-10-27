@@ -132,7 +132,15 @@ INSTALLED_APPS = [
     'data_migrator',
     
     'asset_management',
-    
+
+    # Sales (order-to-cash) and revenue
+    'customer_management',
+    'sales',
+    'sales.sales_setup',
+
+    # Production / manufacturing
+    'production',
+    'production.production_setup',
 ]
 
 AUTHENTICATION_BACKENDS = [

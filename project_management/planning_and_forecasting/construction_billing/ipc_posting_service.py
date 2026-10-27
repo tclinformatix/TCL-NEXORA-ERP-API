@@ -23,7 +23,7 @@ from django.core.exceptions import ValidationError
 from django.contrib.contenttypes.models import ContentType
 
 from accounting.models import JournalEntry, JournalLine, FiscalPeriod
-from accounting.journal.posting_engine import PostingEngine
+from accounting.journal.util_funcs.system_voucher_workflow import submit_system_voucher
 
 _ZERO = Decimal('0')
 
@@ -47,16 +47,21 @@ class IPCPostingService:
             )
 
         revenue_value = (ipc.gross_work_value or _ZERO) + (ipc.escalation_amount or _ZERO)
+        # What the client owes, holds back or had advanced is the client's own ledger: tag those
+        # lines with the contract's customer so AR reads per customer like any sales invoice.
+        client = self._client_entity(ipc)
         lines_data = []
         if (ipc.net_certified_amount or _ZERO) != _ZERO:
             lines_data.append(self._line(config.ar_account, 'ar_account',
-                                         f'AR — IPC {ipc.ipc_no}', debit=ipc.net_certified_amount))
+                                         f'AR — IPC {ipc.ipc_no}', debit=ipc.net_certified_amount, party=client))
         if (ipc.retention_amount or _ZERO) > _ZERO:
             lines_data.append(self._line(config.retention_receivable_account, 'retention_receivable_account',
-                                         f'Retention receivable — IPC {ipc.ipc_no}', debit=ipc.retention_amount))
+                                         f'Retention receivable — IPC {ipc.ipc_no}', debit=ipc.retention_amount,
+                                         party=client))
         if (ipc.advance_recovery_amount or _ZERO) > _ZERO:
             lines_data.append(self._line(config.advance_received_account, 'advance_received_account',
-                                         f'Advance recovered — IPC {ipc.ipc_no}', debit=ipc.advance_recovery_amount))
+                                         f'Advance recovered — IPC {ipc.ipc_no}', debit=ipc.advance_recovery_amount,
+                                         party=client))
         if (ipc.tax_amount or _ZERO) > _ZERO:
             lines_data.append(self._line(config.ait_receivable_account, 'ait_receivable_account',
                                          f'Tax withheld at source — IPC {ipc.ipc_no}', debit=ipc.tax_amount))
@@ -81,24 +86,44 @@ class IPCPostingService:
             period=period, currency=currency,
             narration=f'IPC {ipc.ipc_no} — {ipc.contract.contract_no}',
             reference=ipc.ipc_no, status='SUBMITTED',
+            is_system_generated=True, system_source='IPC',
             external_model_content_type=ct, external_id=str(ipc.pk),
         )
         JournalLine.objects.bulk_create([
-            JournalLine(entry=entry, line_no=i, account=ld['account'], description=ld['description'],
-                        debit=ld['debit'], credit=ld['credit'], cost_center=cost_center)
+            self._tagged(JournalLine(entry=entry, line_no=i, account=ld['account'], description=ld['description'],
+                                     debit=ld['debit'], credit=ld['credit'], cost_center=cost_center), ld['party'])
             for i, ld in enumerate(lines_data, start=1)
         ])
-        PostingEngine().post_entry(entry, create=True)
+        # Validated and sent to the voucher approval queue — Finance posts it.
+        submit_system_voucher(entry, document=ipc)
         return entry
 
     # ── helpers ──
-    def _line(self, account, account_field, description, *, debit=_ZERO, credit=_ZERO):
+    def _line(self, account, account_field, description, *, debit=_ZERO, credit=_ZERO, party=None):
         if account is None:
             raise ValidationError(
                 f"ConstructionAccountingConfig.{account_field} is not configured for this company."
             )
-        return {'account': account, 'description': description,
+        return {'account': account, 'description': description, 'party': party,
                 'debit': Decimal(str(debit or 0)), 'credit': Decimal(str(credit or 0))}
+
+    @staticmethod
+    def _client_entity(ipc):
+        """The CUSTOMER sub-ledger party of the contract's (else the project's) customer, if set."""
+        customer = ipc.contract.customer or getattr(ipc.contract.project, 'customer', None)
+        if customer is None:
+            return None
+        from customer_management.utils.customer_ledger import customer_entity
+        return customer_entity(customer)
+
+    @staticmethod
+    def _tagged(line, party):
+        if party is not None:
+            line.subsidiary_entity = party
+            line.subsidiary_entity_type = party.entity_type
+            line.subsidiary_code = party.code
+            line.subsidiary_name = party.display_name
+        return line
 
     def _config(self, company):
         from ..models import ConstructionAccountingConfig

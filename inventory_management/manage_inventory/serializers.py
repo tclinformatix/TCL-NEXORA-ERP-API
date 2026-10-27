@@ -127,6 +127,15 @@ class ItemCategoryListSerializer(serializers.ModelSerializer):
     direct_cost_account_name = serializers.CharField(
         source='direct_cost_account.name', read_only=True, allow_null=True
     )
+    sales_revenue_account_name = serializers.CharField(
+        source='sales_revenue_account.name', read_only=True, allow_null=True
+    )
+    sales_return_account_name = serializers.CharField(
+        source='sales_return_account.name', read_only=True, allow_null=True
+    )
+    sales_discount_account_name = serializers.CharField(
+        source='sales_discount_account.name', read_only=True, allow_null=True
+    )
     valuation_method_display = serializers.CharField(
         source='get_valuation_method_display', read_only=True
     )
@@ -141,7 +150,10 @@ class ItemCategoryListSerializer(serializers.ModelSerializer):
             'inventory_account_name', 'cogs_account', 'cogs_account_name',
             'adjustment_account', 'adjustment_account_name',
             'wip_account', 'wip_account_name',
-            'direct_cost_account', 'direct_cost_account_name', 'is_active',
+            'direct_cost_account', 'direct_cost_account_name',
+            'sales_revenue_account', 'sales_revenue_account_name',
+            'sales_return_account', 'sales_return_account_name',
+            'sales_discount_account', 'sales_discount_account_name', 'is_active',
             'category_priority', 'children_count','subcategory_count'
         ]
         read_only_fields = ['id', 'children_count']
@@ -155,6 +167,7 @@ class ItemCategoryCreateSerializer(serializers.ModelSerializer):
             'company', 'name', 'parent', 'valuation_method',
             'inventory_account', 'cogs_account', 'adjustment_account',
             'wip_account', 'direct_cost_account',
+            'sales_revenue_account', 'sales_return_account', 'sales_discount_account',
             'is_active', 'category_priority'
         ]
 
@@ -192,7 +205,8 @@ class ItemCategoryCreateSerializer(serializers.ModelSerializer):
         
         # Validate accounts belong to same company
         for account_field in ['inventory_account', 'cogs_account', 'adjustment_account',
-                              'wip_account', 'direct_cost_account']:
+                              'wip_account', 'direct_cost_account', 'sales_revenue_account',
+                              'sales_return_account', 'sales_discount_account']:
             account = attrs.get(account_field)
             if account and account.company != company:
                 raise serializers.ValidationError({
@@ -209,6 +223,7 @@ class ItemCategoryUpdateSerializer(serializers.ModelSerializer):
         fields = [
             'name', 'parent', 'valuation_method', 'inventory_account',
             'cogs_account', 'adjustment_account', 'wip_account', 'direct_cost_account',
+            'sales_revenue_account', 'sales_return_account', 'sales_discount_account',
             'is_active', 'category_priority'
         ]
     
@@ -241,7 +256,8 @@ class ItemCategoryUpdateSerializer(serializers.ModelSerializer):
         
         # Validate accounts belong to same company
         for account_field in ['inventory_account', 'cogs_account', 'adjustment_account',
-                              'wip_account', 'direct_cost_account']:
+                              'wip_account', 'direct_cost_account', 'sales_revenue_account',
+                              'sales_return_account', 'sales_discount_account']:
             account = attrs.get(account_field)
             if account and account.company != company:
                 raise serializers.ValidationError({
@@ -270,6 +286,15 @@ class ItemCategoryDetailSerializer(serializers.ModelSerializer):
     direct_cost_account_name = serializers.CharField(
         source='direct_cost_account.name', read_only=True, allow_null=True
     )
+    sales_revenue_account_name = serializers.CharField(
+        source='sales_revenue_account.name', read_only=True, allow_null=True
+    )
+    sales_return_account_name = serializers.CharField(
+        source='sales_return_account.name', read_only=True, allow_null=True
+    )
+    sales_discount_account_name = serializers.CharField(
+        source='sales_discount_account.name', read_only=True, allow_null=True
+    )
     valuation_method_display = serializers.CharField(
         source='get_valuation_method_display', read_only=True
     )
@@ -286,6 +311,9 @@ class ItemCategoryDetailSerializer(serializers.ModelSerializer):
             'adjustment_account', 'adjustment_account_name',
             'wip_account', 'wip_account_name',
             'direct_cost_account', 'direct_cost_account_name',
+            'sales_revenue_account', 'sales_revenue_account_name',
+            'sales_return_account', 'sales_return_account_name',
+            'sales_discount_account', 'sales_discount_account_name',
             'is_active', 'category_priority', 'children_count',
         ]
         read_only_fields = fields

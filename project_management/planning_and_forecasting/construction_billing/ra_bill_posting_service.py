@@ -24,7 +24,7 @@ from django.core.exceptions import ValidationError
 from django.contrib.contenttypes.models import ContentType
 
 from accounting.models import JournalEntry, JournalLine, FiscalPeriod
-from accounting.journal.posting_engine import PostingEngine
+from accounting.journal.util_funcs.system_voucher_workflow import submit_system_voucher
 
 _ZERO = Decimal('0')
 
@@ -84,6 +84,7 @@ class RABillPostingService:
             period=period, currency=currency,
             narration=f'Subcontractor RA {ra.ra_no} — {ra.subcontractor_id}',
             reference=ra.ra_no, status='SUBMITTED',
+            is_system_generated=True, system_source='RA_BILL',
             external_model_content_type=ct, external_id=str(ra.pk),
         )
         lines = []
@@ -95,7 +96,8 @@ class RABillPostingService:
             line_no += 1
             lines.append(self._line(entry, line_no, account, field, desc, cost_center, credit=amount))
         JournalLine.objects.bulk_create(lines)
-        PostingEngine().post_entry(entry, create=True)
+        # Validated and sent to the voucher approval queue — Finance posts it.
+        submit_system_voucher(entry, document=ra)
         return entry
 
     # ── helpers ──

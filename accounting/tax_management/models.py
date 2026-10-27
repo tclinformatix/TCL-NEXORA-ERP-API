@@ -10,6 +10,9 @@ Standard international-ERP methodology:
   * VAT_INPUT       — recoverable; debited to its `gl_account` (Input VAT) on the bill.
   * WITHHOLDING_AIT — deducted from the supplier payment; credited to its `gl_account`
                       (AIT / tax-authority payable).
+  * VAT_OUTPUT      — charged on a sales invoice; credited to its `gl_account` (Output VAT).
+  * VDS_RECEIVABLE / AIT_RECEIVABLE — withheld by the customer; debited to its `gl_account`
+                      (a receivable from the tax authority) instead of the customer's AR.
 
 Lives in its own app (`accounting.tax_management`) so its models register under the
 `tax_management` app label — FK string refs are `'tax_management.TaxCode'`.
@@ -24,7 +27,15 @@ from snapshot.models import CompanyModelSnapShot
 class TaxType(models.TextChoices):
     VAT_INPUT = 'VAT_INPUT', 'Input VAT (recoverable)'
     WITHHOLDING_AIT = 'WITHHOLDING_AIT', 'Advance Income Tax (withholding)'
+    # Sales side: charged to the customer, or withheld by the customer and claimed back.
+    VAT_OUTPUT = 'VAT_OUTPUT', 'Output VAT (charged on sales)'
+    VDS_RECEIVABLE = 'VDS_RECEIVABLE', 'VAT Deducted at Source by customer (receivable)'
+    AIT_RECEIVABLE = 'AIT_RECEIVABLE', 'AIT Deducted by customer (receivable)'
     OTHER = 'OTHER', 'Other'
+
+
+# Tax types that belong on customer documents. Purchase-side pickers leave these out.
+SALES_TAX_TYPES = (TaxType.VAT_OUTPUT, TaxType.VDS_RECEIVABLE, TaxType.AIT_RECEIVABLE)
 
 
 class TaxCode(models.Model):
@@ -86,6 +97,13 @@ class TaxCode(models.Model):
             self.is_recoverable = False
         elif self.tax_type == TaxType.VAT_INPUT:
             self.is_withholding = False
+            self.is_recoverable = True
+        elif self.tax_type == TaxType.VAT_OUTPUT:
+            self.is_withholding = False
+            self.is_recoverable = False
+        elif self.tax_type in (TaxType.VDS_RECEIVABLE, TaxType.AIT_RECEIVABLE):
+            # Withheld by the customer from what they pay us; we claim it back from the authority.
+            self.is_withholding = True
             self.is_recoverable = True
         super().save(*args, **kwargs)
 

@@ -20,7 +20,7 @@ from django.core.exceptions import ValidationError
 from django.contrib.contenttypes.models import ContentType
 
 from accounting.models import JournalEntry, JournalLine, FiscalPeriod
-from accounting.journal.posting_engine import PostingEngine
+from accounting.journal.util_funcs.system_voucher_workflow import reverse_or_void_voucher, submit_system_voucher
 
 _ZERO = Decimal('0')
 
@@ -28,13 +28,11 @@ _ZERO = Decimal('0')
 class RevenueRecognitionPostingService:
     """Builds & posts the unbilled/deferred/revenue reconciliation entry for a POC run."""
 
-    def post_recognition_journal(self, run, *, d_unbilled, d_deferred, revenue_adjustment, reversing=False):
+    def post_recognition_journal(self, run, *, d_unbilled, d_deferred, revenue_adjustment):
         """
         Post the reconciliation entry. Returns the JournalEntry, or None when every delta is
-        zero (nothing to post this run). When ``reversing`` the three signed amounts are negated.
+        zero (nothing to post this run). A run is undone with reverse_or_void_voucher.
         """
-        if reversing:
-            d_unbilled, d_deferred, revenue_adjustment = -d_unbilled, -d_deferred, -revenue_adjustment
         if d_unbilled == _ZERO and d_deferred == _ZERO and revenue_adjustment == _ZERO:
             return None
 
@@ -88,16 +86,17 @@ class RevenueRecognitionPostingService:
         ct = ContentType.objects.get_for_model(run.__class__)
         entry = JournalEntry.objects.create(
             company=company, journal=journal, date=run.as_of_date, period=period, currency=currency,
-            narration=f'POC revenue recognition {run.run_no} — {run.contract.contract_no}'
-                      + (' (reversal)' if reversing else ''),
-            reference=(f'REV-{run.run_no}' if reversing else run.run_no), status='SUBMITTED',
+            narration=f'POC revenue recognition {run.run_no} — {run.contract.contract_no}',
+            reference=run.run_no, status='SUBMITTED',
+            is_system_generated=True, system_source='REVENUE_RECOGNITION',
             external_model_content_type=ct,
-            external_id=(f'REV-{run.pk}' if reversing else str(run.pk)),
+            external_id=str(run.pk),
         )
         for line in lines_data:
             line.entry = entry
         JournalLine.objects.bulk_create(lines_data)
-        PostingEngine().post_entry(entry, create=True)
+        # Validated and sent to the voucher approval queue — Finance posts it.
+        submit_system_voucher(entry, document=run)
         return entry
 
     # ── helpers ──

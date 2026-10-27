@@ -309,16 +309,11 @@ class RevenueRecognitionUtils(_BaseConstructionUtils):
         run = self._get_run(run_id)
         if run.status != 'posted':
             raise ValidationError("Only a posted run can be reversed.")
-        # Reverse the revenue reconciliation entry (mirror) using the same signed deltas.
+        # Undo the revenue reconciliation voucher: archived if Finance has not posted it yet,
+        # otherwise mirrored and routed for approval (the mirror is exactly the opposite legs).
         if run.journal_entry_id:
-            prior = (RevenueRecognitionRun.objects.filter(contract=run.contract, status='posted')
-                     .exclude(pk=run.pk).order_by('-as_of_date', '-created_at').first())
-            d_unbilled = run.unbilled_amount - (prior.unbilled_amount if prior else _ZERO)
-            d_deferred = run.deferred_amount - (prior.deferred_amount if prior else _ZERO)
-            RevenueRecognitionPostingService().post_recognition_journal(
-                run, d_unbilled=d_unbilled, d_deferred=d_deferred,
-                revenue_adjustment=(d_unbilled - d_deferred), reversing=True,
-            )
+            from accounting.journal.util_funcs.system_voucher_workflow import reverse_or_void_voucher
+            reverse_or_void_voucher(run.journal_entry, run.as_of_date, f'Reversal of POC run {run.run_no}')
         # Reverse the WIP relief (restore WIP, mirror Dr WIP / Cr COGS).
         if run.wip_relief_id and run.wip_relief.status == 'approved':
             doc = run.wip_relief

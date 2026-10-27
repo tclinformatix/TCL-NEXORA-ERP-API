@@ -177,3 +177,27 @@ class TestRevenueRecognition(TestCase):
         bal = WIPBalance.objects.get(project=self.project, cost_center=self.cost_center, item_category__isnull=True)
         self.assertEqual(bal.relieved_base, Decimal("0.000"))
         self.assertEqual(bal.outstanding_base, Decimal("60000.000"))
+        # Neither voucher had been posted by Finance yet, so both are withdrawn (archived), not mirrored.
+        self.assertEqual(run.journal_entry.status, 'ARCHIVED')
+        self.assertEqual(run.wip_relief.journal_entry.status, 'ARCHIVED')
+        self.assertFalse(JournalLine.objects.filter(entry__reversal_of=run.journal_entry).exists())
+
+    def test_reverse_of_a_posted_run_routes_a_mirror_voucher(self):
+        result = self._run_and_post({'estimated_cost': '100000.000', 'method': 'cost_to_cost'})
+        run = RevenueRecognitionRun.objects.get(pk=result['id'])
+        for entry in (run.journal_entry, run.wip_relief.journal_entry):
+            entry.status = 'POSTED'
+            entry.save(update_fields=['status'])
+        self.assertEqual((run.journal_entry.system_source, run.wip_relief.journal_entry.system_source),
+                         ('REVENUE_RECOGNITION', 'WIP_RELIEF'))
+        with patch(
+            'system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company',
+            return_value=(self.company, [self.company]),
+        ):
+            self._utils().reverse(str(run.pk))
+        mirror = run.journal_entry.reversals.get()
+        self.assertEqual(mirror.status, 'SUBMITTED')
+        original = {jl.account_id: (jl.debit, jl.credit) for jl in run.journal_entry.lines.all()}
+        mirrored = {jl.account_id: (jl.credit, jl.debit) for jl in mirror.lines.all()}
+        self.assertEqual(original, mirrored)
+        self.assertTrue(run.wip_relief.journal_entry.reversals.exists())

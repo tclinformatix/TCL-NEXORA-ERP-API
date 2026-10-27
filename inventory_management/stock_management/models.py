@@ -46,6 +46,16 @@ class StockMovementType(models.TextChoices):
     QC_RELEASE_IN = 'QC_RELEASE_IN', 'QC Release — Into Available'
     QC_REJECT_OUT = 'QC_REJECT_OUT', 'QC Reject — Withdrawn for Return'
     QC_SCRAP_OUT = 'QC_SCRAP_OUT', 'QC Reject — Withdrawn for Scrap'
+    # Sales delivery cancelled after posting / a posted sales return undone
+    SALES_ISSUE_REVERSAL = 'SALES_ISSUE_REVERSAL', 'Sales Issue Reversal — Back to Available'
+    SALES_RETURN_REVERSAL = 'SALES_RETURN_REVERSAL', 'Sales Return Reversal'
+    # Production: components consumed into WIP, unused components returned, outputs received
+    PRODUCTION_ISSUE = 'PRODUCTION_ISSUE', 'Production Issue — Components to WIP'
+    PRODUCTION_RETURN = 'PRODUCTION_RETURN', 'Production Return — Unused Components'
+    PRODUCTION_RECEIPT = 'PRODUCTION_RECEIPT', 'Production Receipt — Finished Goods'
+    BYPRODUCT_RECEIPT = 'BYPRODUCT_RECEIPT', 'Production Receipt — Co/By-product'
+    SCRAP_RECEIPT = 'SCRAP_RECEIPT', 'Production Receipt — Recoverable Scrap'
+    PRODUCTION_RECEIPT_REVERSAL = 'PRODUCTION_RECEIPT_REVERSAL', 'Production Receipt Reversal'
 
 
 class InventoryStockLedger(models.Model):

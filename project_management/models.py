@@ -34,6 +34,9 @@ class Project(models.Model):
     short_name = models.CharField(null=True, blank=True, max_length=50)
     
     project_value = models.DecimalField(null=True, blank=True, max_digits=ModelSettings.DECIMAL_MAX_DIGIT, decimal_places=ModelSettings.DECIMAL_PLACES)
+    # The client the project is built for. Null for internal projects (own buildings, plant works).
+    customer = models.ForeignKey(
+        'customer_management.Customer', null=True, blank=True, on_delete=models.PROTECT, related_name='projects')
     
     created_at = models.DateTimeField(auto_now_add=True,null=True,blank=True)
     updated_at = models.DateTimeField(auto_now=True,null=True,blank=True)

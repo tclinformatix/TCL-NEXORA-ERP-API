@@ -30,6 +30,7 @@ from ..base import (
 CONSUMING_TYPES = [
     StockMovementType.MATERIAL_ISSUE_OUT,
     StockMovementType.SALES_ISSUE,
+    StockMovementType.PRODUCTION_ISSUE,
     StockMovementType.INTERNAL_TRANSFER_OUT,
     StockMovementType.ADJUSTMENT_OUT,
     StockMovementType.QC_SCRAP_OUT,

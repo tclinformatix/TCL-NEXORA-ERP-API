@@ -317,4 +317,9 @@ def auto_register_signals():
         register_subsidiary_entity_signals(EmployeeModelSnapshot)
     except ImportError:
         pass
+    try:
+        from customer_management.models import Customer
+        register_subsidiary_entity_signals(Customer)
+    except ImportError:
+        pass
     

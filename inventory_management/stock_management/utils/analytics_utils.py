@@ -34,6 +34,7 @@ _CONSUMPTION_TYPES = [
     StockMovementType.MATERIAL_ISSUE_OUT,
     StockMovementType.ADJUSTMENT_OUT,
     StockMovementType.SALES_ISSUE,
+    StockMovementType.PRODUCTION_ISSUE,
 ]
 from snapshot.serializers import CompanyModelSnapshotListSerializer
 from system_manager.utils.system_manager_utils import SystemManager

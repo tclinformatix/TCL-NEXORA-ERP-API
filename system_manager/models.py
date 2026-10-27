@@ -84,3 +84,29 @@ class EmailLog(models.Model):
         return f"{self.subject} - {self.status} - {self.created_at}"
     
 ###################################### EMAIL MODELS END #########################################
+
+###################################### DOCUMENT NUMBERING #########################################
+
+class DocumentSequence(models.Model):
+    """
+    Last number handed out for one document-number prefix (``{company}-{CODE}-{YYMMDD}-``).
+
+    Read and bumped under ``select_for_update`` by
+    ``system_manager.utils.document_number.next_document_no``, so two documents created at the
+    same moment can never receive the same number.
+    """
+    company = models.ForeignKey(
+        'snapshot.CompanyModelSnapShot', on_delete=models.PROTECT, related_name='document_sequences')
+    code = models.CharField(max_length=20)
+    prefix = models.CharField(max_length=80)
+    last_number = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        verbose_name = 'Document Sequence'
+        verbose_name_plural = 'Document Sequences'
+        constraints = [
+            models.UniqueConstraint(fields=['company', 'code', 'prefix'], name='uq_document_sequence_prefix'),
+        ]
+
+    def __str__(self):
+        return f"{self.prefix}{self.last_number}"
