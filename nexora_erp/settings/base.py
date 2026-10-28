@@ -137,6 +137,9 @@ INSTALLED_APPS = [
     'customer_management',
     'sales',
     'sales.sales_setup',
+    'sales.pricing',
+    'sales.quotation',
+    'sales.sales_order',
 
     # Production / manufacturing
     'production',
