@@ -79,7 +79,8 @@ pip-delete-this-directory.txt
 htmlcov/ 
 .tox/ 
 .coverage 
-.coverage.* 
+.coverage.*
+.coveragerc
 .cache 
 .pytest_cache/ 
 nosetests.xml 

@@ -64,6 +64,10 @@ class SalesAccountingConfig(models.Model):
     invoice_policy = models.CharField(
         max_length=15, choices=InvoicePolicy.choices, default=InvoicePolicy.ON_DELIVERY,
         help_text='Goods lines: whether an invoice may bill ahead of delivery.')
+    vat_registration_no = models.CharField(
+        max_length=30, blank=True, default='', help_text='Seller BIN printed on the Mushak-6.3 tax invoice.')
+    vat_registered_address = models.TextField(
+        blank=True, default='', help_text='Address as on the VAT registration. Blank uses the company address.')
     quotation_validity_days = models.PositiveIntegerField(default=30)
     max_discount_percent = models.DecimalField(
         max_digits=6, decimal_places=3, default=100,

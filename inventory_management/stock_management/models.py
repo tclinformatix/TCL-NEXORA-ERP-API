@@ -207,6 +207,17 @@ class InventoryStockLedger(models.Model):
         on_delete=models.PROTECT,
         related_name='stock_ledger_entries',
     )
+    # Sales delivery source links
+    delivery = models.ForeignKey(
+        'delivery.Delivery', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='stock_ledger_entries',
+    )
+    delivery_line = models.ForeignKey(
+        'delivery.DeliveryLine', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='stock_ledger_entries',
+    )
 
     # Reversal tracking — original entry is kept intact
     is_reversal = models.BooleanField(default=False)

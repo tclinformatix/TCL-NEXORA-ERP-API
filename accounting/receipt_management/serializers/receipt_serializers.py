@@ -9,15 +9,29 @@ class ReceiptAllocationSerializer(serializers.ModelSerializer):
         fields = ['id', 'target_content_type', 'target_object_id', 'reference', 'allocated_amount']
 
 
+def _payer_display(obj):
+    """Who paid: the tagged customer/employee entity when there is one, else the free-text name."""
+    if obj.payer_subsidiary_entity_id:
+        entity = obj.payer_subsidiary_entity
+        return entity.display_name or entity.code or obj.payer_name
+    if obj.payer_employee_id:
+        return obj.payer_employee.employee_full_name
+    return obj.payer_name
+
+
 class ReceiptListSerializer(serializers.ModelSerializer):
     status_display = serializers.CharField(source='get_status_display', read_only=True)
     receipt_type_display = serializers.CharField(source='get_receipt_type_display', read_only=True)
     bank_account_number = serializers.CharField(source='bank_account.account_number', read_only=True)
+    payer_display = serializers.SerializerMethodField()
+
+    def get_payer_display(self, obj):
+        return _payer_display(obj)
 
     class Meta:
         model = Receipt
         fields = [
-            'id', 'receipt_no', 'receipt_type', 'receipt_type_display', 'payer_name',
+            'id', 'receipt_no', 'receipt_type', 'receipt_type_display', 'payer_name', 'payer_display',
             'bank_account', 'bank_account_number', 'amount', 'currency', 'receipt_method',
             'receipt_date', 'status', 'status_display', 'created_at',
         ]
@@ -31,18 +45,34 @@ class ReceiptDetailSerializer(serializers.ModelSerializer):
     payer_employee_name = serializers.CharField(
         source='payer_employee.employee_full_name', read_only=True, default=None,
     )
+    payer_display = serializers.SerializerMethodField()
+    bank_account_number = serializers.CharField(source='bank_account.account_number', read_only=True)
+    bank_account_name = serializers.SerializerMethodField()
+    cost_center_name = serializers.CharField(source='cost_center.cost_center_name', read_only=True, default=None)
+    ar_account_name = serializers.SerializerMethodField()
 
     class Meta:
         model = Receipt
         fields = [
             'id', 'receipt_no', 'company', 'receipt_type',
             'payer_employee', 'payer_employee_name', 'payer_subsidiary_entity',
-            'payer_name', 'bank_account', 'ar_account', 'receipt_method', 'incoming_cheque',
+            'payer_name', 'payer_display', 'bank_account', 'bank_account_number', 'bank_account_name', 'ar_account',
+            'ar_account_name', 'cost_center_name', 'receipt_method', 'incoming_cheque',
             'amount', 'currency', 'fx_rate', 'receipt_date', 'cost_center', 'narration',
             'status', 'bank_transaction', 'journal_entry', 'created_by', 'submitted_by',
             'approved_by', 'rejection_reason', 'created_at', 'posted_at',
             'allocations', 'allocated_total', 'unapplied_amount', 'status_history',
         ]
+
+    def get_payer_display(self, obj):
+        return _payer_display(obj)
+
+    def get_bank_account_name(self, obj):
+        bank = obj.bank_account
+        return bank.account_name or bank.bank.name
+
+    def get_ar_account_name(self, obj):
+        return f'{obj.ar_account.code} — {obj.ar_account.name}' if obj.ar_account_id else None
 
     def get_allocated_total(self, obj):
         return str(obj.allocated_total)

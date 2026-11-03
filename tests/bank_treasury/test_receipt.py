@@ -64,3 +64,18 @@ class TestReceipt(BankTreasuryBase):
     def test_unapplied_amount_derived(self):
         r = self._customer_receipt("5000.000", [{'allocated_amount': '2000.000'}])
         self.assertEqual(r.unapplied_amount, Decimal("3000.000"))
+
+    def test_serializers_name_payer_and_bank(self):
+        """The register and the detail page show who paid and which bank, not a blank."""
+        from accounting.receipt_management.serializers.receipt_serializers import (
+            ReceiptDetailSerializer, ReceiptListSerializer)
+        r = self._customer_receipt("5000.000")
+        listed = ReceiptListSerializer(r).data
+        detail = ReceiptDetailSerializer(r).data
+        expected = self.customer_entity.display_name or self.customer_entity.code
+        self.assertEqual(listed['payer_display'], expected)
+        self.assertEqual(detail['payer_display'], expected)
+        self.assertEqual(detail['bank_account_number'], self.bank_account.account_number)
+        self.assertTrue(detail['bank_account_name'])
+        self.assertIsNone(detail['cost_center_name'])
+        self.assertIsNone(detail['ar_account_name'])

@@ -164,6 +164,10 @@ class ReceiptService:
 
     @transaction.atomic
     def reverse(self, receipt, reversal_date, reason="", employee=None):
+        from sales.receivables.utils.settlement_service import receipt_has_settlements
+        if receipt_has_settlements(receipt):
+            raise ValidationError(
+                f"{receipt.receipt_no} is matched against sales invoices. Unallocate it under Collections first.")
         if receipt.receipt_type == ReceiptType.SUPPLIER_REFUND and receipt.status == ReceiptStatus.POSTED:
             from procurement.vendor_advance.utils.vendor_advance_service import VendorAdvanceService
             VendorAdvanceService.apply_refund(receipt, -1)

@@ -63,7 +63,7 @@ class ReceiptViewSet(viewsets.ViewSet):
     def fetch(self, request):
         # Scope first, then let the client narrow within what they may already see.
         qs = Receipt.objects.select_related(
-            'bank_account', 'currency'
+            'bank_account', 'bank_account__bank', 'currency', 'payer_subsidiary_entity', 'payer_employee'
         ).filter(company__in=self._user_companies).order_by('-created_at')
         p = request.query_params
         if p.get('company'):
