@@ -4,9 +4,11 @@ from django.urls import include, path
 from sales.delivery.urls import router as delivery_router
 from sales.pricing.urls import router as pricing_router
 from sales.receivables.urls import router as receivables_router
+from sales.revenue.urls import router as revenue_router
 from sales.sales_invoice.urls import router as invoice_router
 from sales.quotation.urls import router as quotation_router
 from sales.sales_order.urls import router as sales_order_router
+from sales.sales_return.urls import router as return_router
 from sales.sales_setup.urls import router as setup_router
 
 app_name = 'sales'
@@ -19,4 +21,6 @@ urlpatterns = [
     path('', include(delivery_router.urls)),
     path('', include(invoice_router.urls)),
     path('', include(receivables_router.urls)),
+    path('', include(return_router.urls)),
+    path('', include(revenue_router.urls)),
 ]

@@ -10,6 +10,7 @@ SALES INVOICES API — mounted at /api/sales/invoices/   (feature 'sales-invoice
   POST from-deliveries/       {deliveries: [...], lines?: [{delivery_line, quantity}], document_date, ...}
   POST from-order/            {sales_order, lines: [{line, quantity}] | percent, document_date, ...}
   PUT  {id}/update/           draft / rejected
+  PUT  {id}/service-periods/  {lines: [{id, service_start, service_end}]}  deferred revenue (draft / rejected)
   DEL  {id}/delete/           draft only
   POST {id}/submit-approval/  direct invoices are credit-checked: a block needs ('sales-invoices','override-credit')
   POST {id}/reverse/ {reason} · {id}/cancel/ {reason}
@@ -160,6 +161,14 @@ class SalesInvoiceViewSet(SalesDocumentViewSet):
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update', permission_classes=[IsAuthenticated])
     def update_invoice(self, request, pk=None):
         return self._write(request, pk, save=self._save)
+
+    @require_hrm_permission('sales-invoices', 'update')
+    @action(detail=True, methods=['PUT'], url_path='service-periods', permission_classes=[IsAuthenticated])
+    def service_periods(self, request, pk=None):
+        from sales.revenue.utils.deferred_service import set_service_periods
+        return self._transition(
+            pk, lambda inv: set_service_periods(inv, request.data.get('lines') or [], self.employee),
+            'Service periods saved.', 'set service periods')
 
     @require_hrm_permission('sales-invoices', 'delete')
     @action(detail=True, methods=['DELETE'], url_path='delete', permission_classes=[IsAuthenticated])

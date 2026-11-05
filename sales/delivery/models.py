@@ -120,6 +120,8 @@ class DeliveryLine(models.Model):
     total_cost = _money()
     memo_transfer_value = _money()
     invoiced_quantity = models.DecimalField(max_digits=18, decimal_places=3, default=ZERO)
+    returned_quantity = models.DecimalField(max_digits=18, decimal_places=3, default=ZERO,
+                                            help_text='Taken back on received sales returns.')
 
     class Meta:
         ordering = ['line_no']

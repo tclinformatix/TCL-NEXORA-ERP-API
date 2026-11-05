@@ -107,6 +107,7 @@ class MarginsTest(WorkingCapitalTestBase):
         self.assertEqual(Decimal(data['gross_profit']), Decimal('350.00'))
         self.assertAlmostEqual(data['gross_margin'], 70.0, places=6)
         self.assertEqual(data['cogs_account']['code'], '42')
+        self.assertEqual(data['gross_source'], 'name')
 
     def test_the_cost_of_sales_subtree_is_included_not_just_the_root(self):
         """
@@ -123,6 +124,25 @@ class MarginsTest(WorkingCapitalTestBase):
 
         self.assertEqual(Decimal(data['cogs']), Decimal('90.00'))
         self.assertEqual(data['cogs_account']['account_count'], 2)
+
+    def test_configured_cogs_accounts_win_over_the_name_guess_f3(self):
+        """
+        Sales and inventory name their cost-of-sales accounts. Those are used
+        first, whatever they are called, and the name guess is not consulted.
+        """
+        from inventory_management.models import ItemCategory
+        direct = self._account('43', 'Direct Materials', 'EXPENDITURE', parent=self.expenditure)
+        self._account('42', 'Cost of Sales', 'EXPENDITURE', parent=self.expenditure)
+        ItemCategory.objects.create(company=self.company, code='F3-GDS', name='Goods', cogs_account=direct)
+        self._voucher('GJ-2026-000012', dt.date(2026, 2, 1),
+                      [(direct, '120', '0'), (self.payable, '0', '120')])
+
+        data = self.widget('finance.margins')
+
+        self.assertTrue(data['gross_available'])
+        self.assertEqual(data['gross_source'], 'configured')
+        self.assertEqual(Decimal(data['cogs']), Decimal('120.00'))
+        self.assertEqual(data['cogs_account']['code'], '43')
 
     def test_the_shallowest_match_wins(self):
         """A parent and its child both matching must resolve to the parent."""

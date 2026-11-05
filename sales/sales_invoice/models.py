@@ -16,6 +16,7 @@ Sources
 
 Approval posts Dr AR (customer) / Cr revenue / Cr output VAT and moves ``invoiced_quantity`` on the
 order and delivery lines. Collections then settle it (``settled_amount``, ``payment_status``).
+A line with a service period credits Deferred revenue instead; ``sales.revenue`` releases it monthly.
 """
 from decimal import Decimal
 
@@ -117,6 +118,13 @@ class SalesInvoiceLine(SalesDocumentLine):
         'sales_order.SalesOrderLine', null=True, blank=True, on_delete=models.PROTECT, related_name='invoice_lines')
     delivery_line = models.ForeignKey(
         'delivery.DeliveryLine', null=True, blank=True, on_delete=models.PROTECT, related_name='invoice_lines')
+    service_start = models.DateField(null=True, blank=True,
+                                     help_text='With service_end: billed ahead, earned month by month (deferred).')
+    service_end = models.DateField(null=True, blank=True)
 
     class Meta(SalesDocumentLine.Meta):
         pass
+
+    @property
+    def is_deferred(self):
+        return bool(self.service_start and self.service_end)

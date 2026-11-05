@@ -1,8 +1,9 @@
 """
 Collections (O-06): matching what a customer paid, or had deducted, against what they owe.
 
-Open items     posted sales invoices and IPCs carrying the customer's AR tag, oldest due first.
-Credits        the customer's POSTED receipts (CUSTOMER / ADVANCE) with money not yet matched.
+Open items     posted sales invoices, debit notes and IPCs carrying the customer's AR tag, oldest due first.
+Credits        the customer's POSTED receipts (CUSTOMER / ADVANCE) with money not yet matched, and
+               posted credit notes not yet set against anything.
 
 Where a receipt's money sits, mirroring ``ReceiptPostingService``:
   CUSTOMER receipt with no allocations when posted → all of it was credited to AR
@@ -13,7 +14,8 @@ matching the advance part reclasses it: Dr customer advance / Cr AR. A receipt a
 different exchange rates realise the difference to FX gain / loss. Every settlement voucher goes
 to Finance like any other system voucher (source AR_SETTLEMENT).
 
-    open_items, receipt_credits, allocate, apply_order_advances, auto_match, unallocate
+    open_items, receipt_credits, note_credits, allocate, apply_credit_note, apply_order_advances,
+    auto_match, unallocate
     create_certificate, post_certificate, reverse_certificate
 """
 from dataclasses import dataclass
@@ -33,6 +35,8 @@ ZERO = Decimal('0')
 MILL = Decimal('0.001')
 RECEIPT_TYPES = ('CUSTOMER', 'ADVANCE')
 DEAD_RECEIPT = ('REVERSED', 'CANCELLED', 'REJECTED')
+# Settlements that leave no ReceiptAllocation behind (receipt matches do, and are counted through it).
+NON_RECEIPT_SOURCES = (SettlementSource.CERTIFICATE, SettlementSource.CREDIT_NOTE, SettlementSource.WRITE_OFF)
 
 
 def _m(value):
@@ -43,7 +47,7 @@ def _m(value):
 
 @dataclass
 class OpenItem:
-    kind: str            # 'invoice' | 'ipc'
+    kind: str            # 'invoice' | 'debit_note' | 'ipc'
     obj: object
     number: str
     date: object
@@ -82,6 +86,14 @@ def _invoice_item(invoice, entity, base):
                     max(ZERO, invoice.grand_total - _settled(invoice)))
 
 
+def _debit_note_item(note, entity, base):
+    line = _ar_line(note.journal_entry, entity)
+    return OpenItem('debit_note', note, note.note_no, note.document_date, note.due_date,
+                    note.currency or base, note.exchange_rate or Decimal('1'),
+                    line.account if line else None, note.grand_total,
+                    max(ZERO, note.grand_total - _settled(note)))
+
+
 def _ipc_item(ipc, entity, base):
     from accounting.receipt_management.models import ReceiptAllocation
     line = _ar_line(ipc.journal_entry, entity)
@@ -91,7 +103,7 @@ def _ipc_item(ipc, entity, base):
         target_content_type=ContentType.objects.get_for_model(ipc), target_object_id=str(ipc.pk))
         .exclude(receipt__status__in=DEAD_RECEIPT).aggregate(t=Sum('allocated_amount'))['t'] or ZERO)
     total = line.debit
-    open_amount = max(ZERO, total - allocated - _settled(ipc, (SettlementSource.CERTIFICATE,)))
+    open_amount = max(ZERO, total - allocated - _settled(ipc, NON_RECEIPT_SOURCES))
     when = ipc.certified_at.date() if ipc.certified_at else ipc.period_to
     return OpenItem('ipc', ipc, f'{ipc.contract.contract_no} / IPC {ipc.ipc_no}', when, when, base, Decimal('1'),
                     line.account, total, open_amount)
@@ -102,10 +114,13 @@ def open_items(customer, include_settled=False):
     from customer_management.utils.customer_ledger import customer_entity
     from project_management.planning_and_forecasting.models.construction_billing import InterimPaymentCertificate
     from sales.sales_invoice.models import InvoiceStatus, SalesInvoice
+    from sales.sales_return.models import DebitNote, NoteStatus
     entity = customer_entity(customer, create=False)
     base = base_currency(customer.company)
     items = [_invoice_item(i, entity, base) for i in SalesInvoice.objects.filter(
         customer=customer, status=InvoiceStatus.POSTED).select_related('currency', 'journal_entry')]
+    items += [_debit_note_item(n, entity, base) for n in DebitNote.objects.filter(
+        customer=customer, status=NoteStatus.POSTED).select_related('currency', 'journal_entry')]
     if entity is not None:
         ipcs = InterimPaymentCertificate.objects.filter(
             company=customer.company, journal_entry__lines__subsidiary_entity=entity).distinct()
@@ -119,8 +134,8 @@ def find_item(customer, kind, pk):
     for item in open_items(customer, include_settled=True):
         if item.kind == kind and str(item.obj.pk) == str(pk):
             return item
-    raise ValidationError(f'That {"invoice" if kind == "invoice" else "IPC"} is not an open item of '
-                          f'{customer.customer_name}.')
+    what = {'invoice': 'invoice', 'debit_note': 'debit note'}.get(kind, 'IPC')
+    raise ValidationError(f'That {what} is not an open item of {customer.customer_name}.')
 
 
 # ── receipt credits ─────────────────────────────────────────────────────────────────────────────
@@ -160,6 +175,18 @@ def receipt_credit(receipt):
     free_ar = max(ZERO, ar_part - min(pre, ar_part) - used_ar)
     free_advance = max(ZERO, advance_part - used_advance - held)
     return Credit(receipt, free_ar, free_advance, held)
+
+
+def note_credits(customer):
+    """Posted credit notes with value not yet set against an invoice or debit note, oldest first."""
+    from sales.sales_return.models import CreditNote, NoteStatus
+    notes = CreditNote.objects.filter(customer=customer, status=NoteStatus.POSTED).select_related('currency')
+    return [n for n in notes.order_by('document_date', 'created_at') if n.unapplied_amount > ZERO]
+
+
+def note_credit_dict(note, base):
+    return {'id': str(note.pk), 'note_no': note.note_no, 'note_date': note.document_date,
+            'currency': (note.currency or base).code, 'amount': note.grand_total, 'free': note.unapplied_amount}
 
 
 def receipt_credits(customer):
@@ -202,14 +229,14 @@ def _net(lines):
     return [l for l in grouped.values() if l['debit'] != ZERO]
 
 
-def _post(company, document, lines, narration, employee, on_date, reference=''):
+def _post(company, document, lines, narration, employee, on_date, reference='', source='AR_SETTLEMENT'):
     from accounting.journal.util_funcs.system_voucher_builder import build_system_voucher
     from sales.sales_setup.utils.sales_accounts import SalesAccounts
     lines = _net(lines)
     if not lines:
         return None
     accounts = SalesAccounts(company)
-    return build_system_voucher(company=company, journal=accounts.journal(), date=on_date, source='AR_SETTLEMENT',
+    return build_system_voucher(company=company, journal=accounts.journal(), date=on_date, source=source,
                                 document=document, lines=lines, cost_center=accounts.cost_center(),
                                 narration=narration, reference=reference,
                                 employee=employee)
@@ -234,6 +261,16 @@ def _refresh(item):
     if item.kind == 'invoice':
         from sales.sales_invoice.utils.invoice_service import refresh_payment
         refresh_payment(item.obj, _settled(item.obj))
+    elif item.kind == 'debit_note':
+        from sales.sales_return.utils.note_service import refresh_settled
+        refresh_settled(item.obj, _settled(item.obj))
+
+
+def _refresh_note(note):
+    from sales.sales_return.utils.note_service import refresh_applied
+    applied = (ARSettlement.objects.filter(credit_note=note, status=SettlementStatus.ACTIVE)
+               .aggregate(t=Sum('amount'))['t'] or ZERO)
+    refresh_applied(note, applied)
 
 
 # ── allocate / unallocate ───────────────────────────────────────────────────────────────────────
@@ -315,6 +352,55 @@ def allocate(customer, item, receipt, amount, employee, order_advance=None, on_d
     return settlement
 
 
+def _note_ar_account(note, entity):
+    line = note.journal_entry.lines.filter(subsidiary_entity=entity, credit__gt=0).select_related('account').first()
+    if line is None:
+        raise ValidationError(f'Credit note {note.note_no} has no receivable credit on the ledger.')
+    return line.account
+
+
+@transaction.atomic
+def apply_credit_note(customer, item, note, amount, employee, on_date=None):
+    """Set ``amount`` of a posted credit note against an open item (same currency)."""
+    from customer_management.utils.customer_ledger import customer_entity
+    from sales.sales_return.models import CreditNote, NoteStatus
+    note = CreditNote.objects.select_for_update(of=('self',)).select_related('currency', 'journal_entry').get(pk=note.pk)
+    amount = _m(amount)
+    entity = customer_entity(customer)
+    if note.status != NoteStatus.POSTED:
+        raise ValidationError(f'Credit note {note.note_no} is not posted.')
+    if note.customer_id != customer.pk:
+        raise ValidationError(f'Credit note {note.note_no} is not {customer.customer_name}\'s.')
+    from accounting.journal.util_funcs.system_voucher_builder import base_currency
+    note_currency = note.currency or base_currency(customer.company)
+    if note_currency.pk != item.currency.pk:
+        raise ValidationError(f'{note.note_no} is in {note_currency.code} but {item.number} is in '
+                              f'{item.currency.code}.')
+    _check_amount(item, amount)
+    if amount > note.unapplied_amount:
+        raise ValidationError(f'Only {note.unapplied_amount:,.2f} of {note.note_no} is left to set off.')
+    settlement = ARSettlement.objects.create(
+        company=customer.company, customer=customer,
+        target_content_type=ContentType.objects.get_for_model(item.obj), target_object_id=str(item.obj.pk),
+        target_reference=item.number[:120], source=SettlementSource.CREDIT_NOTE, credit_note=note,
+        settlement_date=on_date or timezone.localdate(), amount=amount, created_by=employee)
+    n_rate, i_rate = note.exchange_rate or Decimal('1'), item.rate
+    text = f'{note.note_no} → {item.number}'
+    lines = [{'account': _note_ar_account(note, entity), 'debit': _m(amount * n_rate), 'subsidiary_entity': entity,
+              'description': f'Credit note applied {text}'},
+             {'account': item.ar_account, 'credit': _m(amount * i_rate), 'subsidiary_entity': entity,
+              'description': f'Settle {text}'}]
+    difference = _m(amount * n_rate) - _m(amount * i_rate)
+    lines += _fx_line(customer.company, difference, text)
+    settlement.fx_difference = difference
+    settlement.journal_entry = _post(customer.company, settlement, lines, f'Credit note applied: {text}', employee,
+                                     settlement.settlement_date, note.note_no)
+    settlement.save(update_fields=['fx_difference', 'journal_entry'])
+    _refresh(item)
+    _refresh_note(note)
+    return settlement
+
+
 def apply_order_advances(invoice, employee):
     """On approval: the order's linked advances (posted receipts only) settle the new invoice, oldest first."""
     if not invoice.sales_order_id:
@@ -341,6 +427,8 @@ def unallocate(settlement, employee, reason=''):
         raise ValidationError('This settlement is already undone.')
     if settlement.source == SettlementSource.CERTIFICATE:
         raise ValidationError('Reverse the withholding certificate to undo its settlements.')
+    if settlement.source == SettlementSource.WRITE_OFF:
+        raise ValidationError('Reverse the write-off to undo it.')
     _undo(settlement, employee, reason or 'Unallocated')
     if settlement.receipt_allocation_id:
         settlement.receipt_allocation.delete()
@@ -349,6 +437,8 @@ def unallocate(settlement, employee, reason=''):
         link.adjusted_amount = max(ZERO, link.adjusted_amount - settlement.amount)
         link.save(update_fields=['adjusted_amount'])
     _refresh_target(settlement)
+    if settlement.credit_note_id:
+        _refresh_note(settlement.credit_note)
     return settlement
 
 
@@ -364,38 +454,53 @@ def _undo(settlement, employee, reason):
 
 def _refresh_target(settlement):
     from sales.sales_invoice.models import SalesInvoice
-    if settlement.target_content_type.model_class() is SalesInvoice:
+    from sales.sales_return.models import DebitNote
+    model = settlement.target_content_type.model_class()
+    if model is SalesInvoice:
         from sales.sales_invoice.utils.invoice_service import refresh_payment
         invoice = SalesInvoice.objects.get(pk=settlement.target_object_id)
         refresh_payment(invoice, _settled(invoice))
+    elif model is DebitNote:
+        from sales.sales_return.utils.note_service import refresh_settled
+        note = DebitNote.objects.get(pk=settlement.target_object_id)
+        refresh_settled(note, _settled(note))
 
 
 # ── auto-match ──────────────────────────────────────────────────────────────────────────────────
 
 def auto_match(customer, employee=None, apply=False):
-    """Oldest open item first, against the oldest free receipt money in the same currency."""
-    items = open_items(customer)
-    credits = receipt_credits(customer)
-    remaining = {c.receipt.pk: c.free for c in credits}
+    """Oldest open item first, against the oldest free credit in the same currency: credit notes
+    first (they carry no money to bank), then receipts."""
+    from accounting.journal.util_funcs.system_voucher_builder import base_currency
+    base = base_currency(customer.company)
+    sources = [('credit_note', n, n.note_no, (n.currency_id or base.pk), n.unapplied_amount)
+               for n in note_credits(customer)]
+    sources += [('receipt', c.receipt, c.receipt.receipt_no, c.receipt.currency_id, c.free)
+                for c in receipt_credits(customer)]
+    remaining = {obj.pk: free for _, obj, _, _, free in sources}
     plan = []
-    for item in items:
+    for item in open_items(customer):
         need = item.open
-        for credit in credits:
+        for kind, obj, number, currency_id, _ in sources:
             if need <= ZERO:
                 break
-            free = remaining[credit.receipt.pk]
-            if free <= ZERO or credit.receipt.currency_id != item.currency.pk or item.ar_account is None:
+            free = remaining[obj.pk]
+            if free <= ZERO or currency_id != item.currency.pk or item.ar_account is None:
                 continue
             amount = min(need, free)
-            plan.append((item, credit.receipt, amount))
-            remaining[credit.receipt.pk] -= amount
+            plan.append((item, kind, obj, number, amount))
+            remaining[obj.pk] -= amount
             need -= amount
-    rows = [{'item': item.as_dict(), 'receipt': receipt.receipt_no, 'receipt_id': str(receipt.pk),
-             'amount': amount} for item, receipt, amount in plan]
+    rows = [{'item': item.as_dict(), 'source': kind, 'receipt': number, 'receipt_id': str(obj.pk),
+             'amount': amount} for item, kind, obj, number, amount in plan]
     if apply:
         with transaction.atomic():
-            for item, receipt, amount in plan:
-                allocate(customer, find_item(customer, item.kind, item.obj.pk), receipt, amount, employee)
+            for item, kind, obj, _, amount in plan:
+                current = find_item(customer, item.kind, item.obj.pk)
+                if kind == 'credit_note':
+                    apply_credit_note(customer, current, obj, amount, employee)
+                else:
+                    allocate(customer, current, obj, amount, employee)
     return rows
 
 
@@ -504,15 +609,47 @@ def cancel_certificate(cert, employee):
     return cert
 
 
+# ── open amount for the receipt page (F-4) ─────────────────────────────────────────────────────
+
+def _other_receipt_allocations(obj, receipt, legacy_only):
+    from accounting.receipt_management.models import ReceiptAllocation
+    qs = (ReceiptAllocation.objects.filter(target_content_type=ContentType.objects.get_for_model(obj),
+                                           target_object_id=str(obj.pk))
+          .exclude(receipt__status__in=DEAD_RECEIPT).exclude(receipt=receipt))
+    if legacy_only:
+        qs = qs.filter(ar_settlement__isnull=True)
+    return qs.aggregate(t=Sum('allocated_amount'))['t'] or ZERO
+
+
+def document_open_for_receipt(obj, receipt):
+    """A sales invoice or debit note: posted value less settlements and other receipts' allocations."""
+    if obj.status != 'POSTED':
+        return ZERO
+    return max(ZERO, obj.grand_total - _settled(obj) - _other_receipt_allocations(obj, receipt, True))
+
+
+def ipc_open_for_receipt(ipc, receipt):
+    entry = ipc.journal_entry
+    if entry is None or entry.status in ('ARCHIVED', 'REVERSED', 'DRAFT'):
+        return None
+    line = entry.lines.filter(debit__gt=0, subsidiary_entity_type='CUSTOMER').first()
+    if line is None:
+        return None     # an untagged legacy IPC: nothing to measure against
+    return max(ZERO, line.debit - _other_receipt_allocations(ipc, receipt, False)
+               - _settled(ipc, NON_RECEIPT_SOURCES))
+
+
 # ── reads ───────────────────────────────────────────────────────────────────────────────────────
 
 def settlements_for(obj):
     qs = ARSettlement.objects.filter(target_content_type=ContentType.objects.get_for_model(obj),
-                                     target_object_id=str(obj.pk)).select_related('receipt', 'certificate',
-                                                                                    'journal_entry')
+                                     target_object_id=str(obj.pk)).select_related(
+        'receipt', 'certificate', 'credit_note', 'write_off', 'journal_entry')
     return [{'id': str(s.pk), 'date': s.settlement_date, 'source': s.source, 'source_display': s.get_source_display(),
              'reference': (s.receipt.receipt_no if s.receipt_id else
-                           s.certificate.certificate_no if s.certificate_id else ''),
+                           s.certificate.certificate_no if s.certificate_id else
+                           s.credit_note.note_no if s.credit_note_id else
+                           s.write_off.document_no if s.write_off_id else ''),
              'amount': s.amount, 'from_advance': s.from_advance, 'fx_difference': s.fx_difference,
              'voucher_no': getattr(s.journal_entry, 'doc_no', None), 'status': s.status}
             for s in qs.order_by('settlement_date', 'created_at')]

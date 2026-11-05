@@ -14,7 +14,8 @@ class SalesInvoiceLineSerializer(LineReadMixin, serializers.ModelSerializer):
 
     class Meta:
         model = SalesInvoiceLine
-        fields = LINE_READ_FIELDS + ['sales_order_line', 'delivery_line', 'delivery_no', 'order_no']
+        fields = LINE_READ_FIELDS + ['sales_order_line', 'delivery_line', 'delivery_no', 'order_no',
+                                     'service_start', 'service_end']
 
     def get_delivery_no(self, obj):
         return obj.delivery_line.delivery.delivery_no if obj.delivery_line_id else None

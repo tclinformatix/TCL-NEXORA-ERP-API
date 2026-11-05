@@ -14,7 +14,12 @@ name of an expense ROOT, and a name match is a guess.
 
 So the guess is made, and then declared. `gross_available` is true only when a
 root whose name reads as cost of sales was actually found, and the response
-names the account it used so a reader can disagree with it. When no such root
+names the account it used so a reader can disagree with it.
+
+Since sales and inventory configure their cost-of-sales accounts explicitly
+(`ItemCategory.cogs_account`, `SalesAccountingConfig.cogs_account`), those are
+used first -- `gross_source: 'configured'` -- and the name guess
+(`gross_source: 'name'`) is only the fallback for a company with neither (F-3). When no such root
 exists the answer is `gross_available: false` with a reason -- never a gross
 margin silently equal to the net one, which would invent a distinction the
 chart does not draw and make an unprofitable company look like it merely has
@@ -167,9 +172,25 @@ class MarginsProvider(FinanceProvider):
                 return tree, account
         return tree, None
 
+    def _configured_cogs(self):
+        """`(tree, [account ids])` for the cost-of-sales accounts a category or Sales Configuration names."""
+        from inventory_management.models import ItemCategory
+        from sales.sales_setup.models import SalesAccountingConfig
+        ids = set(ItemCategory.objects.filter(company_id=self.company_id, cogs_account__isnull=False)
+                  .values_list('cogs_account_id', flat=True))
+        ids |= set(SalesAccountingConfig.objects.filter(company_id=self.company_id, cogs_account__isnull=False)
+                   .values_list('cogs_account_id', flat=True))
+        if not ids:
+            return None, []
+        tree = AccountTree(self.company_id, {}, account_types=EXPENSE_TYPES)
+        return tree, sorted(ids, key=str)
+
     def _gross(self, date_from, date_to, income):
         """The gross-margin block, available or explained."""
         try:
+            tree, configured = self._configured_cogs()
+            if configured:
+                return self._configured_gross(tree, configured, date_from, date_to, income)
             tree, root = self._cogs_root()
         except Exception:  # pragma: no cover - a malformed chart must not 500 the tile
             return {
@@ -201,6 +222,7 @@ class MarginsProvider(FinanceProvider):
 
         return {
             'gross_available': True,
+            'gross_source': 'name',
             'cogs': money(cogs),
             'gross_profit': money(gross_profit),
             'gross_margin': ratio(gross_profit, income),
@@ -215,6 +237,36 @@ class MarginsProvider(FinanceProvider):
                 f'({len(account_ids)} accounts), identified by its name. Nothing '
                 f'in the account model marks an expense as direct, so this is a '
                 f'reading of the chart rather than a property of it.'
+            ),
+        }
+
+    def _configured_gross(self, tree, configured, date_from, date_to, income):
+        account_ids = set()
+        for account_id in configured:
+            account_ids |= tree.descendants_of(account_id)
+        signed = self.gl().base_lines().filter(
+            account_id__in=list(account_ids),
+            entry__date__gte=date_from, entry__date__lte=date_to,
+        ).aggregate(debit=Sum('debit'), credit=Sum('credit'))
+        cogs = to_decimal(signed['debit']) - to_decimal(signed['credit'])
+        gross_profit = income - cogs
+        first = tree.by_id.get(configured[0])
+        return {
+            'gross_available': True,
+            'gross_source': 'configured',
+            'cogs': money(cogs),
+            'gross_profit': money(gross_profit),
+            'gross_margin': ratio(gross_profit, income),
+            'cogs_account': {
+                'id': str(configured[0]),
+                'code': getattr(first, 'code', ''),
+                'label': getattr(first, 'name', '') if len(configured) == 1
+                else f'{len(configured)} configured cost-of-sales accounts',
+                'account_count': len(account_ids),
+            },
+            'gross_basis': (
+                f'Cost of sales is the {len(account_ids)} account(s) set as cost of sales on item '
+                f'categories and in Sales Configuration.'
             ),
         }
 

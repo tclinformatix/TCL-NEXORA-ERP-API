@@ -218,6 +218,17 @@ class InventoryStockLedger(models.Model):
         on_delete=models.PROTECT,
         related_name='stock_ledger_entries',
     )
+    # Sales return source links
+    sales_return = models.ForeignKey(
+        'sales_return.SalesReturn', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='stock_ledger_entries',
+    )
+    sales_return_line = models.ForeignKey(
+        'sales_return.SalesReturnLine', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='stock_ledger_entries',
+    )
 
     # Reversal tracking — original entry is kept intact
     is_reversal = models.BooleanField(default=False)

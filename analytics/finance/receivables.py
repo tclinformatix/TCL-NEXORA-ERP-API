@@ -88,6 +88,7 @@ class ArByPartyProvider(FinanceProvider):
             # Not an ageing, and the frontend prints this next to the column.
             ageing_available=False,
             ageing_reason=self.AGEING_REASON,
+            document_ageing=self._document_ageing(as_of),
             posting_age_note=(
                 'Posting age is how long ago the OLDEST entry for that party '
                 'landed on the control account. It is not an invoice age and not '
@@ -96,6 +97,34 @@ class ArByPartyProvider(FinanceProvider):
             ),
             basis=self.basis,
         )
+
+    def _document_ageing(self, as_of):
+        """
+        The true debtor ageing, where sales invoices exist: open invoices, debit notes and IPCs by
+        days overdue (``sales.receivables``). Additional to the GL split above, which still covers
+        receivables raised outside Sales.
+        """
+        from django.core.exceptions import ValidationError
+        from sales.receivables.utils.ar_open_items import ageing
+        from snapshot.models import CompanyModelSnapShot
+        company = CompanyModelSnapShot.objects.filter(pk=self.company_id).first()
+        if company is None:
+            return {'available': False}
+        try:
+            data = ageing(company, as_of)
+        except ValidationError as exc:     # an unconfigured company must not break the tile
+            return {'available': False, 'reason': ' '.join(exc.messages)}
+        totals = data['totals']
+        return {
+            'available': True,
+            'as_of': data['as_of'].isoformat(),
+            'buckets': [{'key': b['key'], 'label': b['label'], 'amount': money(totals['buckets'][b['key']])}
+                        for b in data['buckets']],
+            'total_open': money(totals['total_open']),
+            'overdue': money(totals['overdue']),
+            'credits': money(totals['credits']),
+            'customer_count': len(data['customers']),
+        }
 
     AGEING_REASON = (
         'Debtor ageing needs an invoice with a due date per open item. This '

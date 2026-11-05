@@ -69,6 +69,8 @@ class ReceiptService:
         if receipt.allocated_total > receipt.amount:
             raise ValidationError(
                 f"Allocations ({receipt.allocated_total}) exceed receipt amount ({receipt.amount}).")
+        from accounting.receipt_management.utils.allocation_targets import check_open_amounts
+        check_open_amounts(receipt)
         if receipt.receipt_type == ReceiptType.EMPLOYEE_REFUND:
             if not receipt.payer_employee_id:
                 raise ValidationError(

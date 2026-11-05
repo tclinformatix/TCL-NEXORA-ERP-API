@@ -57,8 +57,17 @@ def order_line_left(line, exclude=None):
                - _pending({'sales_order_line': line}, exclude))
 
 
+def returned_unbilled(line):
+    """Delivered goods taken back before they were invoiced (on a live return): never billable."""
+    from sales.sales_return.models import ReturnStatus, SalesReturnLine
+    return (SalesReturnLine.objects.filter(delivery_line=line, invoice_line__isnull=True,
+                                           sales_return__status__in=(ReturnStatus.DRAFT, ReturnStatus.RECEIVED))
+            .aggregate(t=Sum('quantity'))['t'] or ZERO)
+
+
 def delivery_line_left(line, exclude=None):
-    left = line.quantity - line.invoiced_quantity - _pending({'delivery_line': line}, exclude)
+    left = (line.quantity - line.invoiced_quantity - returned_unbilled(line)
+            - _pending({'delivery_line': line}, exclude))
     return max(ZERO, min(left, order_line_left(line.sales_order_line, exclude)))
 
 
@@ -374,28 +383,12 @@ def _direct_fulfilment(invoice, approver):
 
 
 def _post_voucher(invoice, approver):
-    from accounting.journal.util_funcs.system_voucher_builder import build_system_voucher, money
+    from accounting.journal.util_funcs.system_voucher_builder import build_system_voucher
     from customer_management.utils.customer_ledger import customer_entity
+    from sales.common.document_voucher import line_entries
     from sales.sales_setup.utils.sales_accounts import SalesAccounts
     accounts = SalesAccounts(invoice.company)
-    rate = invoice.exchange_rate or Decimal('1')
-    entries, credits = [], ZERO
-    for line in invoice.lines.select_related('item', 'tax_code'):
-        text = f'{line.item.name} — {invoice.invoice_no}'
-        discount = line.line_discount + line.header_discount
-        discount_account = accounts.discount(line.item) if discount else None
-        revenue = money((line.gross_amount if discount_account else line.net_amount) * rate)
-        entries.append({'account': accounts.revenue(line.item), 'credit': revenue, 'description': f'Revenue {text}'})
-        credits += revenue
-        if discount_account is not None:
-            amount = money(discount * rate)
-            entries.append({'account': discount_account, 'debit': amount, 'description': f'Discount {text}'})
-            credits -= amount
-        if line.tax_amount and line.tax_code_id:
-            vat = money(line.tax_amount * rate)
-            entries.append({'account': accounts.tax(line.tax_code), 'credit': vat,
-                            'description': f'Output VAT {line.tax_code.code} — {invoice.invoice_no}'})
-            credits += vat
+    entries, credits = line_entries(invoice, accounts, invoice.invoice_no)
     entries.insert(0, {'account': accounts.receivable(invoice.customer), 'debit': credits,
                        'subsidiary_entity': customer_entity(invoice.customer),
                        'description': f'Invoice {invoice.invoice_no} — {invoice.customer.customer_name}'})
@@ -438,6 +431,8 @@ def approve_invoice(invoice, approver=None):
     invoice.status, invoice.approved_by, invoice.approved_at = InvoiceStatus.POSTED, approver, timezone.now()
     invoice.save(update_fields=['journal_entry', 'status', 'approved_by', 'approved_at', 'last_updated_at'])
     _move_quantities(invoice, 1)
+    from sales.revenue.utils.deferred_service import create_schedules
+    create_schedules(invoice)
     from sales.receivables.utils.settlement_service import apply_order_advances
     apply_order_advances(invoice, approver)
     return invoice
@@ -479,6 +474,10 @@ def reverse_invoice(invoice, employee, reason):
     if invoice.settled_amount > ZERO:
         raise ValidationError('Receipts, advances or certificates are set against this invoice. '
                               'Unallocate them first.')
+    _check_no_live_adjustments(invoice)
+    from sales.revenue.utils.deferred_service import cancel_schedules, check_reversible
+    check_reversible(invoice)
+    cancel_schedules(invoice)
     reverse_or_void_voucher(invoice.journal_entry, timezone.localdate(),
                             f'Reversal of sales invoice {invoice.invoice_no}: {reason}', employee=employee)
     invoice.status, invoice.reverse_reason, invoice.last_updated_by = InvoiceStatus.REVERSED, reason.strip(), employee
@@ -487,6 +486,16 @@ def reverse_invoice(invoice, employee, reason):
     if invoice.source == InvoiceSource.DIRECT and invoice.sales_order_id:
         _undo_direct_fulfilment(invoice, employee, reason)
     return invoice
+
+
+def _check_no_live_adjustments(invoice):
+    from sales.sales_return.models import NOTE_DEAD, ReturnStatus
+    notes = [n.note_no for n in invoice.credit_notes.exclude(status__in=NOTE_DEAD)]
+    notes += [n.note_no for n in invoice.debit_notes.exclude(status__in=NOTE_DEAD)]
+    notes += [r.return_no for r in invoice.returns.filter(status__in=(ReturnStatus.DRAFT, ReturnStatus.RECEIVED))]
+    if notes:
+        raise ValidationError(f'{", ".join(notes)} {"is" if len(notes) == 1 else "are"} raised against this '
+                              'invoice. Reverse or cancel them first.')
 
 
 def _undo_direct_fulfilment(invoice, employee, reason):
