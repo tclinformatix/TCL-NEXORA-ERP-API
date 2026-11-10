@@ -131,6 +131,13 @@ DOMAIN_MODELS = {
     'payroll_accounting.payrollaccountingconfig': (DOMAIN_CONFIG,),
     'accounting.fiscalperiod': (DOMAIN_CONFIG,),
     'accounting.fiscalyear': (DOMAIN_CONFIG,),
+
+    # --- production setup (the production dashboard reads costs and capacity off these)
+    'production_setup.productionaccountingconfig': (DOMAIN_CONFIG,),
+    'production_setup.workcenter': (DOMAIN_CONFIG,),
+    'production_setup.workcenterrate': (DOMAIN_CONFIG,),
+    'production_setup.routing': (DOMAIN_CONFIG,),
+    'bom.billofmaterial': (DOMAIN_CONFIG,),
 }
 
 
