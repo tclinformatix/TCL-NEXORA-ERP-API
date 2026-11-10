@@ -34,7 +34,7 @@ from django.dispatch import receiver
 from analytics.core import cache as analytics_cache
 from analytics.core.cache import (
     DOMAIN_APPROVAL, DOMAIN_BUDGET, DOMAIN_CASH, DOMAIN_CONFIG, DOMAIN_INVENTORY,
-    DOMAIN_LEDGER, DOMAIN_PAYABLES, DOMAIN_PROCUREMENT, DOMAIN_RECONCILIATION,
+    DOMAIN_LEDGER, DOMAIN_PAYABLES, DOMAIN_PROCUREMENT, DOMAIN_RECONCILIATION, DOMAIN_SALES,
 )
 
 logger = logging.getLogger(__name__)
@@ -86,6 +86,22 @@ DOMAIN_MODELS = {
     # its location), an item's minimum level or active flag.
     'warehouse_management.warehouse': (DOMAIN_INVENTORY, DOMAIN_CONFIG),
     'inventory_management.item': (DOMAIN_INVENTORY, DOMAIN_CONFIG),
+
+    # --- the order-to-cash documents behind the sales tab. Headers only, for the
+    # inventory tab's reason: every posting path saves the header in the same
+    # transaction. Settlements and write-offs are what move a receivable without
+    # touching the invoice's own status.
+    'quotation.quotation': (DOMAIN_SALES,),
+    'sales_order.salesorder': (DOMAIN_SALES,),
+    'delivery.delivery': (DOMAIN_SALES, DOMAIN_INVENTORY),
+    'sales_invoice.salesinvoice': (DOMAIN_SALES,),
+    'sales_return.salesreturn': (DOMAIN_SALES, DOMAIN_INVENTORY),
+    'sales_return.creditnote': (DOMAIN_SALES,),
+    'sales_return.debitnote': (DOMAIN_SALES,),
+    'receivables.arsettlement': (DOMAIN_SALES,),
+    'receivables.arwriteoff': (DOMAIN_SALES,),
+    'receivables.withholdingcertificate': (DOMAIN_SALES,),
+    'revenue.revenuerun': (DOMAIN_SALES,),
 
     # --- cash and treasury
     'bank_management.bankaccount': (DOMAIN_CASH, DOMAIN_CONFIG),

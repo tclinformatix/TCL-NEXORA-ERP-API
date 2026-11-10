@@ -40,6 +40,7 @@ from analytics.inventory.inbound import PURCHASING_VIEWERS
 from analytics.inventory.work import GRANTS as INVENTORY_WORK_GRANTS
 from analytics.procurement import registry as procurement_registry  # noqa: F401
 from analytics.procurement.work import GRANTS as PROCUREMENT_WORK_GRANTS
+from analytics.sales import registry as sales_registry  # noqa: F401
 
 #: provider key -> (url name, the (feature, action) its view decorator declares)
 #:
@@ -99,6 +100,10 @@ EXPECTED = {
         'analytics:analytics-procurement-prices', ('procurement-reports', 'view')),
     'procurement.payables': (
         'analytics:analytics-procurement-payables', ('procurement-reports', 'view')),
+    'sales.summary': ('analytics:analytics-sales-summary', ('sales-reports', 'view')),
+    'sales.series': ('analytics:analytics-sales-series', ('sales-reports', 'view')),
+    'sales.customers': ('analytics:analytics-sales-customers', ('sales-reports', 'view')),
+    'sales.ageing': ('analytics:analytics-sales-ageing', ('sales-reports', 'view')),
 }
 
 #: The two `GRANTS`-gated providers, checked outside `EXPECTED`/`ParityTest`.

@@ -23,4 +23,5 @@ urlpatterns = [
     path('', include(receivables_router.urls)),
     path('', include(return_router.urls)),
     path('', include(revenue_router.urls)),
+    path('reports/', include('sales.reports.urls')),
 ]

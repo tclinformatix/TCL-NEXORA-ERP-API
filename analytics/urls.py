@@ -16,6 +16,7 @@ from analytics.approvals.views import ApprovalCenterViewSet
 from analytics.finance.views import FinanceAnalyticsViewSet
 from analytics.inventory.views import InventoryAnalyticsViewSet
 from analytics.procurement.views import ProcurementAnalyticsViewSet
+from analytics.sales.views import SalesAnalyticsViewSet
 from analytics.scope.views import AnalyticsScopeViewSet
 
 app_name = 'analytics'
@@ -69,6 +70,14 @@ urlpatterns = [
     path('finance/account-balance/',
          FinanceAnalyticsViewSet.as_view({'get': 'account_balance'}),
          name='analytics-finance-account-balance'),
+    path('sales/summary/', SalesAnalyticsViewSet.as_view({'get': 'summary'}),
+         name='analytics-sales-summary'),
+    path('sales/series/', SalesAnalyticsViewSet.as_view({'get': 'series'}),
+         name='analytics-sales-series'),
+    path('sales/customers/', SalesAnalyticsViewSet.as_view({'get': 'customers'}),
+         name='analytics-sales-customers'),
+    path('sales/ageing/', SalesAnalyticsViewSet.as_view({'get': 'ageing'}),
+         name='analytics-sales-ageing'),
     path('inventory/attention/', InventoryAnalyticsViewSet.as_view({'get': 'attention'}),
          name='analytics-inventory-attention'),
     path('inventory/summary/', InventoryAnalyticsViewSet.as_view({'get': 'summary'}),

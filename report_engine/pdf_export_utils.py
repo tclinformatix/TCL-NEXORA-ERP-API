@@ -348,6 +348,10 @@ class SectionReportPDFExportUtil(RequisitionPDFExportUtil):
         if has_total:
             total_row = len(table_data) - 1
             style.append(('BACKGROUND', (0, total_row), (-1, total_row), TOTAL_BG))
+            # A page break between the last row and the total strands the total
+            # on a page of its own under a repeated header; keep them together.
+            if total_row >= 2:
+                style.append(('NOSPLIT', (0, total_row - 1), (-1, total_row)))
             # The serial column is too narrow to hold the word "Total" without
             # wrapping, so let the label run across it and the first data column.
             if serial and len(display_columns) > 1:
