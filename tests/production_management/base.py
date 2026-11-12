@@ -65,3 +65,65 @@ class ProductionTestBase(SalesTestBase):
     def setUpTestData(cls):
         super().setUpTestData()
         add_production_setup(cls.w)
+
+
+ORDER_SUBMIT = 'production.production_order.utils.production_order_service.submit_for_signatory'
+ORDER_APPROVER = 'production.production_order.utils.production_order_service.final_approver'
+RECEIPT_SUBMIT = 'production.execution.utils.receipt_service.submit_for_signatory'
+RECEIPT_APPROVER = 'production.execution.utils.receipt_service.final_approver'
+
+
+class ExecutionTestBase(ProductionTestBase):
+    """
+    The reference order. BOM: 10 m3 concrete = cement 30 pcs + 2% scrap (manual, at op 10) and sand 5 m3
+    (backflush), slurry 1 m3 by-product @ 15, routing batching (0.5 h + 0.05 h/m3 @ 100/50/30) → mixing
+    (2/m3 overhead). Standard for 10 m3: material 30.6 × 12 + 5 × 20 = 467.20; conversion 1.0 h × 180 + 10 × 2
+    = 200 (labour 100, machine 50, overhead 50); recovery 15; batch 652.20 → 65.22 per m3.
+    """
+
+    @classmethod
+    def setUpTestData(cls):
+        from production.bom.models import IssueMethod, OutputType
+        super().setUpTestData()
+        w = cls.w
+        w.concrete_bom = make_bom(w, w.concrete, [(w.cement, 30, 2), (w.sand, 5)],
+                                  [(w.slurry, OutputType.BY_PRODUCT, 1, 0, 15)], routing=w.routing, is_default=True)
+        w.concrete_bom.components.filter(item=w.sand).update(issue_method=IssueMethod.BACKFLUSH)
+        w.concrete_bom.components.filter(item=w.cement).update(operation_sequence=10)
+        stock_in(w, w.cement, 100, '12', w.plant)
+        stock_in(w, w.sand, 50, '20', w.plant)
+
+    def new_order(self, quantity='10', **data):
+        from production.production_order.utils import production_order_service as orders
+        return orders.save_order(self.w.company, self.w.employee, {'item': self.w.concrete, 'quantity': D(quantity),
+                                                                    **data})
+
+    def approved_order(self, quantity='10', **data):
+        from unittest.mock import patch
+        from production.production_order.models import ProductionOrder
+        from production.production_order.utils import production_order_service as orders
+        order = self.new_order(quantity, **data)
+        with patch(ORDER_SUBMIT):
+            orders.submit_order(order, self.w.employee)
+        with patch(ORDER_APPROVER, return_value=self.w.approver):
+            orders.OrderApprovalHandler.post_approval_logic(order.pk)
+        return ProductionOrder.objects.get(pk=order.pk)
+
+    def released_order(self, quantity='10', **data):
+        from production.production_order.utils import production_order_service as orders
+        order, _ = orders.release(self.approved_order(quantity, **data), self.w.employee)
+        return order
+
+    def receive(self, order, lines, **data):
+        """Save, submit and approve a receipt; ``lines`` = [(output item, quantity)] or raw dicts."""
+        from unittest.mock import patch
+        from production.execution.models import ProductionReceipt
+        from production.execution.utils import receipt_service
+        rows = [line if isinstance(line, dict) else
+                {'output': order.outputs.get(item=line[0]).pk, 'quantity': D(str(line[1]))} for line in lines]
+        receipt = receipt_service.save_receipt(order, self.w.employee, {'lines': rows, **data})
+        with patch(RECEIPT_SUBMIT):
+            receipt_service.submit_receipt(receipt, self.w.employee)
+        with patch(RECEIPT_APPROVER, return_value=self.w.approver):
+            receipt_service.ReceiptApprovalHandler.post_approval_logic(receipt.pk)
+        return ProductionReceipt.objects.get(pk=receipt.pk)

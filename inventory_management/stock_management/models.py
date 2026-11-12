@@ -229,6 +229,27 @@ class InventoryStockLedger(models.Model):
         on_delete=models.PROTECT,
         related_name='stock_ledger_entries',
     )
+    # Production source links
+    production_issue = models.ForeignKey(
+        'production_execution.ProductionIssue', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='stock_ledger_entries',
+    )
+    production_issue_line = models.ForeignKey(
+        'production_execution.ProductionIssueLine', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='stock_ledger_entries',
+    )
+    production_receipt = models.ForeignKey(
+        'production_execution.ProductionReceipt', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='stock_ledger_entries',
+    )
+    production_receipt_line = models.ForeignKey(
+        'production_execution.ProductionReceiptLine', null=True, blank=True,
+        on_delete=models.PROTECT,
+        related_name='stock_ledger_entries',
+    )
 
     # Reversal tracking — original entry is kept intact
     is_reversal = models.BooleanField(default=False)

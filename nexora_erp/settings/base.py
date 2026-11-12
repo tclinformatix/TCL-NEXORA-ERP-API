@@ -150,6 +150,9 @@ INSTALLED_APPS = [
     'production',
     'production.production_setup',
     'production.bom',
+    'production.production_order',
+    'production.execution',
+    'production.costing',
 ]
 
 AUTHENTICATION_BACKENDS = [

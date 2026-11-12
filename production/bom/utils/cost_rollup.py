@@ -49,7 +49,10 @@ def rollup(bom, quantity=None, on_date=None, max_levels=None):
                 cost = row['_base'] * unit
                 if source == item_cost.NONE:
                     warnings.append(f'{row["name"]} has no cost yet (no stock, receipt or purchase price).')
-            row.update(unit_cost=money(unit), cost=money(cost), cost_source=source)
+            # unit_cost is for display; exact_unit_cost is what a production order freezes as its standard, so
+            # issues at the stock's own moving average show no rounding price variance.
+            row.update(unit_cost=money(unit), exact_unit_cost=Decimal(unit).quantize(Decimal('0.000001')),
+                       cost=money(cost), cost_source=source)
             material += cost
 
         output_base = output_base_quantity(node, node_quantity)

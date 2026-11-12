@@ -138,6 +138,11 @@ DOMAIN_MODELS = {
     'production_setup.workcenterrate': (DOMAIN_CONFIG,),
     'production_setup.routing': (DOMAIN_CONFIG,),
     'bom.billofmaterial': (DOMAIN_CONFIG,),
+    # --- production execution: orders hold components, issues and receipts move stock. Headers only,
+    # as for sales: every posting path saves the header in the same transaction.
+    'production_order.productionorder': (DOMAIN_INVENTORY,),
+    'production_execution.productionissue': (DOMAIN_INVENTORY,),
+    'production_execution.productionreceipt': (DOMAIN_INVENTORY,),
 }
 
 
