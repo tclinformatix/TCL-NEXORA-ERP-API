@@ -100,6 +100,11 @@ class Delivery(models.Model):
     def is_internal(self):
         return self.sales_order.order_type == 'INTERNAL_PROJECT'
 
+    @property
+    def memo_margin(self):
+        """Own-project supply only: transfer price less actual cost — the plant's notional margin, never posted."""
+        return self.memo_transfer_value - self.cogs_amount if self.is_internal else None
+
 
 class DeliveryLine(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
@@ -129,6 +134,10 @@ class DeliveryLine(models.Model):
     @property
     def uninvoiced_quantity(self):
         return max(ZERO, self.quantity - self.invoiced_quantity)
+
+    @property
+    def memo_margin(self):
+        return self.memo_transfer_value - self.total_cost if self.delivery.is_internal else None
 
 
 def pod_path(instance, filename):

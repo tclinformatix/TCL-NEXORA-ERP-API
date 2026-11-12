@@ -15,13 +15,14 @@ class DeliveryLineSerializer(serializers.ModelSerializer):
     unit_price = serializers.DecimalField(source='sales_order_line.unit_price', max_digits=18,
                                           decimal_places=3, read_only=True)
     uninvoiced_quantity = serializers.DecimalField(max_digits=18, decimal_places=3, read_only=True)
+    memo_margin = serializers.DecimalField(max_digits=18, decimal_places=2, read_only=True, allow_null=True)
 
     class Meta:
         model = DeliveryLine
         fields = ['id', 'line_no', 'sales_order_line', 'item', 'item_name', 'item_sku', 'uom', 'uom_symbol',
                   'quantity', 'base_quantity', 'ordered_quantity', 'unit_price', 'bin', 'bin_code', 'batch',
                   'batch_number', 'serial_numbers', 'unit_cost', 'total_cost', 'memo_transfer_value',
-                  'invoiced_quantity', 'uninvoiced_quantity']
+                  'memo_margin', 'invoiced_quantity', 'uninvoiced_quantity']
 
     def get_batch_number(self, obj):
         return label(obj.batch, 'batch_number')
@@ -51,13 +52,14 @@ class DeliveryListSerializer(serializers.ModelSerializer):
     warehouse_name = serializers.CharField(source='warehouse.name', read_only=True)
     status_display = serializers.CharField(source='get_status_display', read_only=True)
     invoice_status = serializers.SerializerMethodField()
+    memo_margin = serializers.DecimalField(max_digits=18, decimal_places=2, read_only=True, allow_null=True)
 
     class Meta:
         model = Delivery
         fields = ['id', 'company', 'company_name', 'delivery_no', 'delivery_date', 'sales_order', 'order_no',
                   'order_type', 'customer', 'customer_name', 'customer_code', 'warehouse', 'warehouse_name',
                   'vehicle_no', 'driver_name', 'ticket_no', 'status', 'status_display', 'cogs_amount',
-                  'memo_transfer_value', 'invoice_status', 'dispatched_at', 'arrived_at', 'created_at']
+                  'memo_transfer_value', 'memo_margin', 'invoice_status', 'dispatched_at', 'arrived_at', 'created_at']
 
     def get_invoice_status(self, obj):
         if obj.status not in ('DISPATCHED', 'DELIVERED') or obj.sales_order.order_type == 'INTERNAL_PROJECT':

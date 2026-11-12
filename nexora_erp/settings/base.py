@@ -153,6 +153,7 @@ INSTALLED_APPS = [
     'production.production_order',
     'production.execution',
     'production.costing',
+    'production.mrp',
 ]
 
 AUTHENTICATION_BACKENDS = [

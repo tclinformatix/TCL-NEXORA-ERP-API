@@ -8,7 +8,8 @@ Components leave stock into ``wip_account``; conversion (labour, machine, overhe
 WIP at work-center rates against the matching *absorbed* account; finished goods come out of WIP
 into their own item category's inventory account. Whatever WIP is left when an order closes goes to
 ``production_variance_account``; the month-end gap between overhead charged and overhead actually
-spent goes to ``overhead_variance_account``.
+spent goes to ``overhead_variance_account``. "Actually spent" is what the plant cost centers booked to
+each kind's spend accounts (``labour_spend_accounts`` and so on) in the period.
 """
 import uuid
 from decimal import Decimal
@@ -53,6 +54,15 @@ class ProductionAccountingConfig(models.Model):
         'production_config_overhead_variance', 'Under/over absorbed overhead at the period true-up.')
     scrap_loss_account = _account(
         'production_config_scrap', 'Normal loss written off when a receipt reports unrecoverable scrap.')
+    labour_spend_accounts = models.ManyToManyField(
+        'accounting.Account', blank=True, related_name='production_config_labour_spend',
+        help_text='Expense accounts whose plant cost-center spend is compared with absorbed labour.')
+    machine_spend_accounts = models.ManyToManyField(
+        'accounting.Account', blank=True, related_name='production_config_machine_spend',
+        help_text='Expense accounts whose plant cost-center spend is compared with absorbed machine time.')
+    overhead_spend_accounts = models.ManyToManyField(
+        'accounting.Account', blank=True, related_name='production_config_overhead_spend',
+        help_text='Expense accounts whose plant cost-center spend is compared with absorbed overhead.')
 
     default_plant_warehouse = models.ForeignKey(
         'warehouse_management.Warehouse', null=True, blank=True, on_delete=models.PROTECT,

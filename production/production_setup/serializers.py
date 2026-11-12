@@ -19,10 +19,55 @@ class ProductionAccountingConfigSerializer(CompanyConfigSerializer):
         'scrap_loss_account': ('expense',),
     }
 
+    spend_fields = {'labour_spend_accounts': 'labour', 'machine_spend_accounts': 'machine',
+                    'overhead_spend_accounts': 'overhead'}
+    # The accounts production vouchers post to: counting them as spend would true-up against itself.
+    posting_fields = ('wip_account', 'absorbed_labour_account', 'absorbed_machine_account',
+                      'absorbed_overhead_account', 'production_variance_account', 'overhead_variance_account',
+                      'scrap_loss_account')
+
     class Meta:
         model = ProductionAccountingConfig
         fields = '__all__'
         read_only_fields = ['company', 'created_at', 'last_updated_at', 'last_updated_by']
+
+    @classmethod
+    def account_rules(cls):
+        from system_manager.utils.company_config import account_types_for
+        rules = super().account_rules()
+        rules.update({field: account_types_for(('expense',)) for field in cls.spend_fields})
+        return rules
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        for field in self.spend_fields:
+            data[f'{field}_names'] = [f'{a.code} — {a.name}' for a in getattr(instance, field).order_by('code')]
+        return data
+
+    def validate(self, attrs):
+        lists = {field: attrs.pop(field) for field in self.spend_fields if field in attrs}
+        attrs = super().validate(attrs)
+        attrs.update(lists)
+        company = self.context.get('company') or getattr(self.instance, 'company', None)
+        posting = {getattr(attrs.get(f, getattr(self.instance, f, None)), 'pk', None) for f in self.posting_fields}
+        allowed = self.account_rules()['labour_spend_accounts']
+        seen, errors = {}, {}
+        for field, kind in self.spend_fields.items():
+            accounts = attrs[field] if field in attrs else (
+                list(getattr(self.instance, field).all()) if self.instance else [])
+            for account in accounts:
+                if company is not None and str(account.company_id) != str(company.pk):
+                    errors[field] = f'{account.code} must belong to the same company.'
+                elif account.account_type not in allowed:
+                    errors[field] = f'{account.code} is a {account.account_type} account; expected an expense account.'
+                elif account.pk in posting:
+                    errors[field] = f'{account.code} is a production posting account, not spend.'
+                elif account.pk in seen and seen[account.pk] != kind:
+                    errors[field] = f'{account.code} is already {seen[account.pk]} spend; an account counts once.'
+                seen.setdefault(account.pk, kind)
+        if errors:
+            raise serializers.ValidationError(errors)
+        return attrs
 
 
 def company_warehouses(company):

@@ -143,6 +143,9 @@ DOMAIN_MODELS = {
     'production_order.productionorder': (DOMAIN_INVENTORY,),
     'production_execution.productionissue': (DOMAIN_INVENTORY,),
     'production_execution.productionreceipt': (DOMAIN_INVENTORY,),
+    # --- production costing / planning: the true-up posts a voucher; an MRP run is a planning snapshot.
+    'production_costing.overheadtrueuprun': (DOMAIN_LEDGER, DOMAIN_APPROVAL),
+    'production_mrp.mrprun': (DOMAIN_INVENTORY,),
 }
 
 
