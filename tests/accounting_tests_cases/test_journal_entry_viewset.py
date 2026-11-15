@@ -458,6 +458,28 @@ class TestJournalEntryViewset(TestBaseDatabase):
         self.assertEqual(response['Content-Type'], 'application/pdf')
         self.assertTrue(response.content.startswith(b'%PDF'))
 
+    def test_export_excel_returns_workbook(self):
+        """Excel export returns a real xlsx that carries the voucher number and narration"""
+        from io import BytesIO
+        from openpyxl import load_workbook
+
+        entry = self._create('2024-02-11', narration='Rent & utilities <Feb>')
+        response = self.client.get(f'{self.url}/{entry.id}/excel-export-journal-entry/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            response['Content-Type'],
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        )
+        self.assertTrue(response.content.startswith(b'PK'))
+        self.assertIn('.xlsx', response['Content-Disposition'])
+
+        ws = load_workbook(BytesIO(response.content)).active
+        values = {str(c.value) for row in ws.iter_rows() for c in row if c.value is not None}
+        entry.refresh_from_db()
+        self.assertIn(entry.doc_no, values)
+        self.assertIn('Rent & utilities <Feb>', values)
+        self.assertIn('TOTAL:', values)
+
     # ==================== ARCHIVE TESTS ====================
     
     def test_archive_draft_entry(self):

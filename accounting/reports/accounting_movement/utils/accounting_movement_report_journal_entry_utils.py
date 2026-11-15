@@ -766,7 +766,26 @@ class AccountingMovementJournalEntryReportUtils:
         disposition = 'inline' if self.inline_pdf else 'attachment'
         response['Content-Disposition'] = f'{disposition}; filename="{file_name}.pdf"'
         return response
-        
+
+    def _generate_excel(self, data: dict) -> HttpResponse:
+        """
+        Excel version of the voucher report: the same sections as _generate_pdf.
+        """
+        from .journal_voucher_excel_export_utils import JournalVoucherExcelExportUtil
+
+        main_info = data.get('main_account_information', {}) or {}
+        company_name = main_info.get('company_name') or ''
+        journal_code = main_info.get('journal_doc_no') or ''
+        time = timezone.now().strftime("ExportDate_%d-%m-%y")
+        file_name = f"{company_name}_JournalCode-{journal_code}_Journal_Voucher_Report_{time}"
+
+        util = JournalVoucherExcelExportUtil(
+            title=company_name,
+            sub_header=main_info.get('title', 'Journal'),
+        )
+        util.build(data, self._build_signatory_layer(data))
+        return util.generate_excel(file_name=file_name)
+
     
     def export_journal_entry_information(self):
         """

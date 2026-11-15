@@ -720,19 +720,23 @@ class JournalEntryUtils:
             logger.error(f"Unexpected error fetching voucher entry history: {str(e)}", exc_info=True)
             raise
     
-    def export_journal_entry(self,journal_entry_pk):
-        try:
-            
-            journal_entry = SystemManager.validate_user_access(JournalEntry,journal_entry_pk,self.user_companies)
-            self.request._request.GET = self.request._request.GET.copy()
-            self.request._request.GET['company_reference_id'] = journal_entry.company.reference_id
-            accounting_balance_utils = AccountBalanceUtils(request=self.request,company_id=journal_entry.company.id)
-            journal_entry = accounting_balance_utils._get_journal_entry_information(journal_entry)
-            report_generation = AccountingMovementJournalEntryReportUtils(request=self.request,inline_pdf=True)
-            return report_generation._generate_pdf(journal_entry)
+    def _prepare_export_data(self, journal_entry_pk):
+        """Check access and build the report data that the PDF and Excel exports share."""
+        journal_entry = SystemManager.validate_user_access(JournalEntry,journal_entry_pk,self.user_companies)
+        self.request._request.GET = self.request._request.GET.copy()
+        self.request._request.GET['company_reference_id'] = journal_entry.company.reference_id
+        accounting_balance_utils = AccountBalanceUtils(request=self.request,company_id=journal_entry.company.id)
+        return accounting_balance_utils._get_journal_entry_information(journal_entry)
 
-        except Exception:
-            raise
+    def export_journal_entry(self,journal_entry_pk):
+        data = self._prepare_export_data(journal_entry_pk)
+        report_generation = AccountingMovementJournalEntryReportUtils(request=self.request,inline_pdf=True)
+        return report_generation._generate_pdf(data)
+
+    def excel_export_journal_entry(self, journal_entry_pk):
+        data = self._prepare_export_data(journal_entry_pk)
+        report_generation = AccountingMovementJournalEntryReportUtils(request=self.request)
+        return report_generation._generate_excel(data)
     
     
     @transaction.atomic
