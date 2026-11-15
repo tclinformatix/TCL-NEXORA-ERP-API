@@ -34,7 +34,7 @@ from django.dispatch import receiver
 from analytics.core import cache as analytics_cache
 from analytics.core.cache import (
     DOMAIN_APPROVAL, DOMAIN_BUDGET, DOMAIN_CASH, DOMAIN_CONFIG, DOMAIN_INVENTORY,
-    DOMAIN_LEDGER, DOMAIN_PAYABLES, DOMAIN_PROCUREMENT, DOMAIN_RECONCILIATION, DOMAIN_SALES,
+    DOMAIN_LEDGER, DOMAIN_PAYABLES, DOMAIN_PROCUREMENT, DOMAIN_PRODUCTION, DOMAIN_RECONCILIATION, DOMAIN_SALES,
 )
 
 logger = logging.getLogger(__name__)
@@ -133,18 +133,20 @@ DOMAIN_MODELS = {
     'accounting.fiscalyear': (DOMAIN_CONFIG,),
 
     # --- production setup (the production dashboard reads costs and capacity off these)
-    'production_setup.productionaccountingconfig': (DOMAIN_CONFIG,),
-    'production_setup.workcenter': (DOMAIN_CONFIG,),
-    'production_setup.workcenterrate': (DOMAIN_CONFIG,),
+    'production_setup.productionaccountingconfig': (DOMAIN_CONFIG, DOMAIN_PRODUCTION),
+    'production_setup.workcenter': (DOMAIN_CONFIG, DOMAIN_PRODUCTION),
+    'production_setup.workcenterrate': (DOMAIN_CONFIG, DOMAIN_PRODUCTION),
     'production_setup.routing': (DOMAIN_CONFIG,),
     'bom.billofmaterial': (DOMAIN_CONFIG,),
-    # --- production execution: orders hold components, issues and receipts move stock. Headers only,
-    # as for sales: every posting path saves the header in the same transaction.
-    'production_order.productionorder': (DOMAIN_INVENTORY,),
-    'production_execution.productionissue': (DOMAIN_INVENTORY,),
-    'production_execution.productionreceipt': (DOMAIN_INVENTORY,),
+    # --- production execution: orders hold components, issues and receipts move stock. A log only updates
+    # its operation row (never the order header) and a cost sheet is written at close, so both are mapped.
+    'production_order.productionorder': (DOMAIN_INVENTORY, DOMAIN_PRODUCTION),
+    'production_execution.productionissue': (DOMAIN_INVENTORY, DOMAIN_PRODUCTION),
+    'production_execution.productionreceipt': (DOMAIN_INVENTORY, DOMAIN_PRODUCTION),
+    'production_execution.operationlog': (DOMAIN_PRODUCTION,),
+    'production_costing.productioncostsheet': (DOMAIN_PRODUCTION,),
     # --- production costing / planning: the true-up posts a voucher; an MRP run is a planning snapshot.
-    'production_costing.overheadtrueuprun': (DOMAIN_LEDGER, DOMAIN_APPROVAL),
+    'production_costing.overheadtrueuprun': (DOMAIN_LEDGER, DOMAIN_APPROVAL, DOMAIN_PRODUCTION),
     'production_mrp.mrprun': (DOMAIN_INVENTORY,),
 }
 

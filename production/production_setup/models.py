@@ -111,6 +111,14 @@ class WorkCenterKind(models.TextChoices):
     LABOUR_POOL = 'LABOUR_POOL', 'Labour pool'
 
 
+# Python weekday numbers (Monday 0 … Sunday 6). The default is the Bangladesh week: Saturday to Thursday.
+WEEKDAY_LABELS = ('Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun')
+
+
+def default_working_days():
+    return [0, 1, 2, 3, 5, 6]
+
+
 class WorkCenter(models.Model):
     """
     Where conversion happens: a plant, a line or a machine. Its cost center is where the plant's actual
@@ -137,6 +145,9 @@ class WorkCenter(models.Model):
     hours_per_day = models.DecimalField(
         max_digits=6, decimal_places=2, default=Decimal('8'),
         validators=[MinValueValidator(ZERO), MaxValueValidator(Decimal('24'))])
+    working_days = models.JSONField(
+        default=default_working_days,
+        help_text='Weekdays the work center runs (0 = Monday … 6 = Sunday); available hours = hours_per_day × these.')
     is_active = models.BooleanField(default=True)
     remarks = models.TextField(blank=True, default='')
 

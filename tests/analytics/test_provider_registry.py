@@ -104,6 +104,10 @@ EXPECTED = {
     'sales.series': ('analytics:analytics-sales-series', ('sales-reports', 'view')),
     'sales.customers': ('analytics:analytics-sales-customers', ('sales-reports', 'view')),
     'sales.ageing': ('analytics:analytics-sales-ageing', ('sales-reports', 'view')),
+    'production.summary': ('analytics:analytics-production-summary', ('production-reports', 'view')),
+    'production.series': ('analytics:analytics-production-series', ('production-reports', 'view')),
+    'production.items': ('analytics:analytics-production-items', ('production-reports', 'view')),
+    'production.work_centers': ('analytics:analytics-production-work-centers', ('production-reports', 'view')),
 }
 
 #: The two `GRANTS`-gated providers, checked outside `EXPECTED`/`ParityTest`.

@@ -106,13 +106,14 @@ class WorkCenterListSerializer(serializers.ModelSerializer):
     cost_center_name = serializers.SerializerMethodField()
     capacity_uom_symbol = serializers.SerializerMethodField()
     current_rate = serializers.SerializerMethodField()
+    working_days_label = serializers.SerializerMethodField()
 
     class Meta:
         model = WorkCenter
         fields = ['id', 'company', 'company_name', 'code', 'name', 'kind', 'parent', 'parent_name', 'warehouse',
                   'warehouse_name', 'cost_center', 'cost_center_name', 'capacity_per_hour', 'capacity_uom',
-                  'capacity_uom_symbol', 'hours_per_day', 'is_active', 'current_rate', 'created_at',
-                  'last_updated_at']
+                  'capacity_uom_symbol', 'hours_per_day', 'working_days', 'working_days_label', 'is_active',
+                  'current_rate', 'created_at', 'last_updated_at']
 
     def get_parent_name(self, obj):
         return _name(obj.parent)
@@ -125,6 +126,10 @@ class WorkCenterListSerializer(serializers.ModelSerializer):
 
     def get_capacity_uom_symbol(self, obj):
         return _name(obj.capacity_uom, 'symbol')
+
+    def get_working_days_label(self, obj):
+        from production.production_setup.utils.capacity import working_days_label
+        return working_days_label(obj.working_days)
 
     def get_current_rate(self, obj):
         from production.production_setup.utils.work_center_rates import rate_on
@@ -149,7 +154,16 @@ class WorkCenterWriteSerializer(serializers.ModelSerializer):
     class Meta:
         model = WorkCenter
         fields = ['name', 'kind', 'parent', 'warehouse', 'cost_center', 'capacity_per_hour', 'capacity_uom',
-                  'hours_per_day', 'is_active', 'remarks']
+                  'hours_per_day', 'working_days', 'is_active', 'remarks']
+
+    def validate_working_days(self, value):
+        if not isinstance(value, list) or not value:
+            raise serializers.ValidationError('Pick at least one working day.')
+        if any(isinstance(day, bool) or not isinstance(day, int) or not 0 <= day <= 6 for day in value):
+            raise serializers.ValidationError('Working days are weekday numbers 0 (Monday) to 6 (Sunday).')
+        if len(set(value)) != len(value):
+            raise serializers.ValidationError('A working day is listed twice.')
+        return sorted(value)
 
     def validate(self, attrs):
         company = self.context['company']

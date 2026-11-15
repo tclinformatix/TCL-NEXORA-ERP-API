@@ -17,6 +17,7 @@ from analytics.finance.views import FinanceAnalyticsViewSet
 from analytics.inventory.views import InventoryAnalyticsViewSet
 from analytics.procurement.views import ProcurementAnalyticsViewSet
 from analytics.sales.views import SalesAnalyticsViewSet
+from analytics.production.views import ProductionAnalyticsViewSet
 from analytics.scope.views import AnalyticsScopeViewSet
 
 app_name = 'analytics'
@@ -78,6 +79,14 @@ urlpatterns = [
          name='analytics-sales-customers'),
     path('sales/ageing/', SalesAnalyticsViewSet.as_view({'get': 'ageing'}),
          name='analytics-sales-ageing'),
+    path('production/summary/', ProductionAnalyticsViewSet.as_view({'get': 'summary'}),
+         name='analytics-production-summary'),
+    path('production/series/', ProductionAnalyticsViewSet.as_view({'get': 'series'}),
+         name='analytics-production-series'),
+    path('production/items/', ProductionAnalyticsViewSet.as_view({'get': 'items'}),
+         name='analytics-production-items'),
+    path('production/work-centers/', ProductionAnalyticsViewSet.as_view({'get': 'work_centers'}),
+         name='analytics-production-work-centers'),
     path('inventory/attention/', InventoryAnalyticsViewSet.as_view({'get': 'attention'}),
          name='analytics-inventory-attention'),
     path('inventory/summary/', InventoryAnalyticsViewSet.as_view({'get': 'summary'}),

@@ -67,11 +67,12 @@ DOMAIN_CONFIG = 'config'                  # TreasuryAccountingConfig, FiscalPeri
 DOMAIN_PROCUREMENT = 'procurement'        # PO, raise, RFQ, comparison, GRN, bill
 DOMAIN_INVENTORY = 'inventory'            # stock documents, warehouses, items
 DOMAIN_SALES = 'sales'                    # quotation, order, delivery, invoice, notes, settlements
+DOMAIN_PRODUCTION = 'production'          # production orders, issues, logs, receipts, cost sheets, setup
 
 DOMAINS = (
     DOMAIN_LEDGER, DOMAIN_PAYABLES, DOMAIN_CASH, DOMAIN_BUDGET,
     DOMAIN_APPROVAL, DOMAIN_RECONCILIATION, DOMAIN_CONFIG, DOMAIN_PROCUREMENT,
-    DOMAIN_INVENTORY, DOMAIN_SALES,
+    DOMAIN_INVENTORY, DOMAIN_SALES, DOMAIN_PRODUCTION,
 )
 
 # Standard TTLs, referenced by providers so the volatility policy is stated in

@@ -11,6 +11,7 @@ from production.production_setup.urls import router as setup_router
 app_name = 'production'
 
 urlpatterns = [
+    path('reports/', include('production.reports.urls')),
     path('', include(setup_router.urls)),
     path('', include(bom_router.urls)),
     path('', include(order_router.urls)),
