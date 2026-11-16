@@ -524,7 +524,9 @@ class VendorBillService:
             ERPSignatoryApproval.reset_all_approvals(bill)
             ERPSignatoryApproval.notify_current_layer(bill, title, description, model_name)
         else:
-            company_ref_id = employee.company_reference_id if employee else None
+            # The bill's own company decides the chain, not the submitter's home company.
+            owner = getattr(bill, 'company', None)
+            company_ref_id = owner.reference_id if owner else (employee.company_reference_id if employee else None)
             engine = ERPSignatoryEngine.objects.get(
                 task_content_type=content_type,
                 company__reference_id=company_ref_id,
@@ -602,6 +604,7 @@ class VendorBillService:
         journal_entry, _clearing_total = self._journal_service.post_vendor_bill_journal(bill)
 
         config = ProcurementAccountingConfig.objects.get(company=bill.company)
+        from accounting.intercompany.utils.intercompany_service import payable_account
 
         # 3. Update GR-IR clearing records (billed_amount + status)
         self._update_payable_records(bill)
@@ -613,7 +616,7 @@ class VendorBillService:
         VendorBill.objects.filter(pk=bill.pk).update(
             status=BillStatus.POSTED,
             journal_entry=journal_entry,
-            ap_account=config.grni_ap_account,
+            ap_account=payable_account(bill, config.grni_ap_account),
             clearing_account=config.default_ap_account,
         )
 

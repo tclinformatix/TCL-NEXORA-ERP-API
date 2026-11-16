@@ -105,7 +105,12 @@ class GRNApprovalService:
             ERPSignatoryApproval.reset_all_approvals(grn)
             ERPSignatoryApproval.notify_current_layer(grn, title, description, model_name)
         else:
-            company_ref_id = employee.company_reference_id if employee else None
+            # The chain belongs to the company that owns the receipt, not to whoever
+            # submits it: a user with access to several companies would otherwise
+            # push another company's receipt through their own company's approvers.
+            from inventory_management.manage_material_recieve.utils.grn_creation_service import GRNCreationService
+            owner = GRNCreationService.resolve_grn_company(grn)
+            company_ref_id = owner.reference_id if owner else (employee.company_reference_id if employee else None)
             engine = ERPSignatoryEngine.objects.get(
                 task_content_type=content_type,
                 company__reference_id=company_ref_id,
@@ -325,6 +330,10 @@ class GRNApprovalService:
 
         # F. Reflect received quantities onto the requisition lines (after GRN is APPROVED)
         self._sync_requisition_fulfilment(grn)
+
+        # G. Inter-company: a seller invoice waiting for this receipt gets its buyer bill now
+        from accounting.intercompany.utils.intercompany_service import on_grn_approved
+        on_grn_approved(grn)
 
         logger.info(
             'GRN %s approved. Value: %s | Journal: %s | Payable: %s',

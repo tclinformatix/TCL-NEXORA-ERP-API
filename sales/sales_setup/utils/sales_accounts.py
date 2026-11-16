@@ -3,9 +3,11 @@ Which GL account a sales voucher line uses. One place, so a delivery, an invoice
 and a write-off can never disagree about where a customer's receivable or an item's revenue lives.
 
 Resolution order (first one set wins):
-    receivable      customer → customer group → sales config → treasury AR control
+    receivable      inter-company due-from (sister-company customer) → customer → customer group
+                    → sales config → treasury AR control
     advance         sales config → treasury customer advance
-    revenue         item category → service revenue (service items) → sales config default
+    revenue         inter-company revenue (document level, see document_voucher) → item category
+                    → service revenue (service items) → sales config default
     returns         item category → sales config → that line's revenue account
     discount        item category → sales config (None means: net the discount into revenue)
     cost of sales   item category COGS → sales config
@@ -40,7 +42,20 @@ class SalesAccounts:
     def _treasury(self, field):
         return getattr(self.treasury, field, None) if self.treasury else None
 
+    def intercompany(self, customer):
+        """The active inter-company relation in which ``customer`` is the buyer, or None (memoised)."""
+        if customer is None or getattr(customer, 'customer_type', None) != 'INTERCOMPANY':
+            return None
+        cache = self.__dict__.setdefault('_intercompany', {})
+        if customer.pk not in cache:
+            from accounting.intercompany.utils.intercompany_service import relation_for_customer
+            cache[customer.pk] = relation_for_customer(self.company, customer)
+        return cache[customer.pk]
+
     def receivable(self, customer=None):
+        relation = self.intercompany(customer)
+        if relation is not None:
+            return relation.due_from_account
         group = getattr(customer, 'customer_group', None)
         return self._require(
             getattr(customer, 'ar_account', None) or getattr(group, 'ar_account', None)

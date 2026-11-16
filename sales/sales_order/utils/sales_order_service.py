@@ -147,6 +147,7 @@ def amend_sales_order(order, data, employee, can_override_discount=False, can_ov
         return submit_sales_order(order, employee, can_override_credit, resubmit=True)
     reserve_stock(order, employee)
     refresh_links(order)
+    _mirror_intercompany(order)
     return order
 
 
@@ -162,6 +163,9 @@ def submit_sales_order(order, employee, can_override_credit=False, resubmit=Fals
         raise ValidationError('Add at least one line before submitting.')
     if order.blanket_order_id:
         _check_call_off(order)
+    if order.order_type == SalesOrderType.INTERCOMPANY:
+        from accounting.intercompany.utils.intercompany_service import validate_order
+        validate_order(order)
     if order.needs_credit_check:
         released = (order.credit_status == CreditStatus.RELEASED
                     and order.base_total <= order.credit_released_amount)
@@ -225,7 +229,21 @@ def approve_sales_order(order, approver=None):
     order.save(update_fields=['status', 'approved_by', 'approved_at', 'last_updated_at'])
     reserve_stock(order, approver)
     refresh_links(order)
+    _mirror_intercompany(order)
     return order
+
+
+def _end_intercompany(order, cancelled):
+    if order.order_type == SalesOrderType.INTERCOMPANY:
+        from accounting.intercompany.utils.intercompany_service import on_order_ended
+        on_order_ended(order, cancelled)
+
+
+def _mirror_intercompany(order):
+    """Inter-company: the buyer's purchase order is created (or kept in step) with this order."""
+    if order.order_type == SalesOrderType.INTERCOMPANY:
+        from accounting.intercompany.utils.intercompany_service import on_order_approved
+        on_order_approved(order)
 
 
 class SalesOrderApprovalHandler:
@@ -345,6 +363,7 @@ def close_order(order, employee, reason):
     order.status, order.close_reason, order.last_updated_by = SalesOrderStatus.CLOSED, reason.strip(), employee
     order.save(update_fields=['status', 'close_reason', 'last_updated_by', 'last_updated_at'])
     refresh_links(order)
+    _end_intercompany(order, cancelled=False)
     return order
 
 
@@ -367,6 +386,7 @@ def cancel_order(order, employee, reason):
     order.status, order.cancel_reason, order.last_updated_by = SalesOrderStatus.CANCELLED, reason.strip(), employee
     order.save(update_fields=['status', 'cancel_reason', 'last_updated_by', 'last_updated_at'])
     refresh_links(order)
+    _end_intercompany(order, cancelled=True)
     return order
 
 

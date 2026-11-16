@@ -337,6 +337,8 @@ def submit_invoice(invoice, employee, can_override_credit=False):
     if not invoice.lines.exists():
         raise ValidationError('Add at least one line.')
     _recheck_quantities(invoice)
+    from accounting.intercompany.utils.intercompany_service import validate_invoice
+    validate_invoice(invoice)
     if invoice.currency_id and invoice.exchange_rate == Decimal('1'):
         invoice.exchange_rate = rate_on(invoice.company, invoice.currency, invoice.document_date)
     invoice.due_date = final_due_date(invoice.payment_term, invoice.document_date)
@@ -435,6 +437,8 @@ def approve_invoice(invoice, approver=None):
     create_schedules(invoice)
     from sales.receivables.utils.settlement_service import apply_order_advances
     apply_order_advances(invoice, approver)
+    from accounting.intercompany.utils.intercompany_service import on_invoice_posted
+    on_invoice_posted(invoice)
     return invoice
 
 
@@ -485,6 +489,8 @@ def reverse_invoice(invoice, employee, reason):
     _move_quantities(invoice, -1)   # after the status change: invoiced_amount sums POSTED invoices only
     if invoice.source == InvoiceSource.DIRECT and invoice.sales_order_id:
         _undo_direct_fulfilment(invoice, employee, reason)
+    from accounting.intercompany.utils.intercompany_service import on_invoice_reversed
+    on_invoice_reversed(invoice)
     return invoice
 
 

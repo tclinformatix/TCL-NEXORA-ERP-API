@@ -48,8 +48,10 @@ logger = logging.getLogger(__name__)
 _ZERO = Decimal('0')
 _THREE = Decimal('0.001')
 
-#: PO statuses that allow GRN creation.
-GRN_ALLOWED_PO_STATUSES = {'APPROVED', 'SENT_TO_VENDOR', 'PARTIALLY_RECEIVED'}
+#: PO statuses that allow GRN creation. PARTIALLY_BILLED belongs here: a bill needs an approved
+#: receipt, so billed quantity never exceeds received, and "partially billed" still means more
+#: may arrive (a second delivery after the first bill posted was otherwise refused).
+GRN_ALLOWED_PO_STATUSES = {'APPROVED', 'SENT_TO_VENDOR', 'PARTIALLY_RECEIVED', 'PARTIALLY_BILLED'}
 
 #: Requisition statuses that allow a general-items receipt against them.
 RECEIVABLE_REQUISITION_STATUSES = {'APPROVED', 'RECIEVED'}
@@ -125,8 +127,8 @@ class GRNCreationService:
     def ensure_po_receivable(po):
         if po.status not in GRN_ALLOWED_PO_STATUSES:
             raise ValidationError(
-                f'GRN can only be created for APPROVED, SENT_TO_VENDOR, or '
-                f'PARTIALLY_RECEIVED purchase orders. Current PO status: '
+                f'GRN can only be created for APPROVED, SENT_TO_VENDOR, '
+                f'PARTIALLY_RECEIVED, or PARTIALLY_BILLED purchase orders. Current PO status: '
                 f'{po.get_status_display()}.'
             )
 

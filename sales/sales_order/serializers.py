@@ -66,12 +66,17 @@ class SalesOrderDetailSerializer(HeaderDetailMixin, SalesOrderListSerializer):
     call_offs = serializers.SerializerMethodField()
     credit_released_by_name = serializers.SerializerMethodField()
     advance = serializers.SerializerMethodField()
+    intercompany = serializers.SerializerMethodField()
 
     class Meta(SalesOrderListSerializer.Meta):
         fields = SalesOrderListSerializer.Meta.fields + HEADER_DETAIL_FIELDS + [
             'lines', 'advances', 'advance', 'is_editable', 'warehouse', 'warehouse_name', 'advance_percent',
             'blanket_order_no', 'call_offs', 'credit_message', 'credit_released_by_name', 'credit_released_at',
-            'credit_release_reason', 'hold_reason', 'close_reason', 'cancel_reason']
+            'credit_release_reason', 'hold_reason', 'close_reason', 'cancel_reason', 'intercompany']
+
+    def get_intercompany(self, obj):
+        from accounting.intercompany.utils.intercompany_service import summary_for
+        return summary_for(obj)
 
     def get_warehouse_name(self, obj):
         return label(obj.warehouse, 'name')

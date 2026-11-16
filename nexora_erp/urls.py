@@ -35,6 +35,7 @@ urlpatterns = [
     path('api/customer-management/', include('customer_management.urls')),
     path('api/sales/', include('sales.urls')),
     path('api/production/', include('production.urls')),
+    path('api/intercompany/', include('accounting.intercompany.urls')),
     path('api/supplier-management/', include('supplier_management.urls')),
     path('api/vendor-management/', include('supplier_management.urls_vendor')),
     # NOTE: `bulk_operations` is an engine, not a route. Each module mounts its own

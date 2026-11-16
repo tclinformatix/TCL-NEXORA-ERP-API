@@ -202,10 +202,11 @@ class PODetailSerializer(POListSerializer):
     
     signatory_details = serializers.SerializerMethodField()
     signatory_history = serializers.SerializerMethodField()
+    intercompany = serializers.SerializerMethodField()
 
     class Meta(POListSerializer.Meta):
         fields = POListSerializer.Meta.fields + [
-            'line_items',
+            'line_items', 'intercompany',
             # financials (full)
             'default_value_added_tax_percentage', 'value_added_tax_amount',
             'default_advance_income_tax_percentage', 'advance_income_tax_amount',
@@ -247,6 +248,10 @@ class PODetailSerializer(POListSerializer):
             'excluded_lines',
             'requisition_detail',
         ]
+
+    def get_intercompany(self, obj):
+        from accounting.intercompany.utils.intercompany_service import summary_for
+        return summary_for(obj)
 
     def to_representation(self, obj):
         # Loaded once per PO for the totals and deprecated aliases below. Deliberately not a

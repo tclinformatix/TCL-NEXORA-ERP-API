@@ -81,12 +81,18 @@ class DeliveryDetailSerializer(DeliveryListSerializer):
     material_issue_no = serializers.SerializerMethodField()
     dispatched_by_name = serializers.SerializerMethodField()
     created_by_name = serializers.SerializerMethodField()
+    intercompany = serializers.SerializerMethodField()
 
     class Meta(DeliveryListSerializer.Meta):
         fields = DeliveryListSerializer.Meta.fields + [
             'lines', 'attachments', 'ship_to', 'ship_to_label', 'project', 'driver_phone', 'received_by',
             'pod_notes', 'notes', 'journal_entry', 'voucher_no', 'voucher_status', 'material_issue',
-            'material_issue_no', 'dispatched_by_name', 'created_by_name', 'reverse_reason', 'cancel_reason']
+            'material_issue_no', 'dispatched_by_name', 'created_by_name', 'reverse_reason', 'cancel_reason',
+            'intercompany']
+
+    def get_intercompany(self, obj):
+        from accounting.intercompany.utils.intercompany_service import summary_for
+        return summary_for(obj)
 
     def get_ship_to_label(self, obj):
         return str(obj.ship_to) if obj.ship_to_id else None

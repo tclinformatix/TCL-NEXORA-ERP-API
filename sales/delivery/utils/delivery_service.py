@@ -326,6 +326,8 @@ def dispatch(delivery, employee, can_override_credit=False):
     delivery.last_updated_by = employee
     delivery.save()
     _move_order(delivery, 1, employee)
+    from accounting.intercompany.utils.intercompany_service import on_delivery_dispatched
+    on_delivery_dispatched(delivery)
     return delivery
 
 
@@ -380,6 +382,8 @@ def reverse(delivery, employee, reason):
         DeliveryStatus.REVERSED, reason.strip(), employee)
     delivery.save(update_fields=['status', 'reverse_reason', 'last_updated_by', 'last_updated_at'])
     _move_order(delivery, -1, employee)
+    from accounting.intercompany.utils.intercompany_service import on_delivery_reversed
+    on_delivery_reversed(delivery)
     return delivery
 
 

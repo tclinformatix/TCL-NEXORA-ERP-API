@@ -101,6 +101,7 @@ INSTALLED_APPS = [
     'accounting.fx_management',
     'accounting.payroll_accounting',
     'accounting.voucher_attachments',
+    'accounting.intercompany',
 
     'business_company',
     'sync_consumer',

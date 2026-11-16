@@ -167,9 +167,10 @@ class VendorBillJournalPostingService:
                 'description': f'Purchase price variance — {bill.bill_no}',
                 'debit': _ZERO, 'credit': -ppv,
             })
-        # Cr real Accounts Payable (supplier/transporter-tagged)
+        # Cr real Accounts Payable (supplier/transporter-tagged); due-to for an inter-company bill
+        from accounting.intercompany.utils.intercompany_service import payable_account
         lines_data.append({
-            'account': config.grni_ap_account,
+            'account': payable_account(bill, config.grni_ap_account),
             'description': f'Payable to {getattr(supplier, "supplier_name", "Supplier")} — {bill.supplier_invoice_no}',
             'debit': _ZERO, 'credit': ap_total, 'subsidiary_entity': subsidiary,
         })

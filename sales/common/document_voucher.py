@@ -21,6 +21,8 @@ def line_entries(document, accounts, number, reverse=False):
     rate = document.exchange_rate or Decimal('1')
     side, other = ('debit', 'credit') if reverse else ('credit', 'debit')
     entries, total = [], ZERO
+    relation = accounts.intercompany(getattr(document, 'customer', None))
+    ic_revenue = getattr(relation, 'ic_revenue_account', None)
     for line in document.lines.select_related('item', 'tax_code'):
         text = f'{line.item.name} — {number}'
         discount = line.line_discount + line.header_discount
@@ -30,6 +32,8 @@ def line_entries(document, accounts, number, reverse=False):
             account, what = accounts.for_field('deferred_revenue_account', 'deferred revenue'), 'Deferred revenue'
         elif reverse:
             account, what = accounts.returns(line.item), 'Sales return'
+        elif ic_revenue is not None:
+            account, what = ic_revenue, 'Inter-company revenue'
         else:
             account, what = accounts.revenue(line.item), 'Revenue'
         amount = money((line.gross_amount if discount_account else line.net_amount) * rate)

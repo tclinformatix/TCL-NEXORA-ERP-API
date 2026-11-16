@@ -50,11 +50,16 @@ class SalesInvoiceDetailSerializer(HeaderDetailMixin, SalesInvoiceListSerializer
     warehouse_name = serializers.SerializerMethodField()
     voucher_no = serializers.SerializerMethodField()
     voucher_status = serializers.SerializerMethodField()
+    intercompany = serializers.SerializerMethodField()
 
     class Meta(SalesInvoiceListSerializer.Meta):
         fields = SalesInvoiceListSerializer.Meta.fields + HEADER_DETAIL_FIELDS + [
             'lines', 'is_editable', 'deliveries', 'settlements', 'milestone_percent', 'warehouse', 'warehouse_name',
-            'journal_entry', 'voucher_no', 'voucher_status', 'reverse_reason', 'cancel_reason']
+            'journal_entry', 'voucher_no', 'voucher_status', 'reverse_reason', 'cancel_reason', 'intercompany']
+
+    def get_intercompany(self, obj):
+        from accounting.intercompany.utils.intercompany_service import summary_for
+        return summary_for(obj)
 
     def get_deliveries(self, obj):
         return list(obj.deliveries.order_by('delivery_date').values('id', 'delivery_no', 'delivery_date',
