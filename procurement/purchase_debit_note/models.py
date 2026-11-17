@@ -153,7 +153,11 @@ class ProcurementDebitNote(models.Model):
         super().save(*args, **kwargs)
 
     def _generate_debit_note_no(self):
-        """Generate Debit Note number: {company_short_name}-DN-{YYMMDD}-{serial}."""
+        """Generate Debit Note number: {company_short_name}-PDN-{YYMMDD}-{serial}.
+
+        PDN, not DN: DN is the sales delivery note's code, so a purchase debit note and a delivery
+        could otherwise carry the same number. Notes numbered before the change keep their DN number.
+        """
         date_str = timezone.now().strftime('%y%m%d')
 
         company_short_name = 'TCL'
@@ -168,7 +172,7 @@ class ProcurementDebitNote(models.Model):
                 snapshot['company_short_name'] or snapshot['company_name'] or 'TCL'
             )
 
-        prefix = f'{company_short_name}-DN-'
+        prefix = f'{company_short_name}-PDN-'
         last = (
             ProcurementDebitNote.objects
             .filter(debit_note_no__startswith=prefix)

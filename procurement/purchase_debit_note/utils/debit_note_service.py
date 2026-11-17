@@ -205,11 +205,8 @@ class DebitNoteService:
             ERPSignatoryApproval.reset_all_approvals(debit_note)
             ERPSignatoryApproval.notify_current_layer(debit_note, title, description, model_name)
         else:
-            company_ref_id = employee.company_reference_id if employee else None
-            engine = ERPSignatoryEngine.objects.get(
-                task_content_type=content_type,
-                company__reference_id=company_ref_id,
-            )
+            # The note's own company: a multi-company submitter must not route it through their home chain.
+            engine = ERPSignatoryEngine.objects.get(task_content_type=content_type, company=debit_note.company)
             ERPSignatoryApproval.create_approvals_for_task(debit_note, engine, {})
 
     # ── Signatory callbacks ───────────────────────────────────────────────────
@@ -345,6 +342,10 @@ class DebitNoteService:
         logger.info('Debit Note %s (%s) posted. Value: %s | Journal: %s',
                     debit_note.debit_note_no, reason, posted_total,
                     getattr(journal_entry, 'doc_no', '?'))
+
+        # F. An inter-company supplier is a sister company: mirror the claim into its books.
+        from accounting.intercompany.utils.intercompany_service import on_debit_note_posted
+        on_debit_note_posted(ProcurementDebitNote.objects.get(pk=debit_note.pk))
 
     def _reduce_payable(self, debit_note, amount):
         from procurement.purchase_payable.models import PurchasePayableRecord

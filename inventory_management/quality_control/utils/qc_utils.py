@@ -69,9 +69,10 @@ class QCUtils:
             information['qc_check_list_result'] = dict(QCChecklistResultChoice.choices)
             information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
             if company_id:
-                information['grn'] = list(GoodsReceiptNote.objects.filter(purchase_order__requisition__requisition_no__project__project_type__company__id=company_id,
-                                                                          purchase_order__requisition__requisition_no__project__project_location__in=self.user_locations,
-                                                                          status=GoodsReceiptNoteStatus.APPROVED).values('id','grn_no','challan_no'))
+                from inventory_management.manage_material_recieve.utils.grn_creation_service import GRNCreationService
+                information['grn'] = list(GoodsReceiptNote.objects.filter(
+                    GRNCreationService.company_po_grns_q(company_id, self.user_locations),
+                    status=GoodsReceiptNoteStatus.APPROVED).values('id', 'grn_no', 'challan_no'))
 
             return information
         except Exception:
@@ -89,7 +90,9 @@ class QCUtils:
             'inspected_by', 'created_by',
         ).filter(company__id=company_id).filter(
             Q(grn__purchase_order__requisition__requisition_no__project__project_location__in=self.user_locations)|
-            Q(grn__requisition__project__project_location__in=self.user_locations)
+            Q(grn__requisition__project__project_location__in=self.user_locations)|
+            # A PO with no requisition (direct, RFQ, inter-company) has no project location to check.
+            Q(grn__purchase_order__isnull=False, grn__purchase_order__requisition__isnull=True)
         ).order_by('-created_at')
 
         if params.get('status'):

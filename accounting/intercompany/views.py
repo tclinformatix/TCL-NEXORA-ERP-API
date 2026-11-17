@@ -152,10 +152,12 @@ class IntercompanyRelationViewSet(CompanyScopedViewSetMixin, viewsets.ViewSet):
             qs = (IntercompanyOrderLink.objects.filter(relation=relation)
                   .select_related('sales_order', 'purchase_order')
                   .prefetch_related('deliveries__delivery', 'deliveries__grn', 'invoices__invoice',
-                                    'invoices__vendor_bill'))
+                                    'invoices__vendor_bill', 'returns__debit_note', 'returns__sales_return',
+                                    'returns__credit_note'))
             status = request.query_params.get('status')
             if status:
-                qs = qs.filter(Q(deliveries__status=status) | Q(invoices__status=status)).distinct()
+                qs = qs.filter(Q(deliveries__status=status) | Q(invoices__status=status)
+                               | Q(returns__status=status)).distinct()
             return self.paginated(qs, OrderLinkSerializer)
         except Exception as exc:
             return self.error(exc)

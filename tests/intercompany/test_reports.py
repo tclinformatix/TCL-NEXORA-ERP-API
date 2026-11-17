@@ -157,28 +157,33 @@ class EliminationTests(ICReportBase):
         self.assertEqual((t['revenue'], t['purchases'], t['timing']), (D('1800.00'), D('0'), D('1800.00')))
 
 
+def authenticate(test):
+    """An API client for ``test`` signed in as the seller's employee, with both companies granted."""
+    test.companies = [test.s.company, test.b.company]
+    token = {'valid': True, 'user_id': test.s.employee.employee_id, 'username': 'ic_user',
+             'employee_id': test.s.employee.employee_id, 'company_reference_id': test.s.company.reference_id,
+             'is_admin': False, 'is_blocked': False, 'is_verified': True, 'is_active': True,
+             'is_staff': False, 'is_superuser': False, 'permissions': [], 'groups': []}
+    for target, kwargs in (
+        ('authentication.client.HRMAuthClient.validate_token', {'return_value': token}),
+        ('authentication.user_handler.UserHandler.prepare_user_data',
+         {'return_value': {'user_id': test.s.employee.employee_id}}),
+        ('system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company',
+         {'side_effect': lambda *a, **k: (test.s.company, test.companies)}),
+        ('permission_manager.client.HRMPermissionClient.check_user_permission', {'return_value': True}),
+    ):
+        patcher = patch(target, **kwargs)
+        patcher.start()
+        test.addCleanup(patcher.stop)
+    test.client = APIClient()
+    test.client.credentials(HTTP_AUTHORIZATION='Bearer ic-test')
+
+
 class ReportAPITests(ICReportBase):
 
     def setUp(self):
         super().setUp()
-        self.companies = [self.s.company, self.b.company]
-        token = {'valid': True, 'user_id': self.s.employee.employee_id, 'username': 'ic_user',
-                 'employee_id': self.s.employee.employee_id, 'company_reference_id': self.s.company.reference_id,
-                 'is_admin': False, 'is_blocked': False, 'is_verified': True, 'is_active': True,
-                 'is_staff': False, 'is_superuser': False, 'permissions': [], 'groups': []}
-        for target, kwargs in (
-            ('authentication.client.HRMAuthClient.validate_token', {'return_value': token}),
-            ('authentication.user_handler.UserHandler.prepare_user_data',
-             {'return_value': {'user_id': self.s.employee.employee_id}}),
-            ('system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company',
-             {'side_effect': lambda *a, **k: (self.s.company, self.companies)}),
-            ('permission_manager.client.HRMPermissionClient.check_user_permission', {'return_value': True}),
-        ):
-            patcher = patch(target, **kwargs)
-            patcher.start()
-            self.addCleanup(patcher.stop)
-        self.client = APIClient()
-        self.client.credentials(HTTP_AUTHORIZATION='Bearer ic-test')
+        authenticate(self)
 
     def get(self, slug, company=None, status=200, kind='preview', **params):
         response = self.client.get(f'/api/sales/reports/{slug}/{kind}/',

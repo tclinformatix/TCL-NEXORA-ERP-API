@@ -60,6 +60,17 @@ class IntercompanyEliminationReport(BaseSalesReport):
                 totals={k: 'sum' for k in ('revenue', 'cost', 'margin', 'purchases', 'timing')},
                 empty_text='No inter-company invoices in this period.'),
         ]
+        if data.returns:
+            sections.append(table_section(
+                header='Returns and price claims in the period',
+                columns=[column('debit_note_no', 'Buyer Debit Note', width=1.2),
+                         column('debit_note_date', 'Date', 'date', width=0.8), column('reason_type', 'Type', width=0.9),
+                         column('note_no', 'Seller Credit Note', width=1.1),
+                         column('revenue', 'Revenue', FMT_MONEY), column('cost', 'Seller Cost', FMT_MONEY),
+                         column('margin', 'Margin', FMT_MONEY, formula='={revenue}-{cost}'),
+                         column('purchases', 'Buyer Cost', FMT_MONEY),
+                         column('timing', 'Not Yet Booked', FMT_MONEY, formula='={revenue}-{purchases}')],
+                rows=data.returns, totals={k: 'sum' for k in ('revenue', 'cost', 'margin', 'purchases', 'timing')}))
         if data.unrealised:
             sections.append(table_section(
                 header=f'Unrealised profit in {buyer} stock at {fmt_date(date_to)} (estimate)',

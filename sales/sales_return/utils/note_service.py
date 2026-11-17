@@ -3,6 +3,8 @@ Credit and debit notes (O-08).
 
     credit_note_from_invoice   chosen invoice lines at the invoice's price (pro-rated discount)
     credit_note_from_return    the billed lines of a received return (raised automatically)
+    credit_note_for_price_adjustment
+                               value-only credits on invoice lines (an inter-company buyer's price claim)
     save_credit_note           create / edit (free lines for a price adjustment or rebate)
     submit_credit_note         signatory chain; approval posts Dr Sales returns / Dr Output VAT / Cr AR
                                and sets the note against its invoice
@@ -167,6 +169,38 @@ def credit_note_from_return(sales_return, employee):
 
 
 @transaction.atomic
+def credit_note_for_price_adjustment(invoice, employee, adjustments, header=None):
+    """``adjustments`` [{invoice_line, amount}]: one line each, quantity 1 at ``amount`` (before VAT), the
+    invoice line's VAT code — so the VAT credited is the same rate the invoice charged. A DRAFT."""
+    header = header or {}
+    note = CreditNote(company=invoice.company, document_date=header.get('document_date') or timezone.localdate(),
+                      reason=CreditNoteReason.PRICE_ADJUSTMENT, created_by=employee, last_updated_by=employee)
+    _from_invoice_header(note, invoice)
+    _check_invoice(note)
+    _apply_header(note, header)
+    rows = []
+    for adjustment in adjustments:
+        line, amount = adjustment['invoice_line'], _d(adjustment['amount']).quantize(CENT, ROUND_HALF_UP)
+        if line.invoice_id != invoice.pk:
+            raise ValidationError(f'{line.item.name}: that line is not on invoice {invoice.invoice_no}.')
+        if amount <= ZERO:
+            continue
+        rows.append({**_row(line, line.quantity), 'quantity': Decimal('1'), 'unit_price': amount,
+                     'discount_amount': ZERO, 'price_source': 'MANUAL', 'price_list_id': None,
+                     'description': f'Price adjustment: {line.item.name}'})
+    if not rows:
+        raise ValidationError('Nothing to credit.')
+    validate_header(note)
+    note.save()
+    return _save_lines(note, rows, employee)
+
+
+def _intercompany(hook, *args):
+    from accounting.intercompany.utils import intercompany_service
+    return getattr(intercompany_service, hook)(*args)
+
+
+@transaction.atomic
 def save_credit_note(note, data, employee, can_override_discount=False):
     """Create or edit. A note raised from a return keeps the return's lines; only its header changes."""
     if not (note._state.adding or note.is_editable):
@@ -247,6 +281,7 @@ def approve_credit_note(note, approver=None):
         if amount > ZERO:
             settlement_service.apply_credit_note(note.customer, item, note, amount, approver,
                                                  on_date=note.document_date)
+    _intercompany('on_credit_note_posted', note)
     return note
 
 
@@ -294,6 +329,7 @@ def reverse_credit_note(note, employee, reason):
                             f'Reversal of credit note {note.note_no}: {reason}', employee=employee)
     note.status, note.reverse_reason, note.last_updated_by = NoteStatus.REVERSED, reason.strip(), employee
     note.save(update_fields=['status', 'reverse_reason', 'last_updated_by', 'last_updated_at'])
+    _intercompany('on_credit_note_ended', note)
     return note
 
 
@@ -308,7 +344,9 @@ def _cancel(model, note, employee, reason):
 
 @transaction.atomic
 def cancel_credit_note(note, employee, reason=''):
-    return _cancel(CreditNote, note, employee, reason)
+    note = _cancel(CreditNote, note, employee, reason)
+    _intercompany('on_credit_note_ended', note)
+    return note
 
 
 def refresh_applied(note, applied):

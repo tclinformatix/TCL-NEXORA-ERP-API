@@ -51,6 +51,7 @@ class DebitNoteDetailSerializer(serializers.ModelSerializer):
     can_submit = serializers.SerializerMethodField()
     signatory_details = serializers.SerializerMethodField()
     signatory_history = serializers.SerializerMethodField()
+    intercompany = serializers.SerializerMethodField()
 
     class Meta:
         model = ProcurementDebitNote
@@ -65,8 +66,12 @@ class DebitNoteDetailSerializer(serializers.ModelSerializer):
             'remarks', 'rejected_at', 'rejection_reason',
             'created_at', 'last_updated_at',
             'line_items','can_submit',
-            'signatory_details','signatory_history'
+            'signatory_details','signatory_history', 'intercompany',
         ]
+
+    def get_intercompany(self, obj):
+        from accounting.intercompany.utils.intercompany_service import summary_for
+        return summary_for(obj)
 
     def get_can_submit(self,obj):
         if obj.status == DebitNoteStatus.DRAFT:

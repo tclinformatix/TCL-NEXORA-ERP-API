@@ -258,12 +258,9 @@ class QCInspectionService:
             ERPSignatoryApproval.reset_all_approvals(qc)
             ERPSignatoryApproval.notify_current_layer(qc, title, description, model_name)
         else:
-            company_ref_id = employee.company_reference_id if employee else None
+            # The inspection's own company: a multi-company submitter must not route it through their home chain.
             try:
-                engine = ERPSignatoryEngine.objects.get(
-                    task_content_type=content_type,
-                    company__reference_id=company_ref_id,
-                )
+                engine = ERPSignatoryEngine.objects.get(task_content_type=content_type, company=qc.company)
             except ERPSignatoryEngine.DoesNotExist:
                 raise ValidationError(
                     'Signatory settings are not configured for QC Inspection in this company. '

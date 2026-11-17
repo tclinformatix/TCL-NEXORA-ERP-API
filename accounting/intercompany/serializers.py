@@ -3,7 +3,7 @@ from rest_framework import serializers
 
 from accounting.intercompany.models import (
     IntercompanyDeliveryLink, IntercompanyInvoiceLink, IntercompanyItemMap, IntercompanyOrderLink,
-    IntercompanyRelation,
+    IntercompanyRelation, IntercompanyReturnLink,
 )
 from accounting.intercompany.utils.intercompany_service import validate_relation
 
@@ -134,6 +134,24 @@ class InvoiceLinkSerializer(serializers.ModelSerializer):
                   'bill_status', 'status', 'message', 'created_at')
 
 
+class ReturnLinkSerializer(serializers.ModelSerializer):
+    debit_note_no = serializers.CharField(source='debit_note.debit_note_no', read_only=True)
+    debit_note_status = serializers.CharField(source='debit_note.status', read_only=True)
+    reason_type = serializers.CharField(source='debit_note.reason_type', read_only=True)
+    debit_note_total = serializers.DecimalField(source='debit_note.total_amount_base', max_digits=18,
+                                                decimal_places=3, read_only=True)
+    return_status = serializers.CharField(source='sales_return.status', read_only=True, default=None)
+    note_status = serializers.CharField(source='credit_note.status', read_only=True, default=None)
+    note_total = serializers.DecimalField(source='credit_note.grand_total', max_digits=18, decimal_places=3,
+                                          read_only=True, default=None)
+
+    class Meta:
+        model = IntercompanyReturnLink
+        fields = ('id', 'debit_note', 'debit_note_no', 'debit_note_status', 'reason_type', 'debit_note_total',
+                  'sales_return', 'return_no', 'return_status', 'credit_note', 'note_no', 'note_status',
+                  'note_total', 'status', 'message', 'created_at')
+
+
 class OrderLinkSerializer(serializers.ModelSerializer):
     order_no = serializers.CharField(source='sales_order.order_no', read_only=True)
     order_status = serializers.CharField(source='sales_order.status', read_only=True)
@@ -145,8 +163,9 @@ class OrderLinkSerializer(serializers.ModelSerializer):
                                         read_only=True)
     deliveries = DeliveryLinkSerializer(many=True, read_only=True)
     invoices = InvoiceLinkSerializer(many=True, read_only=True)
+    returns = ReturnLinkSerializer(many=True, read_only=True)
 
     class Meta:
         model = IntercompanyOrderLink
         fields = ('id', 'sales_order', 'order_no', 'order_status', 'order_total', 'purchase_order', 'po_no',
-                  'po_status', 'po_total', 'deliveries', 'invoices', 'created_at')
+                  'po_status', 'po_total', 'deliveries', 'invoices', 'returns', 'created_at')

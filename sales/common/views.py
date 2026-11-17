@@ -100,6 +100,11 @@ class SalesDocumentViewSet(CompanyScopedViewSetMixin, viewsets.ViewSet):
             document = self.get_scoped(self.model, pk)
             if document.status not in allowed_statuses:
                 raise ValueError(f'Only a draft {self.label} can be deleted. Cancel it instead.')
+            links = getattr(document, 'intercompany_links', None)
+            if links is not None and links.exists():
+                # Mirrored from a sister company's debit note: cancelling records why on the link.
+                raise ValueError(f'This {self.label} was raised from an inter-company debit note. '
+                                 'Cancel it instead, so the other company sees why.')
             self.audit('DELETE', document, operation=f'delete {self.label}')
             with transaction.atomic():
                 document.lines.all().delete()

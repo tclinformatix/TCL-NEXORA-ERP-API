@@ -8,6 +8,17 @@ The mirrored inter-company flow. The seller's documents drive the buyer's:
     buyer GRN approved     ┘                               the usual three-way match runs then)
     seller invoice reversed                              → draft bill deleted; anything further → EXCEPTION
 
+and one flow the other way, driven by the buyer:
+
+    buyer debit note posted (return)                     → seller sales return, DRAFT (DAMAGED, against the
+                                                           posted invoice that billed the goods, if any); the
+                                                           seller receives it, which raises the credit note
+    buyer debit note posted (price adjustment)           → seller credit note, DRAFT, on the billed invoice lines
+    seller return / credit note cancelled or reversed    → EXCEPTION (the buyer's note stays posted)
+
+A buyer debit note is the buyer's own decision, so a seller-side problem never blocks it: the
+link is flagged EXCEPTION with the reason and the seller raises the document by hand.
+
 Everything runs inside the seller document's own transaction, so a seller step never commits
 without its mirror. The buyer documents belong to the relation's ``buyer_agent``, which is how
 they get the buyer company's numbering.
@@ -19,11 +30,12 @@ Posting: an inter-company customer's receivable is the relation's due-from accou
 from decimal import Decimal
 
 from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.utils import timezone
 
 from accounting.intercompany.models import (
     IntercompanyDeliveryLink, IntercompanyInvoiceLink, IntercompanyLineLink, IntercompanyOrderLink,
-    IntercompanyRelation, LinkStatus,
+    IntercompanyRelation, IntercompanyReturnLink, LinkStatus,
 )
 from accounting.intercompany.utils.item_mapping import map_lines
 
@@ -403,6 +415,192 @@ def on_invoice_reversed(invoice):
     return link
 
 
+# ── buyer debit note → seller sales return / credit note ────────────────────────────────────────
+
+def _message(error):
+    if hasattr(error, 'message_dict'):
+        return ' '.join(m for msgs in error.message_dict.values() for m in msgs)
+    return ' '.join(error.messages)
+
+
+def _seller_line(order_link, delivery, grn_line):
+    """The seller delivery line a buyer GRN line received."""
+    line_link = IntercompanyLineLink.objects.filter(order_link=order_link, po_line_id=grn_line.po_line_item_id).first()
+    d_line = line_link and delivery.lines.filter(sales_order_line_id=line_link.sales_order_line_id).first()
+    if d_line is None:
+        raise ValidationError(f'GRN line {grn_line.line_no} has no matching line on delivery {delivery.delivery_no}.')
+    return d_line
+
+
+def _billing_invoices(order_link, delivery):
+    """The seller's posted inter-company invoices that bill ``delivery``, oldest first."""
+    from sales.sales_invoice.models import InvoiceStatus
+    return [link.invoice for link in IntercompanyInvoiceLink.objects.filter(
+        order_link=order_link, invoice__status=InvoiceStatus.POSTED,
+        invoice__lines__delivery_line__delivery=delivery,
+    ).select_related('invoice').distinct().order_by('invoice__document_date', 'created_at')]
+
+
+def _return_plan(dn, order_link, delivery):
+    """(invoice or None, [{delivery_line, quantity, condition}]): what the seller takes back, against the
+    invoice that billed it (billed goods first, then unbilled). One seller return per debit note."""
+    from sales.sales_return.models import ReturnCondition
+    from sales.sales_return.utils.return_service import returnable_lines
+    invoices = _billing_invoices(order_link, delivery)
+    # Per invoice only the lines it bills (returnable_lines falls back to the unbilled room for the rest).
+    room = {inv: {r['id']: r['returnable'] for r in returnable_lines(delivery, inv)
+                  if inv is None or r['invoice_line']} for inv in invoices + [None]}
+    plan = {}
+    for dn_line in dn.line_items.select_related('grn_line', 'item'):
+        d_line = _seller_line(order_link, delivery, dn_line.grn_line)
+        left = dn_line.quantity or ZERO
+        for invoice in invoices + [None]:
+            take = min(left, room[invoice].get(str(d_line.pk), ZERO))
+            if take <= ZERO:
+                continue
+            room[invoice][str(d_line.pk)] -= take
+            rows = plan.setdefault(invoice, {})
+            rows[d_line.pk] = rows.get(d_line.pk, ZERO) + take
+            left -= take
+        if left > ZERO:
+            raise ValidationError(f'{d_line.item.name}: {dn_line.quantity:,.3f} {d_line.uom.symbol} came back, but '
+                                  f'only {dn_line.quantity - left:,.3f} of delivery {delivery.delivery_no} can still '
+                                  'be taken back.')
+    if len(plan) > 1:
+        raise ValidationError(f'The returned goods were billed on different invoices '
+                              f'({", ".join(i.invoice_no if i else "not invoiced" for i in plan)}); '
+                              'raise one sales return per invoice by hand.')
+    invoice, rows = plan.popitem()
+    return invoice, [{'delivery_line': pk, 'quantity': qty, 'condition': ReturnCondition.DAMAGED}
+                     for pk, qty in rows.items()]
+
+
+def _mirror_return(dn, link, d_link):
+    from sales.sales_return.utils import return_service
+    delivery = d_link.delivery
+    invoice, selections = _return_plan(dn, link.order_link, delivery)
+    owner = delivery.created_by or link.order_link.relation.created_by
+    sales_return = return_service.create_return(delivery, owner, selections, {
+        'invoice': invoice, 'return_date': timezone.localdate(),
+        'reason': f'Inter-company return {dn.debit_note_no}'[:255],
+        'notes': f'Rejected by {dn.company.company_name} on GRN {dn.grn.grn_no}; '
+                 f'their debit note {dn.debit_note_no} is posted. Receive the goods to raise the credit note.'
+                 if invoice else
+                 f'Rejected by {dn.company.company_name} on GRN {dn.grn.grn_no} before it was invoiced; '
+                 f'their debit note {dn.debit_note_no} is posted.'})
+    link.sales_return, link.return_no = sales_return, sales_return.return_no
+
+
+def _mirror_price_adjustment(dn, link, d_link):
+    """The billed part of the buyer's price claim, as credits on the invoice lines that billed those goods."""
+    from sales.sales_invoice.models import SalesInvoiceLine
+    from sales.sales_return.utils.note_service import credit_note_for_price_adjustment
+    delivery = d_link.delivery
+    per_invoice, unbilled = {}, ZERO
+    for dn_line in dn.line_items.select_related('grn_line'):
+        credits = dn_line.bill_credits or []
+        unbilled += dn_line.clearing_amount_base or ZERO
+        d_line = _seller_line(link.order_link, delivery, dn_line.grn_line) if credits else None
+        for credit in credits:
+            bill_link = IntercompanyInvoiceLink.objects.filter(vendor_bill_id=credit['vendor_bill']) \
+                .select_related('invoice').first()
+            if bill_link is None:
+                raise ValidationError(f'Bill {credit.get("bill_no")} is not an inter-company bill.')
+            invoice = bill_link.invoice
+            invoice_line = SalesInvoiceLine.objects.filter(invoice=invoice, delivery_line=d_line).first()
+            if invoice_line is None:
+                raise ValidationError(f'Invoice {invoice.invoice_no} does not bill {d_line.item.name} '
+                                      f'from {delivery.delivery_no}.')
+            rate = invoice.exchange_rate or Decimal('1')
+            amounts = per_invoice.setdefault(invoice, {})
+            amounts[invoice_line] = amounts.get(invoice_line, ZERO) + Decimal(credit['goods_base']) / rate
+    if not per_invoice:
+        raise ValidationError('The price adjustment is on goods the seller has not invoiced yet: '
+                              'the seller should invoice them at the adjusted price.')
+    if len(per_invoice) > 1:
+        raise ValidationError(f'The adjusted goods were billed on different invoices '
+                              f'({", ".join(i.invoice_no for i in per_invoice)}); raise one credit note per invoice.')
+    invoice, amounts = per_invoice.popitem()
+    owner = delivery.created_by or link.order_link.relation.created_by
+    note = credit_note_for_price_adjustment(
+        invoice, owner, [{'invoice_line': line, 'amount': amount} for line, amount in amounts.items()], {
+            'customer_reference': dn.debit_note_no,
+            'notes': f'Price adjustment claimed by {dn.company.company_name} on GRN {dn.grn.grn_no} '
+                     f'(their debit note {dn.debit_note_no}).'})
+    link.credit_note, link.note_no = note, note.note_no
+    if unbilled > ZERO:
+        link.message = (f'{unbilled:,.2f} of the adjustment is on goods not invoiced yet: invoice them at the '
+                        'adjusted price.')
+
+
+def on_debit_note_posted(dn):
+    """Mirror a posted buyer debit note into the seller. Never raises for a seller-side problem."""
+    from procurement.purchase_debit_note.models import DebitNoteReasonType
+    if dn.reason_type == DebitNoteReasonType.SCRAP or dn.purchase_order_id is None:
+        return None
+    order_link = IntercompanyOrderLink.objects.filter(purchase_order_id=dn.purchase_order_id).select_related(
+        'relation__created_by').first()
+    if order_link is None or dn.supplier_id != order_link.relation.buyer_vendor_id:
+        return None
+    if IntercompanyReturnLink.objects.filter(debit_note=dn).exists():
+        return None
+    link = IntercompanyReturnLink(order_link=order_link, debit_note=dn)
+    d_link = IntercompanyDeliveryLink.objects.filter(order_link=order_link, grn_id=dn.grn_id).select_related(
+        'delivery__created_by').first()
+    try:
+        if d_link is None:
+            raise ValidationError(f'GRN {dn.grn.grn_no} was not mirrored from a seller delivery.')
+        with transaction.atomic():
+            if dn.reason_type == DebitNoteReasonType.RETURN:
+                _mirror_return(dn, link, d_link)
+            else:
+                _mirror_price_adjustment(dn, link, d_link)
+    except ValidationError as error:
+        link.sales_return = link.credit_note = None
+        link.return_no = link.note_no = ''
+        link.status = LinkStatus.EXCEPTION
+        link.message = (f'Not mirrored to {order_link.relation.company.company_name}: {_message(error)}')
+    link.save()
+    return link
+
+
+def on_return_received(sales_return):
+    """The seller took the goods back: link the credit note it raised; unbilled goods need none."""
+    link = IntercompanyReturnLink.objects.filter(sales_return=sales_return).first()
+    if link is None:
+        return None
+    note = getattr(sales_return, 'credit_note', None)
+    if note is not None:
+        link.credit_note, link.note_no = note, note.note_no
+    else:
+        link.status, link.message = LinkStatus.CREDITED, 'Goods taken back before they were invoiced; nothing to credit.'
+    link.save(update_fields=['credit_note', 'note_no', 'status', 'message', 'last_updated_at'])
+    return link
+
+
+def on_credit_note_posted(note):
+    return IntercompanyReturnLink.objects.filter(credit_note=note).exclude(status=LinkStatus.EXCEPTION).update(
+        status=LinkStatus.CREDITED, last_updated_at=timezone.now())
+
+
+def _flag_ended(links, what):
+    for link in links.select_related('debit_note'):
+        link.status = LinkStatus.EXCEPTION
+        link.message = (f'{what}, but the buyer\'s debit note {link.debit_note.debit_note_no} is still posted. '
+                        'Raise it again, or the buyer reverses theirs.')
+        link.save(update_fields=['status', 'message', 'last_updated_at'])
+
+
+def on_return_ended(sales_return):
+    _flag_ended(IntercompanyReturnLink.objects.filter(sales_return=sales_return),
+                f'Seller return {sales_return.return_no} was {sales_return.get_status_display().lower()}')
+
+
+def on_credit_note_ended(note):
+    _flag_ended(IntercompanyReturnLink.objects.filter(credit_note=note),
+                f'Seller credit note {note.note_no} was {note.get_status_display().lower()}')
+
+
 # ── posting ─────────────────────────────────────────────────────────────────────────────────────
 
 def payable_account(bill, default):
@@ -422,8 +620,11 @@ def _relation_brief(relation):
 
 
 def summary_for(document):
-    """What a detail page shows about the other side, or None. Works for SO, delivery, invoice and PO."""
+    """What a detail page shows about the other side, or None. Works for SO, delivery, invoice, PO, and
+    the return leg: sales return, credit note and the buyer's debit note."""
+    from procurement.purchase_debit_note.models import ProcurementDebitNote
     from procurement.purchase_order.models import PurchaseOrder
+    from sales.sales_return.models import CreditNote, SalesReturn
     from sales.delivery.models import Delivery
     from sales.sales_invoice.models import SalesInvoice
     from sales.sales_order.models import SalesOrder
@@ -446,6 +647,26 @@ def summary_for(document):
                          'id': str(link.grn_id) if link.grn_id else None, 'number': link.grn_no,
                          'status': link.grn.status if link.grn_id else None,
                          'link_status': link.status, 'message': link.message}
+    if isinstance(document, (SalesReturn, CreditNote)):
+        field = 'sales_return' if isinstance(document, SalesReturn) else 'credit_note'
+        link = IntercompanyReturnLink.objects.filter(**{field: document}).select_related(
+            'debit_note', 'order_link__relation__company', 'order_link__relation__buyer_company').first()
+        return link and {**_relation_brief(link.order_link.relation), 'kind': 'debit_note',
+                         'id': str(link.debit_note_id), 'number': link.debit_note.debit_note_no,
+                         'status': link.debit_note.status, 'link_status': link.status, 'message': link.message}
+    if isinstance(document, ProcurementDebitNote):
+        link = IntercompanyReturnLink.objects.filter(debit_note=document).select_related(
+            'sales_return', 'credit_note', 'order_link__relation__company',
+            'order_link__relation__buyer_company').first()
+        if link is None:
+            return None
+        if link.credit_note_id or not link.sales_return_id:
+            kind, doc, number = 'credit_note', link.credit_note, link.note_no
+        else:
+            kind, doc, number = 'sales_return', link.sales_return, link.return_no
+        return {**_relation_brief(link.order_link.relation), 'kind': kind, 'id': str(doc.pk) if doc else None,
+                'number': number, 'status': doc.status if doc else None, 'link_status': link.status,
+                'message': link.message}
     if isinstance(document, SalesInvoice):
         link = IntercompanyInvoiceLink.objects.filter(invoice=document).select_related(
             'vendor_bill', 'order_link__relation__company', 'order_link__relation__buyer_company').first()

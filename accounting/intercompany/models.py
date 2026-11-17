@@ -10,6 +10,10 @@ The link tables are the audit trail of the mirrored flow, one row per seller doc
     sales order  →  buyer purchase order  (IntercompanyOrderLink, line by line in IntercompanyLineLink)
     delivery     →  buyer draft GRN       (IntercompanyDeliveryLink)
     invoice      →  buyer vendor bill     (IntercompanyInvoiceLink: AWAITING_GRN until the GRN is approved)
+
+and one row per buyer debit note going the other way:
+
+    debit note   →  seller sales return / credit note  (IntercompanyReturnLink: CREDITED once the credit note posts)
 """
 import uuid
 
@@ -96,6 +100,7 @@ class LinkStatus(models.TextChoices):
     MIRRORED = 'MIRRORED', 'Mirrored'
     AWAITING_GRN = 'AWAITING_GRN', 'Awaiting buyer receipt'
     BILLED = 'BILLED', 'Billed'
+    CREDITED = 'CREDITED', 'Credited'
     CANCELLED = 'CANCELLED', 'Cancelled'
     EXCEPTION = 'EXCEPTION', 'Needs attention'
 
@@ -147,6 +152,34 @@ class IntercompanyInvoiceLink(models.Model):
         'procurement.VendorBill', null=True, blank=True, on_delete=models.SET_NULL, related_name='intercompany_links')
     bill_no = models.CharField(max_length=60, blank=True, default='')
     status = models.CharField(max_length=15, choices=LinkStatus.choices, default=LinkStatus.AWAITING_GRN)
+    message = models.TextField(blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+    last_updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+
+class IntercompanyReturnLink(models.Model):
+    """A posted buyer debit note (return or price adjustment) and what it raised in the seller company.
+
+    Return: a DRAFT sales return the seller receives, which raises the credit note when the goods were
+    invoiced. Price adjustment: a DRAFT credit note straight away. MIRRORED until the credit note posts
+    (CREDITED); a return of unbilled goods has no credit note and is CREDITED once received.
+    """
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    order_link = models.ForeignKey(IntercompanyOrderLink, on_delete=models.CASCADE, related_name='returns')
+    debit_note = models.OneToOneField(
+        'procurement.ProcurementDebitNote', on_delete=models.PROTECT, related_name='intercompany_link')
+    sales_return = models.ForeignKey(
+        'sales_return.SalesReturn', null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='intercompany_links')
+    return_no = models.CharField(max_length=60, blank=True, default='')
+    credit_note = models.ForeignKey(
+        'sales_return.CreditNote', null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='intercompany_links')
+    note_no = models.CharField(max_length=60, blank=True, default='')
+    status = models.CharField(max_length=15, choices=LinkStatus.choices, default=LinkStatus.MIRRORED)
     message = models.TextField(blank=True, default='')
     created_at = models.DateTimeField(auto_now_add=True)
     last_updated_at = models.DateTimeField(auto_now=True)

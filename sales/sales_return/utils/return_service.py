@@ -242,6 +242,8 @@ def receive(sales_return, employee):
     if sales_return.invoice_id:
         from sales.sales_return.utils.note_service import credit_note_from_return
         credit_note_from_return(sales_return, employee)
+    from accounting.intercompany.utils.intercompany_service import on_return_received
+    on_return_received(sales_return)
     return sales_return
 
 
@@ -279,6 +281,8 @@ def reverse(sales_return, employee, reason):
     sales_return.status, sales_return.reverse_reason, sales_return.last_updated_by = (
         ReturnStatus.REVERSED, reason.strip(), employee)
     sales_return.save(update_fields=['status', 'reverse_reason', 'last_updated_by', 'last_updated_at'])
+    from accounting.intercompany.utils.intercompany_service import on_return_ended
+    on_return_ended(sales_return)
     return sales_return
 
 
@@ -290,6 +294,8 @@ def cancel(sales_return, employee, reason=''):
     sales_return.status, sales_return.cancel_reason, sales_return.last_updated_by = (
         ReturnStatus.CANCELLED, reason or '', employee)
     sales_return.save(update_fields=['status', 'cancel_reason', 'last_updated_by', 'last_updated_at'])
+    from accounting.intercompany.utils.intercompany_service import on_return_ended
+    on_return_ended(sales_return)
     return sales_return
 
 

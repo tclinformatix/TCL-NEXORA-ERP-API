@@ -68,11 +68,16 @@ class SalesReturnDetailSerializer(SalesReturnListSerializer):
     voucher_status = serializers.SerializerMethodField()
     received_by_name = serializers.SerializerMethodField()
     created_by_name = serializers.SerializerMethodField()
+    intercompany = serializers.SerializerMethodField()
 
     class Meta(SalesReturnListSerializer.Meta):
         fields = SalesReturnListSerializer.Meta.fields + [
             'lines', 'notes', 'credit_note', 'journal_entry', 'voucher_no', 'voucher_status', 'received_by_name',
-            'received_at', 'created_by_name', 'reverse_reason', 'cancel_reason', 'last_updated_at']
+            'received_at', 'created_by_name', 'reverse_reason', 'cancel_reason', 'last_updated_at', 'intercompany']
+
+    def get_intercompany(self, obj):
+        from accounting.intercompany.utils.intercompany_service import summary_for
+        return summary_for(obj)
 
     def get_credit_note(self, obj):
         note = getattr(obj, 'credit_note', None)
@@ -164,11 +169,16 @@ class CreditNoteListSerializer(_NoteListMixin):
 class CreditNoteDetailSerializer(_NoteDetailMixin, CreditNoteListSerializer):
     lines = CreditNoteLineSerializer(many=True, read_only=True)
     applications = serializers.SerializerMethodField()
+    intercompany = serializers.SerializerMethodField()
 
     class Meta(CreditNoteListSerializer.Meta):
         fields = CreditNoteListSerializer.Meta.fields + HEADER_DETAIL_FIELDS + [
             'lines', 'is_editable', 'applications', 'journal_entry', 'voucher_no', 'voucher_status',
-            'reverse_reason', 'cancel_reason']
+            'reverse_reason', 'cancel_reason', 'intercompany']
+
+    def get_intercompany(self, obj):
+        from accounting.intercompany.utils.intercompany_service import summary_for
+        return summary_for(obj)
 
     def get_applications(self, obj):
         rows = obj.settlements.select_related('journal_entry').order_by('settlement_date', 'created_at')

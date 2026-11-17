@@ -89,6 +89,26 @@ class IntercompanyReconciliationReport(BaseSalesReport):
                      column('reason', 'Reason', width=2.4, excel_width=48)],
             rows=data.rows, totals={k: 'sum' for k in ('invoice_total', 'seller_open', 'buyer_open', 'difference')},
             empty_text='No inter-company invoices by this date.'))
+        if data.returns:
+            sections.append(table_section(
+                header='Buyer returns and price claims',
+                columns=[column('debit_note_no', 'Buyer Debit Note', width=1.2),
+                         column('debit_note_date', 'Date', 'date', width=0.8),
+                         column('reason_type', 'Type', width=0.9),
+                         column('buyer_credit', 'Buyer Credit', FMT_MONEY),
+                         column('return_no', 'Seller Return', width=1.1), column('return_status', 'Status', width=0.7),
+                         column('note_no', 'Seller Credit Note', width=1.1), column('note_status', 'Status', width=0.7),
+                         column('seller_credit', 'Seller Credit', FMT_MONEY),
+                         column('difference', 'Difference', FMT_MONEY, formula='={buyer_credit}-{seller_credit}'),
+                         column('reason', 'Reason', width=2.4, excel_width=48)],
+                rows=data.returns, totals={k: 'sum' for k in ('buyer_credit', 'seller_credit', 'difference')}))
+        if data.credits:
+            sections.append(table_section(
+                header='Credits not used yet',
+                columns=[column('company', 'Company', width=1.4), column('number', 'Document', width=1.1),
+                         column('date', 'Date', 'date', width=0.8), column('amount', 'Credit', FMT_MONEY),
+                         column('reason', 'What it is', width=2.4, excel_width=48)],
+                rows=data.credits))      # one credit seen from both sides: a total would double it
         if data.receipts:
             sections.append(table_section(
                 header='Receipts from the buyer not matched yet',
@@ -96,8 +116,8 @@ class IntercompanyReconciliationReport(BaseSalesReport):
                          column('amount', 'Unmatched', FMT_MONEY), column('reason', 'Effect', width=2.4)],
                 rows=data.receipts, totals={'amount': 'sum'}))
         sections.append(note_section(
-            'Seller Open and Buyer Open should agree. A difference is either timing (goods or cash in transit, '
-            'a bill not booked yet) or a real mismatch to correct. Ledger figures "incl. awaiting posting" '
+            'Seller Open and Buyer Open should agree. A difference is either timing (goods, cash or a return\'s '
+            'credit in transit, a bill not booked yet) or a real mismatch to correct. Ledger figures "incl. awaiting posting" '
             'count vouchers still in the Finance queue.'))
         return {'company': company, 'sub_title': f'{seller} → {buyer} · as at {fmt_date(data.as_of)}',
                 'sections': sections}

@@ -197,6 +197,27 @@ class GRNCreationService:
             )
 
     @staticmethod
+    def company_po_grns_q(company_id, user_locations=None, prefix=''):
+        """
+        ``Q`` for PO receipts that belong to ``company_id``, the queryset twin of
+        ``resolve_grn_company``: a PO raised from a requisition belongs to that
+        requisition's project company (and is limited to ``user_locations`` when given);
+        a PO with no requisition — direct, RFQ, or mirrored inter-company — belongs to
+        its purchaser's company. ``prefix`` is the path to the GRN, e.g. ``'grn__'``.
+        """
+        from django.db.models import Q
+        from snapshot.models import CompanyModelSnapShot
+        req = f'{prefix}purchase_order__requisition__requisition_no__project__'
+        via_requisition = Q(**{f'{req}project_type__company__id': company_id})
+        if user_locations is not None:
+            via_requisition &= Q(**{f'{req}project_location__in': user_locations})
+        reference_id = CompanyModelSnapShot.objects.filter(pk=company_id).values_list('reference_id', flat=True).first()
+        no_requisition = Q(**{f'{prefix}purchase_order__isnull': False,
+                              f'{prefix}purchase_order__requisition__isnull': True,
+                              f'{prefix}purchase_order__purchaser__company_reference_id': reference_id})
+        return via_requisition | no_requisition if reference_id else via_requisition
+
+    @staticmethod
     def resolve_grn_company(grn):
         """
         The ``CompanyModelSnapShot`` a receipt belongs to, whatever its source.

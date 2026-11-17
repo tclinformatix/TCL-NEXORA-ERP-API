@@ -48,8 +48,9 @@ class DebitNoteRequestUtils:
             information['debit_note_reason_type'] = dict(DebitNoteReasonType.choices)
             information['debit_note_status'] = dict(DebitNoteStatus.choices)
             if company_id:
-                information['grn'] = list(GoodsReceiptNote.objects.filter(purchase_order__requisition__requisition_no__project__project_type__company__id=company_id)
-                                          .values('id','grn_no','challan_no')) 
+                from inventory_management.manage_material_recieve.utils.grn_creation_service import GRNCreationService
+                information['grn'] = list(GoodsReceiptNote.objects.filter(GRNCreationService.company_po_grns_q(company_id))
+                                          .values('id', 'grn_no', 'challan_no'))
                 information['suppliers'] = list(Supplier.objects.filter(company__id=company_id).values('id','supplier_name'))
             return information
         except Exception:
