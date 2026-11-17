@@ -166,14 +166,7 @@ class DebitNoteJournalPostingService:
                     'debit': clearing, 'credit': _ZERO, 'subsidiary_entity': subsidiary,
                 })
             if ap > _ZERO:
-                if not config.grni_ap_account_id:
-                    raise ValidationError('No supplier AP account (grni_ap_account) configured for billed goods.')
-                bills = ', '.join(sorted({c['bill_no'] for s in splits.values() for c in s['bill_credits']}))
-                lines_data.append({
-                    'account': config.grni_ap_account,
-                    'description': f'Supplier credit on billed goods ({bills}) — {debit_note.debit_note_no}',
-                    'debit': ap, 'credit': _ZERO, 'subsidiary_entity': subsidiary,
-                })
+                lines_data += self._ap_lines(debit_note, splits, ap, config, subsidiary)
             for account_id, amount in ait_by_account.items():
                 if amount > _ZERO:
                     if not account_id:
@@ -385,6 +378,41 @@ class DebitNoteJournalPostingService:
             return config.currency
         except Exception:
             raise ValidationError('Could not determine base currency from accounting config.')
+
+    @staticmethod
+    def _ap_lines(debit_note, splits, ap, config, subsidiary):
+        """
+        Supplier credit on billed goods, one line per AP account the credited bills sit in: each bill
+        is relieved where it was credited (``bill.ap_account`` — an inter-company bill credits Due-to,
+        not trade AP); a bill without one falls back to ``grni_ap_account``. The lines sum to ``ap``.
+        """
+        from procurement.vendor_bill.models import VendorBill
+        credits = [c for s in splits.values() for c in s['bill_credits']]
+        bills = {str(b.pk): b for b in VendorBill.objects.filter(
+            pk__in={c['vendor_bill'] for c in credits}).select_related('ap_account')}
+        by_account, numbers, order = {}, {}, []
+        for credit in credits:
+            bill = bills.get(str(credit['vendor_bill']))
+            account = (bill.ap_account if bill and bill.ap_account_id else None) or config.grni_ap_account
+            if account is None:
+                raise ValidationError('No supplier AP account (grni_ap_account) configured for billed goods.')
+            if account.pk not in by_account:
+                by_account[account.pk], numbers[account.pk] = [account, _ZERO], set()
+                order.append(account.pk)
+            by_account[account.pk][1] += Decimal(credit['amount_base'])
+            numbers[account.pk].add(credit['bill_no'])
+        if not order:      # no bill credits recorded: everything to trade AP, as before
+            if not config.grni_ap_account_id:
+                raise ValidationError('No supplier AP account (grni_ap_account) configured for billed goods.')
+            by_account[None], numbers[None], order = [config.grni_ap_account, ap], set(), [None]
+        # Rounding residue (ap is the quantised total) lands on the first line.
+        by_account[order[0]][1] += ap - sum((by_account[k][1] for k in order), _ZERO)
+        return [{
+            'account': by_account[k][0],
+            'description': (f'Supplier credit on billed goods ({", ".join(sorted(numbers[k]))}) — '
+                            f'{debit_note.debit_note_no}'),
+            'debit': by_account[k][1], 'credit': _ZERO, 'subsidiary_entity': subsidiary,
+        } for k in order if by_account[k][1]]
 
     def _get_supplier_subsidiary(self, supplier):
         from accounting.subsidiary_ledger_management.models import SubsidiaryEntity

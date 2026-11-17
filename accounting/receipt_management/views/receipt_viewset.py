@@ -86,7 +86,7 @@ class ReceiptViewSet(viewsets.ViewSet):
     def get_one(self, request, pk=None):
         try:
             receipt = self._get_receipt(pk)
-            return Response(ReceiptDetailSerializer(receipt).data)
+            return Response(ReceiptDetailSerializer(receipt, context={'request': request}).data)
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_404_NOT_FOUND)
 
@@ -96,7 +96,7 @@ class ReceiptViewSet(viewsets.ViewSet):
     def create_receipt(self, request):
         try:
             receipt = self._service.create_receipt(request.data.copy(), get_acting_employee(request))
-            return Response(ReceiptDetailSerializer(receipt).data, status=STATUS.HTTP_201_CREATED)
+            return Response(ReceiptDetailSerializer(receipt, context={'request': request}).data, status=STATUS.HTTP_201_CREATED)
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
@@ -106,7 +106,7 @@ class ReceiptViewSet(viewsets.ViewSet):
         try:
             receipt = self._get_receipt(pk)
             self._service.add_allocation(receipt, request.data.copy(), get_acting_employee(request))
-            return Response(ReceiptDetailSerializer(self._get_receipt(pk)).data)
+            return Response(ReceiptDetailSerializer(self._get_receipt(pk), context={'request': request}).data)
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
@@ -143,14 +143,16 @@ class ReceiptViewSet(viewsets.ViewSet):
             reversal_date = request.data.get('reversal_date') or receipt.receipt_date
             self._service.reverse(receipt, reversal_date, reason=request.data.get('reason', ''),
                                   employee=get_acting_employee(request))
-            return Response(ReceiptDetailSerializer(self._get_receipt(pk)).data)
+            return Response(ReceiptDetailSerializer(self._get_receipt(pk), context={'request': request}).data)
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 
     def _transition(self, request, pk, method, **kwargs):
         try:
             receipt = self._get_receipt(pk)
+            if method == 'submit':
+                kwargs['request'] = request   # starts the signatory chain when the company has one
             getattr(self._service, method)(receipt, employee=get_acting_employee(request), **kwargs)
-            return Response(ReceiptDetailSerializer(self._get_receipt(pk)).data)
+            return Response(ReceiptDetailSerializer(self._get_receipt(pk), context={'request': request}).data)
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)

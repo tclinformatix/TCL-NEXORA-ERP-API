@@ -114,32 +114,35 @@ class PaymentPostingService:
                 "Accounting Config first.")
         return account, project_cost_center(payment.advance_project) or payment.cost_center or default_cc
 
-    def _ap_debit_split(self, payment, gross, default_cc, fx):
+    def _ap_debit_split(self, payment, gross, default_cc, fx, default_account=None):
         """
-        Split the payment's AP debit (base currency) by the cost center of each settled bill.
+        Split the payment's AP debit (base currency) by the AP account and cost center of each settled bill.
 
-        Returns ``(splits, fx_rows)``. ``splits`` is ``[(amount_base, cost_center), ...]``: each
+        Returns ``(splits, fx_rows)``. ``splits`` is ``[(amount_base, cost_center, account), ...]``: each
         bill's share relieves AP at the **bill's** rate — the rate AP was credited at — so a
         foreign-currency bill leaves nothing behind in AP once settled. ``fx_rows`` is
         ``[(difference_base, cost_center, bill_no), ...]``: what the payment rate cost more
         (positive = realized loss) or less (negative = realized gain) than the bill rate.
         ``Σ splits + Σ fx_rows == gross``. Allocations to bills whose AP cost center is unknown,
         and any unallocated part (non-vendor payments), stay on the payment's own cost center.
-        Each allocation's cost center is snapshotted.
+        Each allocation's cost center is snapshotted. A bill is relieved on the AP account it was
+        credited on (``bill.ap_account``) — an inter-company bill credits Due-to, not trade AP — and
+        everything else on ``default_account``.
         """
         buckets = {}
         order = []
         fx_rows = []
 
-        def add(cc_obj, amount):
-            key = cc_obj.pk if cc_obj else None
+        def add(cc_obj, amount, account=None):
+            account = account or default_account
+            key = (cc_obj.pk if cc_obj else None, account.pk if account else None)
             if key not in buckets:
-                buckets[key] = [Decimal("0"), cc_obj]
+                buckets[key] = [Decimal("0"), cc_obj, account]
                 order.append(key)
             buckets[key][0] += amount
 
         allocated_base = Decimal("0")
-        for alloc in payment.allocations.select_related('vendor_bill').order_by('sequence', 'id'):
+        for alloc in payment.allocations.select_related('vendor_bill__ap_account').order_by('sequence', 'id'):
             line_cc = self.bill_ap_cost_center(alloc.vendor_bill) if alloc.vendor_bill_id else None
             line_cc = line_cc or default_cc
             if alloc.cost_center_id != line_cc.pk:
@@ -149,13 +152,14 @@ class PaymentPostingService:
             allocated_base += paid_base
             bill_rate = (alloc.vendor_bill.exchange_rate or Decimal("1")) if alloc.vendor_bill_id else fx
             ap_base = _q3(alloc.allocated_amount * bill_rate)
-            add(line_cc, ap_base)
+            bill_account = alloc.vendor_bill.ap_account if alloc.vendor_bill_id and alloc.vendor_bill.ap_account_id else None
+            add(line_cc, ap_base, bill_account)
             if paid_base != ap_base:
                 fx_rows.append((paid_base - ap_base, line_cc, alloc.vendor_bill.bill_no))
         remainder = gross - allocated_base
         if remainder != 0 or not order:
             add(default_cc, remainder)
-        return [(buckets[k][0], buckets[k][1]) for k in order if buckets[k][0] != 0], fx_rows
+        return [tuple(buckets[k]) for k in order if buckets[k][0] != 0], fx_rows
 
     @transaction.atomic
     def post(self, payment: Payment):
@@ -227,9 +231,9 @@ class PaymentPostingService:
             lines.append(adv)
         # Dr AP / expense / tax (gross) — one line per cost center the settled bills credited AP
         # on, so the supplier's AP nets to zero per project, not just in total.
-        ap_splits, fx_rows = self._ap_debit_split(payment, gross - advance_base, cc, fx)
-        for amount_base, line_cc in ap_splits:
-            dr = JournalLine(entry=entry, line_no=len(lines) + 1, account=ap_account, cost_center=line_cc,
+        ap_splits, fx_rows = self._ap_debit_split(payment, gross - advance_base, cc, fx, ap_account)
+        for amount_base, line_cc, line_account in ap_splits:
+            dr = JournalLine(entry=entry, line_no=len(lines) + 1, account=line_account, cost_center=line_cc,
                              description=f"Payment {payment.payment_no}", debit=amount_base, credit=Decimal("0"))
             if sub_entity:
                 dr.subsidiary_entity = sub_entity

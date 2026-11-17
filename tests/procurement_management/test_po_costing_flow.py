@@ -579,6 +579,37 @@ class LedgerEndToEndTests(CostingFlowBase):
         self.assertEqual(balances['ap'], -bill.open_amount)                    # AP ledger = bill says
         self.assertEqual(balances['inventory'], D('7') * D('107.350'))         # 7 units still in stock
 
+    def test_a_return_after_billing_relieves_the_account_the_bill_credited(self):
+        """An inter-company bill credits Due-to, not trade AP; its debit note must debit Due-to too."""
+        due_to = Account.objects.create(
+            company=self.company, code='2095', name='Due to sister company', account_type='LIABILITY',
+            normal_balance='CREDIT', created_by_user_type='SYSTEM', updated_by_user_type='SYSTEM')
+        grn = self.approve_grn('E2D', [(self.l1, '10')])
+        grn_line = grn.line_items.get()
+        self.post(grn.journal_entry)
+        bill = VendorBillService().create_bill({
+            'purchase_order': str(self.po.pk), 'supplier_invoice_no': 'E2D-INV',
+            'supplier_invoice_date': TODAY.isoformat(),
+            'line_items': [{'grn_line': str(grn_line.pk), 'billed_quantity': '10', 'invoice_unit_price': '100',
+                            'vat_percentage': '0', 'ait_percentage': '0'}],
+        }, self.employee)
+        VendorBillService()._execute_posting_cascade(bill, self.employee)
+        bill.refresh_from_db()
+        # What the IC posting does: the bill's AP line and snapshot point at Due-to.
+        JournalLine.objects.filter(entry=bill.journal_entry, account=self.ap).update(account=due_to)
+        type(bill).objects.filter(pk=bill.pk).update(ap_account=due_to)
+        self.post(bill.journal_entry)
+
+        note = self.return_goods(grn, grn_line, '1')
+        lines = {l.account_id: l for l in note.journal_entry.lines.all()}
+        self.assertIn(due_to.pk, lines)
+        self.assertNotIn(self.ap.pk, lines)
+        self.assertEqual(lines[due_to.pk].debit, note.line_items.get().ap_amount_base)
+        self.post(note.journal_entry)
+        bill.refresh_from_db()
+        self.assertEqual(self.posted_balance(due_to), -bill.open_amount)
+        self.assertEqual(self.posted_balance(self.ap), ZERO)
+
     def test_a_bill_cannot_be_reversed_once_credited(self):
         grn = self.approve_grn('E2R', [(self.l2, '5')])
         grn_line = grn.line_items.get()

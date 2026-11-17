@@ -295,7 +295,7 @@ class CatalogueTests(APIMixin, ReportBookBase):
             self.assertTrue(set(report['filters']) <= set(FILTER_DEFINITIONS), report['slug'])
         data = self.client.get('/api/sales/reports/catalogue/list/').json()
         self.assertEqual(data['report_count'], len(REPORTS))
-        self.assertEqual([g['key'] for g in data['groups']], ['pipeline', 'orders', 'billing', 'receivables'])
+        self.assertEqual([g['key'] for g in data['groups']], ['pipeline', 'orders', 'billing', 'receivables', 'intercompany'])
 
     def test_utils_and_lookups(self):
         utils = self.client.get('/api/sales/reports/catalogue/utils/').json()

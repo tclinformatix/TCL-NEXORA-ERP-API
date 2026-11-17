@@ -37,6 +37,7 @@ PROCUREMENT_DEBIT_NOTE         = 'procurementdebitnote'
 VENDOR_BILL                    = 'vendorbill'
 SUPPLIER_QUOTATION_COMPARISON  = 'supplierquotationcomparison'
 PAYMENT                        = 'payment'
+RECEIPT                        = 'receipt'
 VENDOR_ADJUSTMENT              = 'vendoradjustment'
 SCOPE_BASELINE                 = 'scopebaseline'
 SCOPE_CHANGE_REQUEST           = 'scopechangerequest'
@@ -1183,6 +1184,9 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == PAYMENT:
             from accounting.payment_management.utils.payment_approval_utils import PaymentApprovalUtils
             PaymentApprovalUtils.post_approval_logic(task_object_id)
+        elif task_content_type.model == RECEIPT and task_content_type.app_label == 'receipt_management':
+            from accounting.receipt_management.utils.receipt_approval_utils import ReceiptApprovalUtils
+            ReceiptApprovalUtils.post_approval_logic(task_object_id)
         elif task_content_type.model == VENDOR_ADJUSTMENT:
             from procurement.vendor_advance.utils.adjustment_approval_utils import VendorAdjustmentApprovalUtils
             VendorAdjustmentApprovalUtils.post_approval_logic(task_object_id)
@@ -1306,6 +1310,9 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == PAYMENT:
             from accounting.payment_management.utils.payment_approval_utils import PaymentApprovalUtils
             PaymentApprovalUtils.post_rejection_logic(task_object_id)
+        elif task_content_type.model == RECEIPT and task_content_type.app_label == 'receipt_management':
+            from accounting.receipt_management.utils.receipt_approval_utils import ReceiptApprovalUtils
+            ReceiptApprovalUtils.post_rejection_logic(task_object_id)
         elif task_content_type.model == VENDOR_ADJUSTMENT:
             from procurement.vendor_advance.utils.adjustment_approval_utils import VendorAdjustmentApprovalUtils
             VendorAdjustmentApprovalUtils.post_rejection_logic(task_object_id)
@@ -1417,6 +1424,9 @@ class ERPSignatoryApprovalUtils:
         elif task_content_type.model == PAYMENT:
             from accounting.payment_management.utils.payment_approval_utils import PaymentApprovalUtils
             return PaymentApprovalUtils.get_main_status(task_object_id)
+        elif task_content_type.model == RECEIPT and task_content_type.app_label == 'receipt_management':
+            from accounting.receipt_management.utils.receipt_approval_utils import ReceiptApprovalUtils
+            return ReceiptApprovalUtils.get_main_status(task_object_id)
         elif task_content_type.model == VENDOR_ADJUSTMENT:
             from procurement.vendor_advance.utils.adjustment_approval_utils import VendorAdjustmentApprovalUtils
             return VendorAdjustmentApprovalUtils.get_main_status(task_object_id)

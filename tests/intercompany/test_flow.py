@@ -321,3 +321,23 @@ class SecondDeliveryAfterBillingTests(IntercompanyTestBase):
         d2 = self.deliver(order, ['4'])
         self.assertEqual(d2.intercompany_link.grn.status, GoodsReceiptNoteStatus.DRAFT)
         self.assertEqual(d2.intercompany_link.grn.line_items.get().received_quantity, D('4'))
+
+
+class SettlementTests(IntercompanyTestBase):
+    """I-03: the buyer pays its IC bill through an ordinary vendor payment; Due-to clears, trade AP is untouched."""
+
+    def test_paying_an_ic_bill_debits_due_to_not_trade_ap(self):
+        order = self.approve(self.order())
+        delivery = self.deliver(order, ['10'])
+        invoice = self.invoice([delivery])
+        self.approve_grn(delivery.intercompany_link.grn)
+        bill = self.post_bill(invoice.intercompany_link.vendor_bill)
+        payment = self.pay_bill(bill, '5750')
+        lines = voucher_lines(payment.journal_entry)
+        self.assertEqual(lines[self.due_to.code], (D('5750.00'), D('0')))
+        self.assertNotIn(self.b.ap.code, lines)
+        # Due-to nets to zero across the bill and the payment.
+        from accounting.models import JournalLine
+        from django.db.models import Sum
+        t = JournalLine.objects.filter(account=self.due_to).aggregate(d=Sum('debit'), c=Sum('credit'))
+        self.assertEqual(t['d'], t['c'])

@@ -116,9 +116,40 @@ class ReceiptService:
         self._validate_allocations(receipt)
         return receipt
 
+    # signatory chain (mirrors PaymentService): an engine for Receipt in the receipt's company drives
+    # SUBMITTED -> APPROVED through ReceiptApprovalUtils; without one, maker-checker below.
+    @staticmethod
+    def _has_signatory_chain(receipt):
+        from django.contrib.contenttypes.models import ContentType
+        from system_manager.signatory_layer.models import ERPSignatoryApproval
+        return ERPSignatoryApproval.objects.filter(
+            task_content_type=ContentType.objects.get_for_model(receipt), task_object_id=str(receipt.pk)).exists()
+
+    def _initialize_signatory_chain(self, receipt, request):
+        from django.contrib.contenttypes.models import ContentType
+        from django.utils.text import capfirst
+        from system_manager.signatory_layer.models import ERPSignatoryApproval, ERPSignatoryEngine
+        from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
+
+        content_type = ContentType.objects.get_for_model(receipt)
+        engine = ERPSignatoryEngine.objects.filter(company=receipt.company, task_content_type=content_type,
+                                                   is_active=True).first()
+        if engine is None or request is None:
+            return  # maker-checker
+        if self._has_signatory_chain(receipt):
+            reset, message = ERPSignatoryApproval.reset_all_approvals(receipt)
+            if not reset:
+                raise ValidationError(message)
+            model_name = capfirst(content_type.model_class()._meta.verbose_name)
+            ERPSignatoryApproval.notify_current_layer(
+                receipt, f"Approval Required for {model_name}.", f"{model_name} requires approval.", model_name)
+        else:
+            ERPSignatoryApprovalUtils(request).create_approvals_for_task({
+                'signatory_engine_id': engine.pk, 'task_object_id': receipt.pk, 'model_name': 'Receipt'})
+
     # transitions
     @transaction.atomic
-    def submit(self, receipt, employee=None):
+    def submit(self, receipt, employee=None, request=None):
         if receipt.status != ReceiptStatus.DRAFT:
             raise ValidationError("Only DRAFT receipts can be submitted.")
         self._validate_allocations(receipt)
@@ -126,12 +157,15 @@ class ReceiptService:
         receipt.submitted_by = employee
         receipt.save(update_fields=['status', 'submitted_by'])
         self._history(receipt, ReceiptStatus.DRAFT, ReceiptStatus.SUBMITTED, "Submitted", employee)
+        self._initialize_signatory_chain(receipt, request)
         return receipt
 
     @transaction.atomic
     def approve(self, receipt, employee=None):
         if receipt.status != ReceiptStatus.SUBMITTED:
             raise ValidationError("Only SUBMITTED receipts can be approved.")
+        if self._has_signatory_chain(receipt):
+            raise ValidationError("This receipt is under signatory approval — approve it through the signatory workflow.")
         if employee and receipt.submitted_by_id and str(employee.pk) == str(receipt.submitted_by_id):
             raise ValidationError("Maker-checker violation: approver must differ from submitter.")
         receipt.status = ReceiptStatus.APPROVED
@@ -144,6 +178,8 @@ class ReceiptService:
     def reject(self, receipt, reason, employee=None):
         if receipt.status not in (ReceiptStatus.SUBMITTED, ReceiptStatus.APPROVED):
             raise ValidationError("Only SUBMITTED/APPROVED receipts can be rejected.")
+        if receipt.status == ReceiptStatus.SUBMITTED and self._has_signatory_chain(receipt):
+            raise ValidationError("This receipt is under signatory approval — reject it through the signatory workflow.")
         if not reason:
             raise ValidationError("rejection_reason is required.")
         frm = receipt.status

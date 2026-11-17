@@ -50,6 +50,9 @@ class ReceiptDetailSerializer(serializers.ModelSerializer):
     bank_account_name = serializers.SerializerMethodField()
     cost_center_name = serializers.CharField(source='cost_center.cost_center_name', read_only=True, default=None)
     ar_account_name = serializers.SerializerMethodField()
+    # Dynamic signatory approval chain (the frontend SignatoryCard); empty without a request or a chain.
+    signatory_details = serializers.SerializerMethodField()
+    signatory_history = serializers.SerializerMethodField()
 
     class Meta:
         model = Receipt
@@ -62,7 +65,18 @@ class ReceiptDetailSerializer(serializers.ModelSerializer):
             'status', 'bank_transaction', 'journal_entry', 'created_by', 'submitted_by',
             'approved_by', 'rejection_reason', 'created_at', 'posted_at',
             'allocations', 'allocated_total', 'unapplied_amount', 'status_history',
+            'signatory_details', 'signatory_history',
         ]
+
+    def get_signatory_details(self, obj):
+        from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
+        request = self.context.get('request')
+        return ERPSignatoryApprovalUtils.get_signatory_details(request, obj) if request else {}
+
+    def get_signatory_history(self, obj):
+        from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
+        request = self.context.get('request')
+        return ERPSignatoryApprovalUtils.get_signatory_history(request, obj) if request else {}
 
     def get_payer_display(self, obj):
         return _payer_display(obj)

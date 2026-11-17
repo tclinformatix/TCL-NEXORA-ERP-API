@@ -138,5 +138,28 @@ class IntercompanyTestBase(TestCase):
         VendorBillService()._execute_posting_cascade(VendorBill.objects.get(pk=bill.pk), self.b.approver)
         return VendorBill.objects.get(pk=bill.pk)
 
+    def pay_bill(self, bill, amount, on_date=None):
+        """Buyer pays the seller against an IC bill: a released vendor payment, posted."""
+        from accounting.bank_management.models import Bank, BankAccount, TreasuryAccountingConfig
+        from accounting.payment_management.models import Payment, PaymentAllocation, PaymentMethod, PaymentStatus, PaymentType
+        from accounting.payment_management.utils.payment_posting_service import PaymentPostingService
+        b = self.b
+        TreasuryAccountingConfig.objects.get_or_create(company=b.company, defaults={'payment_journal': b.purchase_journal})
+        bank, _ = Bank.objects.get_or_create(company=b.company, name='Buyer Bank',
+                                             defaults={'short_name': 'BB', 'created_by': b.employee})
+        account, _ = BankAccount.objects.get_or_create(
+            company=b.company, account_number='IC-1', defaults={
+                'bank': bank, 'tagged_ledger_account': b.bank, 'branch_name': 'Main', 'account_name': 'Operating',
+                'account_type': 'current_account', 'address': '1 Road', 'city': 'Dhaka', 'zip_code': '1200',
+                'is_active': True, 'created_by': b.employee})
+        payment = Payment.objects.create(
+            company=b.company, payment_type=PaymentType.VENDOR, supplier=bill.supplier, bank_account=account,
+            payment_method=PaymentMethod.EFT, amount=D(amount), currency=b.currency,
+            payment_date=on_date or TODAY, status=PaymentStatus.RELEASED, created_by=b.employee)
+        PaymentAllocation.objects.create(payment=payment, vendor_bill=bill, allocated_amount=D(amount))
+        PaymentPostingService().post(payment)
+        payment.refresh_from_db()
+        return payment
+
 
 __all__ = ['D', 'TODAY', 'IntercompanyTestBase']

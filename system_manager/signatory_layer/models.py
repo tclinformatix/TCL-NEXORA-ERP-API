@@ -42,6 +42,7 @@ NOTIFICATION_APPROVAL_LINK_DICT = {
     'Subcontractor RA Bill':       'project-management/construction/ra-bills/{id}?company_id={company_id}',
     'WIP Relief Document':         'project-management/construction/wip/{id}?company_id={company_id}',
     'Payment':                     'accounting/payment-management/{id}',
+    'Receipt':                     'accounting/receipt-management/{id}',
     'Vendor Adjustment':           'procurement-management/vendor-adjustment/{id}?company={company_id}',
 }
 

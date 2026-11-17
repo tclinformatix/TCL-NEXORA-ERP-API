@@ -22,6 +22,9 @@ GROUPS = [
     {'key': 'receivables', 'label': 'Receivables & Collections',
      'description': 'Who owes what, for how long, and how well it is being collected.',
      'icon': 'solar:wallet-money-broken'},
+    {'key': 'intercompany', 'label': 'Inter-company',
+     'description': 'What sister companies owe each other, and what consolidation removes.',
+     'icon': 'solar:buildings-2-broken'},
 ]
 
 # ``source`` names a key in the catalogue/utils payload; ``remote``/``lookupPath`` names an
@@ -52,6 +55,8 @@ FILTER_DEFINITIONS = {
                   'source': 'note_kinds', 'placeholder': 'Credit and debit notes'},
     'note_status': {'key': 'note_status', 'label': 'Status', 'type': 'select',
                     'source': 'note_statuses', 'placeholder': 'All Statuses'},
+    'intercompany_relation': {'key': 'intercompany_relation', 'label': 'Relation', 'type': 'select', 'remote': True,
+                              'lookupPath': 'intercompany-relations', 'placeholder': 'The only relation'},
     'delivery_status': {'key': 'delivery_status', 'label': 'Status', 'type': 'select',
                         'source': 'delivery_statuses', 'placeholder': 'All except draft'},
 }
@@ -208,6 +213,30 @@ REPORTS = [
         'icon': 'solar:hand-money-broken',
         'orientation': 'portrait',
         'filters': PERIOD + ['customer'],
+    },
+    # ── Inter-company ───────────────────────────────────────────────────────
+    {
+        'slug': 'intercompany-reconciliation',
+        'group': 'intercompany',
+        'title': 'Inter-company Reconciliation',
+        'subtitle': 'Due-from against due-to, and why they differ',
+        'description': ('Each inter-company invoice beside the buyer bill it became, what each side still '
+                        'shows open, and the reason for every difference: goods or cash in transit, a bill '
+                        'not booked, or a real mismatch.'),
+        'icon': 'solar:scale-broken',
+        'orientation': 'landscape',
+        'filters': ['as_of_date', 'intercompany_relation'],
+    },
+    {
+        'slug': 'intercompany-elimination',
+        'group': 'intercompany',
+        'title': 'Inter-company Elimination',
+        'subtitle': 'What consolidation removes for the period',
+        'description': ('Inter-company revenue and cost, the balances to offset and the margin still in the '
+                        "buyer's stock, with the elimination entries a consolidator would book."),
+        'icon': 'solar:layers-minimalistic-broken',
+        'orientation': 'landscape',
+        'filters': PERIOD + ['intercompany_relation'],
     },
 ]
 

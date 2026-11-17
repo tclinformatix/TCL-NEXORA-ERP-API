@@ -63,6 +63,18 @@ class SalesReportLookupUtils(ProcurementReportLookupUtils):
         return self._paginate(qs, lambda p: {
             'id': str(p['id']), 'label': f"{p['code']} v{p['version']} — {p['name']}"})
 
+    def intercompany_relations(self):
+        """Relations this company sells or buys in, where the user can see both companies."""
+        from accounting.intercompany.utils.reports import relations_for
+        from snapshot.models import CompanyModelSnapShot
+        from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+        company = CompanyModelSnapShot.objects.get(pk=self._require_company())
+        _, user_companies = UserAccessServiceUtils(self.request).get_user_company()
+        search = (self._search() or '').lower()
+        rows = [{'id': str(r.pk), 'label': f'{r.company.company_name} → {r.buyer_company.company_name}'}
+                for r in relations_for(company, user_companies)]
+        return {'results': [r for r in rows if search in r['label'].lower()], 'next': False}
+
 
 class SalesReportLookupViewSet(viewsets.ViewSet):
     """Read-only picker sources for the sales reports hub's filter panel."""
@@ -95,6 +107,11 @@ class SalesReportLookupViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['GET'], url_path='price-lists', permission_classes=[IsAuthenticated])
     def price_lists(self, request):
         return self._respond(lambda: self.utils.price_lists(), 'price lists')
+
+    @require_hrm_permission(REPORT_FEATURE, 'view')
+    @action(detail=False, methods=['GET'], url_path='intercompany-relations', permission_classes=[IsAuthenticated])
+    def intercompany_relations(self, request):
+        return self._respond(lambda: self.utils.intercompany_relations(), 'inter-company relations')
 
     @require_hrm_permission(REPORT_FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='projects', permission_classes=[IsAuthenticated])

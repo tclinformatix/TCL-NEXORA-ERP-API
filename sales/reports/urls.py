@@ -18,6 +18,8 @@ from .customer_statement.views import CustomerStatementReportViewSet
 from .delivered_not_invoiced.views import DeliveredNotInvoicedReportViewSet
 from .delivery_register.views import DeliveryRegisterReportViewSet
 from .dso.views import DSOReportViewSet
+from .intercompany_elimination.views import IntercompanyEliminationReportViewSet
+from .intercompany_reconciliation.views import IntercompanyReconciliationReportViewSet
 from .note_register.views import NoteRegisterReportViewSet
 from .open_orders.views import OpenOrdersReportViewSet
 from .output_vat_register.views import OutputVATRegisterReportViewSet
@@ -46,6 +48,8 @@ REPORT_VIEWSETS = {
     'customer-statement': CustomerStatementReportViewSet,
     'dso': DSOReportViewSet,
     'collection-efficiency': CollectionEfficiencyReportViewSet,
+    'intercompany-reconciliation': IntercompanyReconciliationReportViewSet,
+    'intercompany-elimination': IntercompanyEliminationReportViewSet,
 }
 for slug, viewset in REPORT_VIEWSETS.items():
     router.register(slug, viewset, basename=f'sales-report-{slug}')
