@@ -195,6 +195,14 @@ class MrpViewSet(CompanyScopedViewSetMixin, viewsets.ViewSet):
         except Exception as exc:
             return self.error(exc)
 
+    @require_hrm_permission(FEATURE, 'audit-view')
+    @action(detail=True, methods=['GET'], url_path='get-history', permission_classes=[IsAuthenticated])
+    def get_history(self, request, pk=None):
+        try:
+            return self.object_history(self.get_scoped(MrpRun, pk), 'MRP Run')
+        except Exception as exc:
+            return self.error(exc)
+
     @require_hrm_permission(FEATURE, 'audit-view-model')
     @action(detail=False, methods=['GET'], url_path='get-model-history', permission_classes=[IsAuthenticated])
     def get_model_history(self, request):

@@ -99,6 +99,7 @@ DOMAIN_MODELS = {
     'intercompany.intercompanyorderlink': (DOMAIN_SALES, DOMAIN_PROCUREMENT),
     'intercompany.intercompanydeliverylink': (DOMAIN_SALES, DOMAIN_PROCUREMENT),
     'intercompany.intercompanyinvoicelink': (DOMAIN_SALES, DOMAIN_PAYABLES),
+    'intercompany.intercompanyreturnlink': (DOMAIN_SALES, DOMAIN_INVENTORY, DOMAIN_PROCUREMENT),
     'sales_return.salesreturn': (DOMAIN_SALES, DOMAIN_INVENTORY),
     'sales_return.creditnote': (DOMAIN_SALES,),
     'sales_return.debitnote': (DOMAIN_SALES,),
@@ -106,6 +107,13 @@ DOMAIN_MODELS = {
     'receivables.arwriteoff': (DOMAIN_SALES,),
     'receivables.withholdingcertificate': (DOMAIN_SALES,),
     'revenue.revenuerun': (DOMAIN_SALES,),
+    'revenue.deferredrevenueschedule': (DOMAIN_SALES,),
+    # Ageing and top-customer widgets read the dunning log and the customer
+    # (name, credit terms); the sales configuration decides which AR account
+    # the ageing reads, like production's configuration below.
+    'receivables.dunninglog': (DOMAIN_SALES,),
+    'customer_management.customer': (DOMAIN_SALES, DOMAIN_CONFIG),
+    'sales_setup.salesaccountingconfig': (DOMAIN_CONFIG, DOMAIN_SALES),
 
     # --- cash and treasury
     'bank_management.bankaccount': (DOMAIN_CASH, DOMAIN_CONFIG),
@@ -122,7 +130,8 @@ DOMAIN_MODELS = {
 
     # --- money out and in, which are also approvals
     'payment_management.payment': (DOMAIN_APPROVAL, DOMAIN_CASH),
-    'receipt_management.receipt': (DOMAIN_APPROVAL, DOMAIN_CASH),
+    # Receipts are also customer credits in the sales ageing.
+    'receipt_management.receipt': (DOMAIN_APPROVAL, DOMAIN_CASH, DOMAIN_SALES),
 
     # --- the signatory engine behind every approval queue
     'system_manager.erpsignatoryapproval': (DOMAIN_APPROVAL,),

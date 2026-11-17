@@ -401,6 +401,8 @@ class ReceivablesRevenueAPITests(APIMixin, RevenueTestBase):
                              format='json')
         self.assertEqual(r.status_code, 201, r.data)
         log_id = r.data['data']['id']
+        self.assertEqual(self.client.get(f'{self.RC}dunning/{log_id}/get-history/').status_code, 200)
+        self.assertEqual(self.client.get(f'{self.RC}get-model-history/').status_code, 200)
         r = self.client.get(f'{self.RC}dunning/{log_id}/letter/')
         self.assertEqual(r.data['data']['items'][0]['bucket'], 'd31_60')
         r = self.client.get(f'{self.RC}dunning-history/', {'company': w.company.pk, 'customer': self.customer.pk})
@@ -445,6 +447,8 @@ class ReceivablesRevenueAPITests(APIMixin, RevenueTestBase):
                          RevenueRun.objects.get().run_no)
         r = self.client.post(f'{self.RV}runs/{run_id}/reverse/', {'reason': 'test'}, format='json')
         self.assertEqual((r.status_code, r.data['data']['status']), (200, 'REVERSED'))
+        self.assertEqual(self.client.get(f'{self.RV}runs/{run_id}/get-history/').status_code, 200)
+        self.assertEqual(self.client.get(f'{self.RV}get-model-history/').status_code, 200)
         self.invoice('1')       # the release above was voided with its run; this puts revenue on the ledger
         r = self.client.get(f'{self.RV}ledger/', {'company': w.company.pk, 'date_from': f'{YEAR}-01-01',
                                                   'date_to': f'{YEAR}-12-31', 'include_unposted': '1',
@@ -478,5 +482,7 @@ class ReceivablesRevenueAPITests(APIMixin, RevenueTestBase):
         for method, path in (('get', f'{self.RC}ageing/'), ('get', f'{self.RC}statement/'),
                              ('post', f'{self.RC}dunning/log/'), ('get', f'{self.RV}ledger/'),
                              ('post', f'{self.RV}runs/post/'), ('post', f'{self.RV}runs/x/reverse/'),
-                             ('put', f'{self.INV}x/service-periods/')):
+                             ('put', f'{self.INV}x/service-periods/'), ('get', f'{self.RC}dunning/x/get-history/'),
+                             ('get', f'{self.RC}get-model-history/'), ('get', f'{self.RV}runs/x/get-history/'),
+                             ('get', f'{self.RV}get-model-history/')):
             self.assertEqual(getattr(self.client, method)(path).status_code, 403, path)

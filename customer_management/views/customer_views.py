@@ -295,6 +295,14 @@ class CustomerGroupViewSet(_MasterViewSet):
     def delete_group(self, request, pk=None):
         return self._delete(request, pk)
 
+    @require_hrm_permission('customer-groups', 'audit-view')
+    @action(detail=True, methods=['GET'], url_path='get-history', permission_classes=[IsAuthenticated])
+    def get_history(self, request, pk=None):
+        try:
+            return self.object_history(self.get_scoped(CustomerGroup, pk), 'Customer Group')
+        except Exception as exc:
+            return self.error(exc)
+
     @require_hrm_permission('customer-groups', 'audit-view-model')
     @action(detail=False, methods=['GET'], url_path='get-model-history', permission_classes=[IsAuthenticated])
     def get_model_history(self, request):
@@ -345,6 +353,14 @@ class PaymentTermViewSet(_MasterViewSet):
             on = date.fromisoformat(request.query_params.get('date') or date.today().isoformat())
             amount = Decimal(request.query_params.get('amount') or '100')
             return Response({'data': [{'due_date': d, 'amount': a} for d, a in due_schedule(term, on, amount)]})
+        except Exception as exc:
+            return self.error(exc)
+
+    @require_hrm_permission('payment-terms', 'audit-view')
+    @action(detail=True, methods=['GET'], url_path='get-history', permission_classes=[IsAuthenticated])
+    def get_history(self, request, pk=None):
+        try:
+            return self.object_history(self.get_scoped(PaymentTerm, pk), 'Payment Term')
         except Exception as exc:
             return self.error(exc)
 

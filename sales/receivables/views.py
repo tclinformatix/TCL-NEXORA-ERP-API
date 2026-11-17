@@ -6,19 +6,24 @@ COLLECTIONS API — mounted at /api/sales/   (feature 'collections')
     POST allocate/                    {customer, kind: invoice|debit_note|ipc, target, receipt | credit_note, amount}
     POST auto-match/                  {customer, apply: false|true}   oldest item ← credit notes, then receipts
     POST {settlement}/unallocate/     {reason}
+    GET  {settlement}/get-history/ · get-model-history/        ('collections', 'audit-view' / 'audit-view-model')
   withholding-certificates/
     GET  fetch/ ?company ?customer ?status ?certificate_type ·  lookups/ ·  {id}/detail/
-    POST create/  ·  PUT {id}/update/  ·  POST {id}/post/  ·  {id}/reverse/ {reason}  ·  {id}/cancel/
+    POST create/  ·  PUT {id}/update/                       ('collections', 'certificate')
+    POST {id}/post/ · {id}/reverse/ {reason} · {id}/cancel/  ('collections', 'post-/reverse-/cancel-certificate')
+    GET  {id}/get-history/ · get-model-history/
   write-offs/   (feature 'write-offs'; posting needs 'approve' and a different person from the maker)
     GET  fetch/ ?company ?customer ?status ·  lookups/ ·  {id}/detail/
     POST create/ {customer, target: {kind, id}, amount, reason, write_off_date, notes}  ·  PUT {id}/update/
     POST {id}/post/  ·  {id}/reverse/ {reason}  ·  {id}/cancel/
+    GET  {id}/get-history/ · get-model-history/
   receivables/  (feature 'receivables')
     GET  ageing/ ?company ?as_of ?customer       buckets per customer (+ items and credits for one customer)
     GET  statement/ ?customer ?date_from ?date_to
     GET  dunning/ ?company ?as_of                 overdue customers, last reminder, suggested level
     GET  dunning-history/ ?company ?customer  ·  dunning/{log}/letter/
     POST dunning/log/ {customer, level, reminder_date, note}      ('receivables', 'create')
+    GET  dunning/{log}/get-history/ · get-model-history/
 """
 from rest_framework import status as STATUS
 from rest_framework import viewsets
@@ -127,6 +132,19 @@ class CollectionsViewSet(CompanyScopedViewSetMixin, viewsets.ViewSet):
         except Exception as exc:
             return self.error(exc)
 
+    @require_hrm_permission('collections', 'audit-view')
+    @action(detail=True, methods=['GET'], url_path='get-history', permission_classes=[IsAuthenticated])
+    def get_history(self, request, pk=None):
+        try:
+            return self.object_history(self.get_scoped(ARSettlement, pk, 'Allocation'), 'Allocation')
+        except Exception as exc:
+            return self.error(exc)
+
+    @require_hrm_permission('collections', 'audit-view-model')
+    @action(detail=False, methods=['GET'], url_path='get-model-history', permission_classes=[IsAuthenticated])
+    def get_model_history(self, request):
+        return self.model_history(ARSettlement)
+
 
 class WithholdingCertificateViewSet(CompanyScopedViewSetMixin, viewsets.ViewSet):
 
@@ -213,23 +231,37 @@ class WithholdingCertificateViewSet(CompanyScopedViewSetMixin, viewsets.ViewSet)
     def update_certificate(self, request, pk=None):
         return self._write(request, pk)
 
-    @require_hrm_permission('collections', 'certificate')
+    @require_hrm_permission('collections', 'post-certificate')
     @action(detail=True, methods=['POST'], url_path='post', permission_classes=[IsAuthenticated])
     def post_certificate(self, request, pk=None):
         return self._transition(pk, lambda c: service.post_certificate(c, self.employee),
                                 'Certificate posted; the voucher is with Finance.', 'post withholding certificate')
 
-    @require_hrm_permission('collections', 'certificate')
+    @require_hrm_permission('collections', 'reverse-certificate')
     @action(detail=True, methods=['POST'], url_path='reverse', permission_classes=[IsAuthenticated])
     def reverse_certificate(self, request, pk=None):
         return self._transition(pk, lambda c: service.reverse_certificate(c, self.employee, request.data.get('reason')),
                                 'Certificate reversed.', 'reverse withholding certificate')
 
-    @require_hrm_permission('collections', 'certificate')
+    @require_hrm_permission('collections', 'cancel-certificate')
     @action(detail=True, methods=['POST'], url_path='cancel', permission_classes=[IsAuthenticated])
     def cancel_certificate(self, request, pk=None):
         return self._transition(pk, lambda c: service.cancel_certificate(c, self.employee),
                                 'Certificate cancelled.', 'cancel withholding certificate')
+
+    @require_hrm_permission('collections', 'audit-view')
+    @action(detail=True, methods=['GET'], url_path='get-history', permission_classes=[IsAuthenticated])
+    def get_history(self, request, pk=None):
+        try:
+            return self.object_history(self.get_scoped(WithholdingCertificate, pk, 'Certificate'),
+                                       'Withholding Certificate')
+        except Exception as exc:
+            return self.error(exc)
+
+    @require_hrm_permission('collections', 'audit-view-model')
+    @action(detail=False, methods=['GET'], url_path='get-model-history', permission_classes=[IsAuthenticated])
+    def get_model_history(self, request):
+        return self.model_history(WithholdingCertificate)
 
 
 class WriteOffViewSet(CompanyScopedViewSetMixin, viewsets.ViewSet):
@@ -341,6 +373,19 @@ class WriteOffViewSet(CompanyScopedViewSetMixin, viewsets.ViewSet):
         return self._transition(pk, lambda w: write_off_service.cancel_write_off(w, self.employee),
                                 'Write-off cancelled.', 'cancel write-off')
 
+    @require_hrm_permission('write-offs', 'audit-view')
+    @action(detail=True, methods=['GET'], url_path='get-history', permission_classes=[IsAuthenticated])
+    def get_history(self, request, pk=None):
+        try:
+            return self.object_history(self.get_scoped(ARWriteOff, pk, 'Write-off'), 'Write-off')
+        except Exception as exc:
+            return self.error(exc)
+
+    @require_hrm_permission('write-offs', 'audit-view-model')
+    @action(detail=False, methods=['GET'], url_path='get-model-history', permission_classes=[IsAuthenticated])
+    def get_model_history(self, request):
+        return self.model_history(ARWriteOff)
+
 
 def _date(value, default=None):
     from datetime import date
@@ -420,3 +465,17 @@ class ReceivablesViewSet(CompanyScopedViewSetMixin, viewsets.ViewSet):
                             status=STATUS.HTTP_201_CREATED)
         except Exception as exc:
             return self.error(exc)
+
+    @require_hrm_permission('receivables', 'audit-view')
+    @action(detail=False, methods=['GET'], url_path=r'dunning/(?P<log_id>[^/.]+)/get-history',
+            permission_classes=[IsAuthenticated])
+    def get_history(self, request, log_id=None):
+        try:
+            return self.object_history(self.get_scoped(DunningLog, log_id, 'Reminder'), 'Reminder')
+        except Exception as exc:
+            return self.error(exc)
+
+    @require_hrm_permission('receivables', 'audit-view-model')
+    @action(detail=False, methods=['GET'], url_path='get-model-history', permission_classes=[IsAuthenticated])
+    def get_model_history(self, request):
+        return self.model_history(DunningLog)

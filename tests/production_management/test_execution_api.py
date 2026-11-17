@@ -30,6 +30,8 @@ GATES = [
     ('get', '/api/production/production-costing/fetch/', ('production-costing', 'view')),
     ('post', '/api/production/production-costing/{id}/close/', ('production-costing', 'close')),
     ('post', '/api/production/production-costing/{id}/reopen/', ('production-costing', 'reopen')),
+    ('get', '/api/production/production-costing/{id}/get-history/', ('production-costing', 'audit-view')),
+    ('get', '/api/production/production-costing/get-model-history/', ('production-costing', 'audit-view-model')),
 ]
 
 

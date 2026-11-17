@@ -8,6 +8,7 @@ REVENUE API — mounted at /api/sales/revenue/   (feature 'revenue')
   GET  runs/ ?company ?run_type ?status  ·  runs/preview/ ?company ?run_type ?period_end  ·  runs/{id}/
   POST runs/post/ {company, run_type, period_end, notes}          ('revenue', 'approve')
   POST runs/{id}/reverse/ {reason}                                ('revenue', 'reverse')
+  GET  runs/{id}/get-history/ · get-model-history/                ('revenue', 'audit-view' / 'audit-view-model')
   GET  invoice-margin/ ?invoice  ·  profit-centers/ ?company ?date_from ?date_to ?include_unposted
   GET  lookups/ ?company
 """
@@ -181,6 +182,20 @@ class RevenueViewSet(CompanyScopedViewSetMixin, viewsets.ViewSet):
             return Response({'data': run_service.run_dict(run, detail=True), 'message': f'{run.run_no} reversed.'})
         except Exception as exc:
             return self.error(exc)
+
+    @require_hrm_permission('revenue', 'audit-view')
+    @action(detail=False, methods=['GET'], url_path=r'runs/(?P<run_id>[^/.]+)/get-history',
+            permission_classes=[IsAuthenticated])
+    def get_history(self, request, run_id=None):
+        try:
+            return self.object_history(self.get_scoped(RevenueRun, run_id, 'Run'), 'Revenue Run')
+        except Exception as exc:
+            return self.error(exc)
+
+    @require_hrm_permission('revenue', 'audit-view-model')
+    @action(detail=False, methods=['GET'], url_path='get-model-history', permission_classes=[IsAuthenticated])
+    def get_model_history(self, request):
+        return self.model_history(RevenueRun)
 
     @require_hrm_permission('revenue', 'view')
     @action(detail=False, methods=['GET'], url_path='invoice-margin', permission_classes=[IsAuthenticated])

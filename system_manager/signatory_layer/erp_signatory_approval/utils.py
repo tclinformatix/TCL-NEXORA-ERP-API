@@ -283,6 +283,27 @@ class ERPSignatoryApprovalUtils:
         except Exception:
             raise
 
+    def _log_on_document(self, content_type, object_id, action, operation, comments=''):
+        """
+        Record a signatory decision in the document's own history.
+
+        The approval row is audited above, but a document's history reads the
+        document's CRUDLog rows, so without this a Sales Order's history never
+        said who approved it. HRM-bridged snapshots are skipped: their history
+        lives in HRM. Never raises.
+        """
+        try:
+            if content_type.model == 'hrmtasksnapshot':
+                return
+            document = content_type.get_object_for_this_type(pk=object_id)
+        except Exception:
+            logger.warning('Signatory decision not logged on %s:%s', content_type, object_id)
+            return
+        self.audit_logger.log_action(
+            request=self.request, action=action, instance=document, operation=operation,
+            changes={'comments': comments} if comments else None,
+        )
+
     @transaction.atomic
     def approve(self, approval: ERPSignatoryApproval, comments=''):
         """Approve an approval"""
@@ -299,6 +320,8 @@ class ERPSignatoryApprovalUtils:
                 instance=approval,
                 changes={'status': {'old': previous_status, 'new': 'Approved'}}
             )
+            self._log_on_document(approval.task_content_type, approval.task_object_id, 'APPROVE',
+                                  f'Approved at signatory layer {approval.sequence}', comments)
             
             return True, "Approved successfully.", ERPSignatoryApprovalDetailsSerializer(approval,context={'request': self.request}).data
         except ValidationError:
@@ -322,6 +345,8 @@ class ERPSignatoryApprovalUtils:
                 instance=approval,
                 changes={'status': {'old': previous_status, 'new': 'Rejected'}}
             )
+            self._log_on_document(approval.task_content_type, approval.task_object_id, 'REJECT',
+                                  f'Rejected at signatory layer {approval.sequence}', comments)
             
             return True, "Rejected successfully.", ERPSignatoryApprovalDetailsSerializer(approval,context={'request': self.request}).data
         except ValidationError:
@@ -351,6 +376,8 @@ class ERPSignatoryApprovalUtils:
                 instance=approval,
                 changes={'status': {'old': 'Pending', 'new': 'Approved (Override)'}}
             )
+            self._log_on_document(content_type, task_object_id, 'APPROVE',
+                                  'Approved by override (last signatory layer)', comments)
             
             return True, "Override approved successfully.", ERPSignatoryApprovalDetailsSerializer(approval,context={'request': self.request}).data
         except ValidationError:
@@ -381,6 +408,8 @@ class ERPSignatoryApprovalUtils:
                 instance=approval,
                 changes={'status': {'old': 'Pending', 'new': 'Rejected (Override)'}}
             )
+            self._log_on_document(content_type, task_object_id, 'REJECT',
+                                  'Rejected by override (last signatory layer)', comments)
             
             return True, "Override rejected successfully.", ERPSignatoryApprovalDetailsSerializer(approval,context={'request': self.request}).data
         except ValidationError:

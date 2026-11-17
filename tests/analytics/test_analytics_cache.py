@@ -168,6 +168,24 @@ class SignalTableTest(TestCase):
             with self.subTest(label=label):
                 self.assertIn(analytics_cache.DOMAIN_INVENTORY, DOMAIN_MODELS[label])
 
+    def test_sales_production_and_intercompany_documents_retire_their_tabs(self):
+        sales = ('quotation.quotation', 'sales_order.salesorder', 'delivery.delivery', 'sales_invoice.salesinvoice',
+                 'sales_return.salesreturn', 'sales_return.creditnote', 'sales_return.debitnote',
+                 'receivables.arsettlement', 'receivables.arwriteoff', 'receivables.withholdingcertificate',
+                 'receivables.dunninglog', 'revenue.revenuerun', 'revenue.deferredrevenueschedule',
+                 'customer_management.customer', 'sales_setup.salesaccountingconfig',
+                 'receipt_management.receipt', 'intercompany.intercompanyrelation',
+                 'intercompany.intercompanyorderlink', 'intercompany.intercompanydeliverylink',
+                 'intercompany.intercompanyinvoicelink', 'intercompany.intercompanyreturnlink')
+        production = ('production_order.productionorder', 'production_execution.productionissue',
+                      'production_execution.productionreceipt', 'production_execution.operationlog',
+                      'production_costing.productioncostsheet', 'production_costing.overheadtrueuprun',
+                      'production_setup.workcenter', 'production_setup.productionaccountingconfig')
+        for labels, domain in ((sales, analytics_cache.DOMAIN_SALES), (production, analytics_cache.DOMAIN_PRODUCTION)):
+            for label in labels:
+                with self.subTest(label=label):
+                    self.assertIn(domain, DOMAIN_MODELS.get(label, ()))
+
     def test_ledger_and_balance_rows_are_deliberately_not_mapped(self):
         """
         One approval writes a ledger row, a balance row and a cost layer per

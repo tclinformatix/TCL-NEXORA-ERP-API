@@ -230,6 +230,7 @@ GATES = [
     ('post', '{id}/create-production-order/', {('production-mrp', 'create')}),
     ('post', '{id}/create-requisition/', {('production-mrp', 'create')}),
     ('get', 'get-model-history/', {('production-mrp', 'audit-view-model')}),
+    ('get', '{id}/get-history/', {('production-mrp', 'audit-view')}),
 ]
 
 
@@ -265,6 +266,7 @@ class MrpAPITests(APIMixin, MrpBase):
         self.assertEqual(response.status_code, 201, response.content)
         run = response.json()['data']
         url = BASE + run['id'] + '/'
+        self.assertEqual(self.client.get(url + 'get-history/').status_code, 200)
         produce = self.client.get(url + 'detail/', {'action': 'PRODUCE'}).json()['data']['lines']
         self.assertEqual([(l['item_name'], l['sales_order']['order_no'] is not None) for l in produce],
                          [('Concrete M25', True)])

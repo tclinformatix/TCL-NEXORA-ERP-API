@@ -752,3 +752,123 @@ class BridgedHRMWorkflowTest(TestCase):
         self.assertEqual(rows[0]['label'], 'Some New Workflow')
         self.assertEqual(rows[0]['title'], 'Ray Requester - Some New Workflow')
         self.assertIsNone(rows[0]['deep_link'])
+
+
+class ModuleCoverageTest(TestCase):
+    """
+    Every approvable document has an Approval Center group.
+
+    A model reaches the panel through a signatory link but is grouped by
+    `MODULE_BY_MODEL`; one missing from that table lands under "Other", which is
+    how customer receipts and vendor adjustments sat outside Accounting and
+    Procurement until Phase 8b.
+    """
+
+    def test_every_linked_document_has_a_module(self):
+        from django.apps import apps
+        from django.utils.text import capfirst
+        from analytics.approvals.service import MODULE_BY_MODEL
+
+        by_label = {}
+        for model in apps.get_models():
+            by_label.setdefault(capfirst(model._meta.verbose_name), []).append(model._meta.model_name)
+
+        missing = []
+        for label in NOTIFICATION_APPROVAL_LINK_DICT:
+            names = by_label.get(label, [])
+            if not any(MODULE_BY_MODEL.get(name) for name in names):
+                missing.append((label, names))
+        self.assertEqual(missing, [], 'linked approvable documents grouped under "Other"')
+
+    def test_every_registered_handler_has_link_module_and_dispatch(self):
+        from django.utils.text import capfirst
+        from analytics.approvals.service import MODULE_BY_MODEL
+        from system_manager.signatory_layer.handler_registry import (
+            get_approval_handler, registered_models)
+
+        expected = {
+            'quotation': 'Sales', 'salesorder': 'Sales', 'salesinvoice': 'Sales',
+            'creditnote': 'Sales', 'debitnote': 'Sales', 'pricelist': 'Sales',
+            'billofmaterial': 'Production', 'productionorder': 'Production',
+            'productionreceipt': 'Production', 'overheadtrueuprun': 'Production',
+        }
+        registered = {m._meta.model_name: m for m in registered_models()}
+        for name, module in expected.items():
+            with self.subTest(model=name):
+                self.assertIn(name, registered)
+                self.assertEqual(MODULE_BY_MODEL.get(name), module)
+                self.assertIn(capfirst(registered[name]._meta.verbose_name), NOTIFICATION_APPROVAL_LINK_DICT)
+                handler = get_approval_handler(name)
+                for hook in ('post_approval_logic', 'post_rejection_logic', 'get_main_status'):
+                    self.assertTrue(callable(getattr(handler, hook, None)), f'{name}.{hook}')
+
+    def test_legacy_receipt_and_vendor_adjustment_are_grouped(self):
+        from analytics.approvals.service import MODULE_BY_MODEL
+
+        self.assertEqual(MODULE_BY_MODEL['receipt'], 'Accounting')
+        self.assertEqual(MODULE_BY_MODEL['vendoradjustment'], 'Procurement')
+
+
+class DecisionInDocumentHistoryTest(ApprovalQueryTestBase):
+    """
+    A signatory decision lands in the document's own history (Phase 8b).
+
+    History pages read CRUDLog rows on the document; the signatory utils only
+    audited the approval row, so a Sales Order's history never said who
+    approved it. The engine's own approve/reject is stubbed: what is pinned
+    here is the audit write around it, not the engine.
+    """
+
+    def setUp(self):
+        super().setUp()
+        from django.test import RequestFactory
+        from authentication.models import ERPUser
+        from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
+
+        request = RequestFactory().post('/')
+        request.user = ERPUser({'user_id': 1, 'username': 'alice', 'employee_id': self.alice.employee_id, 'is_authenticated': True})
+        self.utils = ERPSignatoryApprovalUtils(request)
+        self.approval = self._approval(1, self.alice)
+
+    def _document_logs(self, action):
+        from audit.models import CRUDLog
+        return CRUDLog.objects.filter(content_type=self.content_type, object_id=str(self.task.pk), action=action)
+
+    def test_approve_and_reject_are_logged_on_the_document(self):
+        from unittest.mock import patch
+
+        with patch.object(ERPSignatoryApproval, 'approve'), \
+                patch('system_manager.signatory_layer.erp_signatory_approval.utils.ERPSignatoryApprovalDetailsSerializer'):
+            self.utils.approve(self.approval, 'Looks right')
+        log = self._document_logs('APPROVE').get()
+        self.assertEqual(log.operation, 'Approved at signatory layer 1')
+        self.assertEqual(log.changes, {'comments': 'Looks right'})
+
+        with patch.object(ERPSignatoryApproval, 'reject'), \
+                patch('system_manager.signatory_layer.erp_signatory_approval.utils.ERPSignatoryApprovalDetailsSerializer'):
+            self.utils.reject(self.approval)
+        log = self._document_logs('REJECT').get()
+        self.assertEqual(log.operation, 'Rejected at signatory layer 1')
+        self.assertIsNone(log.changes)
+
+    def test_overrides_are_logged_on_the_document(self):
+        from unittest.mock import patch
+
+        ser = 'system_manager.signatory_layer.erp_signatory_approval.utils.ERPSignatoryApprovalDetailsSerializer'
+        with patch.object(ERPSignatoryApproval, 'override_approve', return_value=self.approval), patch(ser):
+            self.utils.override_approve(self.content_type.pk, self.task.pk, 'urgent')
+        with patch.object(ERPSignatoryApproval, 'override_reject', return_value=self.approval), patch(ser):
+            self.utils.override_reject(self.content_type.pk, self.task.pk)
+        self.assertEqual(self._document_logs('APPROVE').get().operation,
+                         'Approved by override (last signatory layer)')
+        self.assertEqual(self._document_logs('REJECT').get().operation,
+                         'Rejected by override (last signatory layer)')
+
+    def test_hrm_snapshots_and_missing_documents_are_skipped(self):
+        from audit.models import CRUDLog
+
+        before = CRUDLog.objects.count()
+        hrm_type = ContentType.objects.get_for_model(HRMTaskSnapshot)
+        self.utils._log_on_document(hrm_type, '1', 'APPROVE', 'x')
+        self.utils._log_on_document(self.content_type, '999999', 'APPROVE', 'x')
+        self.assertEqual(CRUDLog.objects.count(), before)

@@ -5,6 +5,7 @@ PRODUCTION COSTING — /api/production/production-costing/   (feature 'productio
   GET  {id}/cost/      the order's cost sheet (live while open, as closed once closed)
   POST {id}/close/     residual WIP → production variance
   POST {id}/reopen/    {reason}  reverses the variance voucher
+  GET  {id}/get-history/, get-model-history/   close/reopen are logged on the production order
 """
 from django.db.models import Q
 from rest_framework import serializers, viewsets
@@ -89,3 +90,16 @@ class ProductionCostingViewSet(CompanyScopedViewSetMixin, viewsets.ViewSet):
             return Response({'message': f'{order.order_no} reopened.', 'data': service.order_cost(order)})
         except Exception as exc:
             return self.error(exc)
+
+    @require_hrm_permission(FEATURE, 'audit-view')
+    @action(detail=True, methods=['GET'], url_path='get-history', permission_classes=[IsAuthenticated])
+    def get_history(self, request, pk=None):
+        try:
+            return self.object_history(self.get_scoped(ProductionOrder, pk), 'Production Order')
+        except Exception as exc:
+            return self.error(exc)
+
+    @require_hrm_permission(FEATURE, 'audit-view-model')
+    @action(detail=False, methods=['GET'], url_path='get-model-history', permission_classes=[IsAuthenticated])
+    def get_model_history(self, request):
+        return self.model_history(ProductionOrder)

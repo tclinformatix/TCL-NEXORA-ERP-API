@@ -353,6 +353,10 @@ class GroupAndTermAPITests(APIMixin, SalesTestBase):
             ('get', '/api/customer-management/customers/00000000-0000-0000-0000-000000000000/get-history/',
              ('customers', 'audit-view')),
             ('post', '/api/customer-management/customer-groups/create/', ('customer-groups', 'create')),
+            ('get', '/api/customer-management/customer-groups/00000000-0000-0000-0000-000000000000/get-history/',
+             ('customer-groups', 'audit-view')),
+            ('get', '/api/customer-management/payment-terms/00000000-0000-0000-0000-000000000000/get-history/',
+             ('payment-terms', 'audit-view')),
             ('post', '/api/customer-management/payment-terms/create/', ('payment-terms', 'create')),
             ('get', '/api/customer-management/customers/bulk/options/', ('customers', 'view')),
         ]

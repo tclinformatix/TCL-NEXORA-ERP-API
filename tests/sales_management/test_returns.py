@@ -746,6 +746,8 @@ class ReturnsAPITests(APIMixin, ReturnsTestBase):
         self.assertEqual(self.client.post(f'{self.WO}{r.data["data"]["id"]}/cancel/').status_code, 200)
         self.assertEqual(self.client.post(f'{self.WO}create/', {}, format='json').status_code, 400)
         self.assertEqual(self.client.get(f'{self.WO}x/detail/').status_code, 404)
+        self.assertEqual(self.client.get(f'{self.WO}{pk}/get-history/').status_code, 200)
+        self.assertEqual(self.client.get(f'{self.WO}get-model-history/').status_code, 200)
         with patch('permission_manager.utils.has_permission', side_effect=RuntimeError('down')):
             self.assertEqual(self.client.get(f'{self.WO}lookups/').status_code, 400)
         with patch('sales.receivables.views.ARWriteOff.objects') as manager:
@@ -758,5 +760,6 @@ class ReturnsAPITests(APIMixin, ReturnsTestBase):
                 ('get', f'{self.R}fetch/'), ('post', f'{self.R}create/'), ('post', f'{self.R}x/receive/'),
                 ('get', f'{self.C}fetch/'), ('post', f'{self.C}x/submit-approval/'), ('post', f'{self.C}x/reverse/'),
                 ('get', f'{self.DN}fetch/'), ('post', f'{self.DN}create/'),
-                ('get', f'{self.WO}fetch/'), ('post', f'{self.WO}x/post/')):
+                ('get', f'{self.WO}fetch/'), ('post', f'{self.WO}x/post/'), ('get', f'{self.WO}x/get-history/'),
+                ('get', f'{self.WO}get-model-history/')):
             self.assertEqual(getattr(self.client, method)(path).status_code, 403, path)

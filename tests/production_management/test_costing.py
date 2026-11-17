@@ -111,5 +111,9 @@ class CostingAPITests(APIMixin, ExecutionHelpers, ExecutionTestBase):
                             status_code=400)
         self.assertEqual(self.client.post(f'{self.URL}{order.pk}/reopen/', {'reason': 'x'}, format='json')
                          .status_code, 200)
+        history = self.client.get(f'{self.URL}{order.pk}/get-history/')
+        self.assertEqual(history.status_code, 200)
+        self.assertIn('reopen production order', str(history.json()))
+        self.assertEqual(self.client.get(f'{self.URL}get-model-history/').status_code, 200)
         self.assertContains(self.client.post(f'{self.URL}{order.pk}/reopen/', {'reason': 'x'}, format='json'),
                             'Only a closed', status_code=400)

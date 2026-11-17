@@ -370,6 +370,12 @@ class CollectionsAPITests(APIMixin, CollectionsTestBase):
         self.assertEqual(r.status_code, 200)
         r = self.client.post(f'{self.W}{pk}/reverse/', {'reason': 'dup'}, format='json')
         self.assertEqual(r.data['data']['status'], 'REVERSED')
+        self.assertEqual(self.client.get(f'{self.W}{pk}/get-history/').status_code, 200)
+        self.assertEqual(self.client.get(f'{self.W}get-model-history/').status_code, 200)
+        self.assertEqual(self.client.get(f'{self.C}get-model-history/').status_code, 200)
+        from audit.models import CRUDLog
+        self.assertEqual(set(CRUDLog.objects.filter(object_id=str(pk)).values_list('operation', flat=True)) >=
+                         {'post withholding certificate', 'reverse withholding certificate'}, True)
         r = self.client.post(f'{self.W}create/', {**body, 'certificate_no': 'M66-2', 'customer': None},
                              format='json')
         self.assertEqual(r.status_code, 400)
@@ -389,8 +395,11 @@ class CollectionsAPITests(APIMixin, CollectionsTestBase):
                  ('post', f'{self.C}auto-match/', 'allocate'), ('post', f'{self.C}{pk}/unallocate/', 'allocate'),
                  ('get', f'{self.W}fetch/', 'view'), ('get', f'{self.W}lookups/', 'view'),
                  ('get', f'{self.W}{pk}/detail/', 'view'), ('post', f'{self.W}create/', 'certificate'),
-                 ('put', f'{self.W}{pk}/update/', 'certificate'), ('post', f'{self.W}{pk}/post/', 'certificate'),
-                 ('post', f'{self.W}{pk}/reverse/', 'certificate'), ('post', f'{self.W}{pk}/cancel/', 'certificate')]
+                 ('put', f'{self.W}{pk}/update/', 'certificate'), ('post', f'{self.W}{pk}/post/', 'post-certificate'),
+                 ('post', f'{self.W}{pk}/reverse/', 'reverse-certificate'),
+                 ('post', f'{self.W}{pk}/cancel/', 'cancel-certificate'),
+                 ('get', f'{self.C}{pk}/get-history/', 'audit-view'), ('get', f'{self.C}get-model-history/', 'audit-view-model'),
+                 ('get', f'{self.W}{pk}/get-history/', 'audit-view'), ('get', f'{self.W}get-model-history/', 'audit-view-model')]
         self.check_permission.return_value = False
         for method, url, perm in gates:
             with self.subTest(url):
