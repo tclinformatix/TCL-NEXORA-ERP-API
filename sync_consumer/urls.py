@@ -33,6 +33,7 @@ from .hrm_payroll_views import (
     HRMPayrollBankAccountsView,
     HRMPayrollCashAccountsView,
     HRMPayrollChequeBooksView,
+    HRMPayrollChequeLeavesView,
     HRMPayrollCostCentersView,
     HRMPayrollConfigStatusView,
     HRMPayrollVoucherStatusView,
@@ -87,6 +88,7 @@ urlpatterns = [
     # center. Each payment method needs a different one, which is why there are three.
     path('hrm-payroll/cash-accounts/', HRMPayrollCashAccountsView.as_view(), name='hrm-payroll-cash-accounts'),
     path('hrm-payroll/cheque-books/', HRMPayrollChequeBooksView.as_view(), name='hrm-payroll-cheque-books'),
+    path('hrm-payroll/cheque-leaves/', HRMPayrollChequeLeavesView.as_view(), name='hrm-payroll-cheque-leaves'),
     path('hrm-payroll/cost-centers/', HRMPayrollCostCentersView.as_view(), name='hrm-payroll-cost-centers'),
     path('hrm-payroll/config-status/', HRMPayrollConfigStatusView.as_view(), name='hrm-payroll-config-status'),
     path('hrm-payroll/voucher-status/', HRMPayrollVoucherStatusView.as_view(), name='hrm-payroll-voucher-status'),
