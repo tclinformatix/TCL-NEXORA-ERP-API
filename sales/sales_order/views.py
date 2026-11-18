@@ -29,6 +29,8 @@ from permission_manager.registry import register_requirement
 
 from sales.common.document_service import document_lookups
 from sales.common.views import SalesDocumentViewSet
+from sales.common.reports import documents as pdf_docs
+from sales.common.reports.document_pdf import pdf_endpoint
 from sales.sales_order.models import CreditStatus, Fulfilment, SalesOrder, SalesOrderStatus, SalesOrderType
 from sales.sales_order.serializers import (
     SalesOrderDetailSerializer, SalesOrderListSerializer, SalesOrderWriteSerializer,
@@ -121,6 +123,16 @@ class SalesOrderViewSet(SalesDocumentViewSet):
             return Response({'data': service.proforma(self.get_scoped(SalesOrder, pk))})
         except Exception as exc:
             return self.error(exc)
+
+    @require_hrm_permission('sales-orders', 'export')
+    @action(detail=True, methods=['GET'], url_path='pdf', permission_classes=[IsAuthenticated])
+    def pdf(self, request, pk=None):
+        return pdf_endpoint(request, lambda: self.get_scoped(SalesOrder, pk), pdf_docs.sales_order)
+
+    @require_hrm_permission('sales-orders', 'export')
+    @action(detail=True, methods=['GET'], url_path='proforma-pdf', permission_classes=[IsAuthenticated])
+    def proforma_pdf(self, request, pk=None):
+        return pdf_endpoint(request, lambda: self.get_scoped(SalesOrder, pk), pdf_docs.proforma)
 
     @require_hrm_permission('sales-orders', 'create')
     @action(detail=False, methods=['POST'], url_path='create', permission_classes=[IsAuthenticated])

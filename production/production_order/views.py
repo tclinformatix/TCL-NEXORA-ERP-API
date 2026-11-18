@@ -24,6 +24,8 @@ from rest_framework.response import Response
 
 from authentication.permissions import IsAuthenticated
 from permission_manager.decorators import require_hrm_permission
+from sales.common.reports import documents as pdf_docs
+from sales.common.reports.document_pdf import pdf_endpoint
 from system_manager.utils.document_api import CompanyScopedViewSetMixin
 
 from production.production_order.models import OrderSource, OrderStatus, ProductionOrder
@@ -114,6 +116,11 @@ class ProductionOrderViewSet(CompanyScopedViewSetMixin, viewsets.ViewSet):
             return self._detail(self.get_scoped(ProductionOrder, pk))
         except Exception as exc:
             return self.error(exc, STATUS.HTTP_404_NOT_FOUND)
+
+    @require_hrm_permission('production-orders', 'export')
+    @action(detail=True, methods=['GET'], url_path='pdf', permission_classes=[IsAuthenticated])
+    def pdf(self, request, pk=None):
+        return pdf_endpoint(request, lambda: self.get_scoped(ProductionOrder, pk), pdf_docs.production_order)
 
     @require_hrm_permission('production-orders', 'view')
     @action(detail=True, methods=['GET'], url_path='availability', permission_classes=[IsAuthenticated])

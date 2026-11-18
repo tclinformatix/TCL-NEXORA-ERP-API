@@ -37,6 +37,8 @@ from permission_manager.registry import register_requirement
 
 from sales.common.document_service import document_lookups
 from sales.common.views import SalesDocumentViewSet
+from sales.common.reports import documents as pdf_docs
+from sales.common.reports.document_pdf import pdf_endpoint
 from sales.delivery.models import Delivery
 from sales.sales_invoice.models import SalesInvoice
 from sales.sales_order.utils.sales_order_service import company_warehouses
@@ -253,6 +255,11 @@ class CreditNoteViewSet(SalesDocumentViewSet):
             return self.respond(self.get_scoped(CreditNote, pk))
         except Exception as exc:
             return self.error(exc, STATUS.HTTP_404_NOT_FOUND)
+
+    @require_hrm_permission('credit-notes', 'export')
+    @action(detail=True, methods=['GET'], url_path='pdf', permission_classes=[IsAuthenticated])
+    def pdf(self, request, pk=None):
+        return pdf_endpoint(request, lambda: self.get_scoped(CreditNote, pk), pdf_docs.credit_note)
 
     @require_hrm_permission('credit-notes', 'create')
     @action(detail=False, methods=['POST'], url_path='create', permission_classes=[IsAuthenticated])

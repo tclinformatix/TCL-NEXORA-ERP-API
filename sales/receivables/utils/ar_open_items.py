@@ -309,12 +309,24 @@ def _customer_header(customer):
 
 
 def _company_header(company):
-    parts = [company.address_line1, company.address_line2, company.city, company.postal_code]
-    return {'name': company.company_legal_name or company.company_name,
-            'address': ', '.join(p for p in parts if p)}
+    from sales.common.reports.document_pdf import company_letterhead
+    head = company_letterhead(company)
+    return {'name': head['name'], 'address': head['address']}
 
 
 # ── dunning ─────────────────────────────────────────────────────────────────────────────────────
+
+#: Opening paragraph of the printed reminder, per level (the PDF and the letter JSON share it).
+LETTER_OPENINGS = {
+    1: ('Our records show that the following amounts are past their due date. If you have already paid, please '
+        'accept our thanks and ignore this letter; otherwise we would be grateful for your payment at your '
+        'earliest convenience.'),
+    2: ('Despite our earlier reminder, the following amounts remain unpaid past their due date. Please arrange '
+        'payment within seven days, or contact us if there is a query on any item.'),
+    3: ('This is our final notice. The following amounts remain unpaid despite earlier reminders. Unless payment '
+        'is received within seven days, we will place your account on hold and may take further steps to '
+        'recover the debt.'),
+}
 
 def level_for(days):
     return DunningLevel.FINAL if days > 60 else DunningLevel.FIRM if days > 30 else DunningLevel.FRIENDLY
@@ -361,6 +373,7 @@ def dunning_dict(log, brief=False):
             'overdue_amount': log.overdue_amount,
             'created_by': getattr(log.created_by, 'employee_full_name', None)}
     if not brief:
-        data.update({'note': log.note, 'items': log.items, 'customer': _customer_header(log.customer),
+        data.update({'note': log.note, 'items': log.items, 'opening': LETTER_OPENINGS.get(log.level, ''),
+                     'customer': _customer_header(log.customer),
                      'company': _company_header(log.company)})
     return data

@@ -29,6 +29,8 @@ from permission_manager.decorators import require_hrm_permission
 from permission_manager.registry import register_requirement
 
 from sales.common.views import SalesDocumentViewSet
+from sales.common.reports import documents as pdf_docs
+from sales.common.reports.document_pdf import pdf_endpoint
 from sales.delivery.models import Delivery, DeliveryStatus
 from sales.delivery.serializers import DeliveryDetailSerializer, DeliveryListSerializer, DeliveryWriteSerializer
 from sales.delivery.utils import delivery_service as service
@@ -129,6 +131,11 @@ class DeliveryViewSet(SalesDocumentViewSet):
             return Response({'data': service.challan(self.get_scoped(Delivery, pk))})
         except Exception as exc:
             return self.error(exc)
+
+    @require_hrm_permission('deliveries', 'export')
+    @action(detail=True, methods=['GET'], url_path='pdf', permission_classes=[IsAuthenticated])
+    def pdf(self, request, pk=None):
+        return pdf_endpoint(request, lambda: self.get_scoped(Delivery, pk), pdf_docs.challan)
 
     @require_hrm_permission('deliveries', 'create')
     @action(detail=False, methods=['POST'], url_path='from-order', permission_classes=[IsAuthenticated])

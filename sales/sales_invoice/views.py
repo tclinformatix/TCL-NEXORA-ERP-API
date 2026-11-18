@@ -28,6 +28,8 @@ from permission_manager.registry import register_requirement
 
 from sales.common.document_service import document_lookups
 from sales.common.views import SalesDocumentViewSet
+from sales.common.reports import documents as pdf_docs
+from sales.common.reports.document_pdf import pdf_endpoint
 from sales.delivery.models import Delivery
 from sales.sales_invoice.models import InvoiceSource, InvoiceStatus, PaymentStatus, SalesInvoice
 from sales.sales_invoice.serializers import (
@@ -127,6 +129,11 @@ class SalesInvoiceViewSet(SalesDocumentViewSet):
             return Response({'data': service.mushak(self.get_scoped(SalesInvoice, pk))})
         except Exception as exc:
             return self.error(exc)
+
+    @require_hrm_permission('sales-invoices', 'export')
+    @action(detail=True, methods=['GET'], url_path='pdf', permission_classes=[IsAuthenticated])
+    def pdf(self, request, pk=None):
+        return pdf_endpoint(request, lambda: self.get_scoped(SalesInvoice, pk), pdf_docs.mushak)
 
     @require_hrm_permission('sales-invoices', 'create')
     @action(detail=False, methods=['POST'], url_path='create', permission_classes=[IsAuthenticated])

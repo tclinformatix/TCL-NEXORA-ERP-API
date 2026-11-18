@@ -25,6 +25,8 @@ from permission_manager.registry import register_requirement
 
 from sales.common.document_service import document_lookups
 from sales.common.views import TRUE, SalesDocumentViewSet
+from sales.common.reports import documents as pdf_docs
+from sales.common.reports.document_pdf import pdf_endpoint
 from sales.quotation.models import LostReason, Quotation, QuotationStatus
 from sales.quotation.serializers import QuotationDetailSerializer, QuotationListSerializer, QuotationWriteSerializer
 from sales.quotation.utils import quotation_service as service
@@ -79,6 +81,11 @@ class QuotationViewSet(SalesDocumentViewSet):
             return self.respond(self.get_scoped(Quotation, pk))
         except Exception as exc:
             return self.error(exc, STATUS.HTTP_404_NOT_FOUND)
+
+    @require_hrm_permission('quotations', 'export')
+    @action(detail=True, methods=['GET'], url_path='pdf', permission_classes=[IsAuthenticated])
+    def pdf(self, request, pk=None):
+        return pdf_endpoint(request, lambda: self.get_scoped(Quotation, pk), pdf_docs.quotation)
 
     @require_hrm_permission('quotations', 'create')
     @action(detail=False, methods=['POST'], url_path='create', permission_classes=[IsAuthenticated])

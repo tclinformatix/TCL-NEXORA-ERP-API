@@ -41,6 +41,8 @@ from sales.receivables.models import (
 from sales.receivables.serializers import CertificateSerializer, CertificateWriteSerializer
 from sales.receivables.utils import ar_open_items, settlement_service as service
 from sales.receivables.utils import write_off_service
+from sales.common.reports import documents as pdf_docs
+from sales.common.reports.document_pdf import pdf_endpoint
 from system_manager.utils.document_api import CompanyScopedViewSetMixin
 
 
@@ -421,6 +423,16 @@ class ReceivablesViewSet(CompanyScopedViewSetMixin, viewsets.ViewSet):
         except Exception as exc:
             return self.error(exc)
 
+    @require_hrm_permission('receivables', 'export')
+    @action(detail=False, methods=['GET'], url_path='statement/pdf', permission_classes=[IsAuthenticated])
+    def statement_pdf(self, request):
+        def load():
+            from django.utils import timezone
+            p = request.query_params
+            date_to = _date(p.get('date_to'), timezone.localdate())
+            return self._customer(p.get('customer')), _date(p.get('date_from'), date_to.replace(day=1)), date_to
+        return pdf_endpoint(request, load, pdf_docs.statement)
+
     @require_hrm_permission('receivables', 'view')
     @action(detail=False, methods=['GET'], url_path='dunning', permission_classes=[IsAuthenticated])
     def dunning(self, request):
@@ -451,6 +463,12 @@ class ReceivablesViewSet(CompanyScopedViewSetMixin, viewsets.ViewSet):
             return Response({'data': ar_open_items.dunning_dict(self.get_scoped(DunningLog, log_id, 'Reminder'))})
         except Exception as exc:
             return self.error(exc, STATUS.HTTP_404_NOT_FOUND)
+
+    @require_hrm_permission('receivables', 'export')
+    @action(detail=False, methods=['GET'], url_path=r'dunning/(?P<log_id>[^/.]+)/letter-pdf',
+            permission_classes=[IsAuthenticated])
+    def letter_pdf(self, request, log_id=None):
+        return pdf_endpoint(request, lambda: self.get_scoped(DunningLog, log_id, 'Reminder'), pdf_docs.dunning_letter)
 
     @require_hrm_permission('receivables', 'create')
     @action(detail=False, methods=['POST'], url_path='dunning/log', permission_classes=[IsAuthenticated])
