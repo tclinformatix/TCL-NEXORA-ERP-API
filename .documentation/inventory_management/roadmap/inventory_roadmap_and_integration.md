@@ -140,6 +140,12 @@ flags all point here.
 - BOM master → Production Order → **consume raw materials** (issue from PLANT AVAILABLE) → **receive
   finished goods** (`is_producible` item) into stock at rolled-up cost.
 - **Integrates:** inventory (both issue + receipt), `accounting` (WIP → FG), `project_management`.
+- ✅ **Done (2026-11):** the `production/` app ships BOM versions with cost roll-up, work centers and routings,
+  production orders (release reserves components), material issue / backflush, operation logs, finished-goods
+  receipt (QC aware), costing with variance on close (WIP → 0), overhead true-up, MRP-lite, supply to own projects
+  and nine production reports. Finished goods are sold through the new `sales/` order-to-cash module, to own
+  projects, or to sister companies (`accounting/intercompany/`). Developer docs: Nexora Developer Book →
+  `NEXORA ERP/production/`, `sales-o2c/`, `intercompany/`.
 
 ### Priority 6 — Reorder / Replenishment & live low-stock
 - ✅ **Done (2026-06-16):** `analytics/low-stock` + `analytics/reorder-suggestions` now compare live

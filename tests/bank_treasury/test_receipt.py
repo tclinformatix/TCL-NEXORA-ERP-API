@@ -79,3 +79,33 @@ class TestReceipt(BankTreasuryBase):
         self.assertTrue(detail['bank_account_name'])
         self.assertIsNone(detail['cost_center_name'])
         self.assertIsNone(detail['ar_account_name'])
+
+
+class TestReceiptIsSubmitterFlag(BankTreasuryBase):
+    """The detail serializer tells the UI whether the caller is the maker (maker-checker refuses their approval)."""
+
+    def setUp(self):
+        self.svc = ReceiptService()
+
+    def _flag(self, receipt, acting):
+        from unittest import mock
+        from types import SimpleNamespace
+        from accounting.receipt_management.serializers.receipt_serializers import ReceiptDetailSerializer
+        request = SimpleNamespace(user=None)
+        with mock.patch('accounting.bank_management.utils.request_context.get_acting_employee', return_value=acting), \
+                mock.patch('system_manager.signatory_layer.erp_signatory_approval.utils.ERPSignatoryApprovalUtils.get_signatory_details', return_value={}), \
+                mock.patch('system_manager.signatory_layer.erp_signatory_approval.utils.ERPSignatoryApprovalUtils.get_signatory_history', return_value={}):
+            return ReceiptDetailSerializer(receipt, context={'request': request}).data['is_submitter']
+
+    def test_flag_follows_the_submitter(self):
+        r = self.svc.create_receipt({
+            'receipt_type': ReceiptType.ADVANCE, 'payer_subsidiary_entity': str(self.customer_entity.pk),
+            'bank_account': str(self.bank_account.pk), 'amount': '100.000',
+            'receipt_date': TODAY.isoformat(), 'allocations': [],
+        }, self.employee)
+        self.assertFalse(self._flag(r, self.employee))   # nobody has submitted yet
+        self.svc.submit(r, self.employee)
+        r.refresh_from_db()
+        self.assertTrue(self._flag(r, self.employee))    # the maker
+        self.assertFalse(self._flag(r, self.employee2))  # a different checker
+        self.assertFalse(self._flag(r, None))            # unresolved caller

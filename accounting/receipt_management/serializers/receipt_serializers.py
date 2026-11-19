@@ -53,6 +53,8 @@ class ReceiptDetailSerializer(serializers.ModelSerializer):
     # Dynamic signatory approval chain (the frontend SignatoryCard); empty without a request or a chain.
     signatory_details = serializers.SerializerMethodField()
     signatory_history = serializers.SerializerMethodField()
+    # True when the caller submitted this receipt: maker-checker refuses their approval, so the UI hides it.
+    is_submitter = serializers.SerializerMethodField()
 
     class Meta:
         model = Receipt
@@ -65,8 +67,16 @@ class ReceiptDetailSerializer(serializers.ModelSerializer):
             'status', 'bank_transaction', 'journal_entry', 'created_by', 'submitted_by',
             'approved_by', 'rejection_reason', 'created_at', 'posted_at',
             'allocations', 'allocated_total', 'unapplied_amount', 'status_history',
-            'signatory_details', 'signatory_history',
+            'signatory_details', 'signatory_history', 'is_submitter',
         ]
+
+    def get_is_submitter(self, obj):
+        from accounting.bank_management.utils.request_context import get_acting_employee
+        request = self.context.get('request')
+        if not request or not obj.submitted_by_id:
+            return False
+        employee = get_acting_employee(request)
+        return bool(employee and str(employee.pk) == str(obj.submitted_by_id))
 
     def get_signatory_details(self, obj):
         from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
