@@ -321,7 +321,20 @@ class JournalEntryViewset(viewsets.ViewSet):
                 {"error": f"An unexpected error occurred.{message}"},
                 status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
             )
-    
+
+    @require_hrm_permission('voucher-management', 'excel_export')
+    @action(detail=True,methods=['GET'],url_path='excel-export-journal-entry',permission_classes=[IsAuthenticated])
+    def excel_export_journal_entry(self,request,pk=None):
+        try:
+            return self.journal_entry_utils.excel_export_journal_entry(pk)
+        except Exception as e:
+            message=flatten_error(e)
+            logger.error(f"Unexpected error in exporting journal entry to excel: {message}", exc_info=True)
+            return Response(
+                {"error": f"An unexpected error occurred.{message}"},
+                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
     @require_hrm_permission('voucher-management', 'view')
     @action(detail=False, methods=['GET'], url_path='voucher-workflow-role', permission_classes=[IsAuthenticated])
     def voucher_workflow_role(self, request):

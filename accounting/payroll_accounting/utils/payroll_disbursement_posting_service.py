@@ -104,6 +104,8 @@ def post_payroll_disbursement(*, company, payload):
               'payee_name':    str,             # consolidated only; per-employee uses names
               'is_post_dated': bool,
               'erp_cost_center_id': uuid|None,  # consolidated only, see _cheque_cost_center
+              'cheque_leaf_id': int|None,       # consolidated: the page to write it on
+              'leaf_assignments': {employee_id: int},  # per-employee: each one's page
           },
           'employees': [{
               'employee_id':    str,
@@ -495,9 +497,20 @@ def _write_cheques(*, company, journal, entry, group, cheque_config, payment_dat
         is_post_dated=is_post_dated,
     )
 
+    # Pages chosen in HRM's disburse window. Anyone not named — and a caller that names
+    # nobody — gets the book's next free page, exactly as before.
+    assignments = {str(key): value for key, value
+                   in (cheque_config.get('leaf_assignments') or {}).items() if value}
+    chosen = [str(value) for value in assignments.values()]
+    if len(chosen) != len(set(chosen)):
+        raise ValidationError(
+            "The same cheque page was chosen for more than one employee. Each cheque needs "
+            "a page of its own.")
+
     if mode == CHEQUE_CONSOLIDATED:
         cost_center = _cheque_cost_center(cheque_config, funding_cost_center)
         issue_cheque(
+            cheque_leaf_id=cheque_config.get('cheque_leaf_id') or None,
             amount=group['total'],
             cost_center=cost_center,
             # A cheque must name a project, and the company's default dimension often has
@@ -521,6 +534,7 @@ def _write_cheques(*, company, journal, entry, group, cheque_config, payment_dat
                 getattr(member['employee'], 'employee_full_name', '') or member['employee_id']
             ),
             remarks=f"Salary — {run_label}",
+            cheque_leaf_id=assignments.get(str(member['employee_id'])),
             **common,
         )
 

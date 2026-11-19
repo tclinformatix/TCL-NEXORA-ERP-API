@@ -195,9 +195,14 @@ def create_bank_transaction(*, company, funding, entry, amount, txn_date, curren
 def issue_cheque(*, company, funding, entry, amount, cheque_date, journal, cost_center,
                  control_account, project=None, subsidiary_entity=None, cheque_book_id=None,
                  cheque_number=None, payee_name='', is_post_dated=False, remarks='',
-                 user=None, user_name=''):
+                 user=None, user_name='', cheque_leaf_id=None):
     """
     Write one cheque on a real leaf, against a voucher that already carries the accounting.
+
+    ``cheque_leaf_id`` writes it on that page of the book instead of the next free one. The
+    leaf must belong to ``cheque_book_id`` and still be AVAILABLE; its page number becomes
+    the cheque number, because a number that disagreed with the leaf it consumed would make
+    the book unreconcilable.
 
     ``project`` is required by ``Cheque`` and is derived from the cost center when the caller
     does not name one — a payroll cost center is created against a location or a project, so
@@ -227,6 +232,11 @@ def issue_cheque(*, company, funding, entry, amount, cheque_date, journal, cost_
             "cheque can only be written from a book of the account it draws on."
         )
 
+    leaf = None
+    if cheque_leaf_id:
+        leaf = chosen_cheque_leaf(cheque_book_id, cheque_leaf_id)
+        cheque_number = leaf.cheque_page_number
+
     project = project or _project_for(cost_center)
     if project is None:
         raise ValidationError(
@@ -246,6 +256,8 @@ def issue_cheque(*, company, funding, entry, amount, cheque_date, journal, cost_
         'journal_type': getattr(journal, 'pk', journal),
         'bank_account': funding.bank_account.pk,
         'cheque_book': cheque_book_id,
+        # A chosen leaf is written on directly; otherwise create_cheque takes the next free one.
+        **({'cheque_leaf': leaf.pk} if leaf is not None else {}),
         # Blank lets create_cheque take the next free leaf's page number, which is what a
         # cheque number is. Supplying one is for the case where the book is out of order.
         'cheque_number': cheque_number or None,
@@ -261,6 +273,25 @@ def issue_cheque(*, company, funding, entry, amount, cheque_date, journal, cost_
         note='Issued for payroll' if not is_post_dated else 'Issued for payroll (post-dated)',
     )
     return cheque
+
+
+def chosen_cheque_leaf(cheque_book_id, cheque_leaf_id):
+    """The leaf a disburser picked, once it is known to be a free page of that book."""
+    from accounting.cheque_management.models import ChequeLeaf, ChequeLeafStatus
+
+    leaf = (ChequeLeaf.objects.select_for_update()
+            .filter(pk=cheque_leaf_id).select_related('cheque_book').first())
+    if leaf is None:
+        raise ValidationError(f"Cheque page {cheque_leaf_id} does not exist.")
+    if str(leaf.cheque_book_id) != str(cheque_book_id):
+        raise ValidationError(
+            f"Cheque page {leaf.cheque_page_number} is from book "
+            f"{leaf.cheque_book.cheque_book_no}, not the book this cheque is written from.")
+    if leaf.status != ChequeLeafStatus.AVAILABLE:
+        raise ValidationError(
+            f"Cheque page {leaf.cheque_page_number} is {leaf.get_status_display().lower()}, "
+            f"so a cheque cannot be written on it. Pick another page.")
+    return leaf
 
 
 def drawable_cheque_books(company):

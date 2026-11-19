@@ -935,6 +935,65 @@ class HRMPayrollChequeBooksView(HRMPayrollBaseView):
             return self._error(e, STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+class HRMPayrollChequeLeavesView(HRMPayrollBaseView):
+    """
+    GET ``?company_reference_id=&cheque_book_id=`` — the free pages of one cheque book.
+
+    Lets HRM's disburse window choose *which* page a cheque is written on, rather than
+    always the next free one: a book is sometimes used out of order (a spoilt page, a page
+    kept back for a particular payee), and the leaf id chosen here is what posting writes
+    the cheque on. Ordered by page number, so the first row is the page the book would
+    have used anyway.
+
+    The book must be drawable (see ``drawable_cheque_books``), the same rule the book
+    picker and the posting guard use.
+    """
+
+    log_label = 'hrm-payroll cheque-leaves'
+
+    def get(self, request):
+        try:
+            from accounting.cheque_management.models import ChequeLeafStatus
+            from accounting.payroll_accounting.utils.payment_mechanism import (
+                drawable_cheque_books,
+            )
+
+            company = _get_company(request.query_params)
+            book_id = request.query_params.get('cheque_book_id')
+            if not book_id:
+                raise DjangoValidationError('cheque_book_id is required.')
+
+            book = drawable_cheque_books(company).filter(pk=book_id).first()
+            if book is None:
+                raise DjangoValidationError(
+                    f'Cheque book {book_id} is not a drawable book of this company.')
+
+            leaves = [
+                {
+                    'id': leaf.pk,
+                    'cheque_page_number': leaf.cheque_page_number,
+                    'numeric_number': leaf.numeric_number,
+                }
+                for leaf in (book.leaves.filter(status=ChequeLeafStatus.AVAILABLE)
+                             .order_by('numeric_number'))
+            ]
+            return Response(
+                {
+                    'success': True,
+                    'company_id': str(company.id),
+                    'cheque_book_id': str(book.pk),
+                    'cheque_book_no': book.cheque_book_no,
+                    'leaves': leaves,
+                },
+                status=STATUS.HTTP_200_OK,
+            )
+        except DjangoValidationError as e:
+            return self._error(e)
+        except Exception as e:
+            logger.error("%s failed: %s", self.log_label, e, exc_info=True)
+            return self._error(e, STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
 class HRMPayrollCostCentersView(HRMPayrollBaseView):
     """
     GET ``?company_reference_id=&location_reference_id=`` — cost centers and their projects.
