@@ -98,6 +98,28 @@ class ChequePostingService:
     def _cc(self, cheque, config):
         return cheque.cost_center or get_default_cost_center(cheque.company, config)
 
+    def _fee_shares(self, cheque, config, fee_amount):
+        """``[(cost_center, amount)]`` a charge on ``cheque`` is booked to.
+
+        A cheque allocated over several cost centres (a consolidated payroll cheque) shares the
+        charge in proportion to its allocations, the last share taking the rounding; any other
+        cheque books it to its own cost centre.
+        """
+        allocations = list(cheque.cost_allocations.select_related('cost_center').order_by('pk'))
+        if len(allocations) < 2:
+            return [(self._cc(cheque, config), fee_amount)]
+        total = sum((a.amount for a in allocations), Decimal('0'))
+        shares, booked = [], Decimal('0.00')
+        for allocation in allocations[:-1]:
+            share = (fee_amount * allocation.amount / total).quantize(Decimal('0.01'))
+            booked += share
+            if share > 0:
+                shares.append((allocation.cost_center, share))
+        last = fee_amount - booked
+        if last > 0:
+            shares.append((allocations[-1].cost_center, last))
+        return shares
+
     # ── outgoing ───────────────────────────────────────────────────────────────
     @transaction.atomic
     def post_outgoing_issue(self, cheque):
@@ -346,14 +368,17 @@ class ChequePostingService:
         bank_gl = cheque.bank_account.tagged_ledger_account
         if not fee_account or not bank_gl:
             raise ValidationError("Configure a bounce-fee / bank-charge expense account.")
-        cc = self._cc(cheque, config)
         save_date = cheque.cheque_date
         cheque.cheque_date = fee_date or cheque.bounced_date or cheque.cheque_date
-        entry = self._build_and_post(cheque, [
-            {'account': fee_account, 'debit': fee_amount, 'cost_center': cc,
-             'description': f"Bounce fee {cheque.cheque_number}"},
-            {'account': bank_gl, 'credit': fee_amount, 'cost_center': cc,
-             'description': f"Bank bounce fee {cheque.cheque_number}"},
-        ], f"Cheque Bounce Fee {cheque.cheque_number}", "CHQFEE")
+        lines = []
+        for cc, share in self._fee_shares(cheque, config, Decimal(str(fee_amount))):
+            lines += [
+                {'account': fee_account, 'debit': share, 'cost_center': cc,
+                 'description': f"Bounce fee {cheque.cheque_number}"},
+                {'account': bank_gl, 'credit': share, 'cost_center': cc,
+                 'description': f"Bank bounce fee {cheque.cheque_number}"},
+            ]
+        entry = self._build_and_post(
+            cheque, lines, f"Cheque Bounce Fee {cheque.cheque_number}", "CHQFEE")
         cheque.cheque_date = save_date
         return entry

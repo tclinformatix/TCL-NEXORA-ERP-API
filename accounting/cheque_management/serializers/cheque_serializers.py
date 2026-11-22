@@ -51,6 +51,7 @@ class ChequeListSerializer(serializers.ModelSerializer):
 
 class ChequeDetailSerializer(serializers.ModelSerializer):
     status_history = serializers.SerializerMethodField()
+    cost_allocations = serializers.SerializerMethodField()
 
     class Meta:
         model = Cheque
@@ -62,6 +63,17 @@ class ChequeDetailSerializer(serializers.ModelSerializer):
             'deposited_date', 'cleared_date', 'bounced_date', 'bounce_reason', 'bounce_note',
             'bank_reference', 'remarks', 'posted_journal_id', 'clearing_journal_entry',
             'bounce_fee_txn', 'posted_at', 'print_count', 'created_at', 'status_history',
+            'cost_allocations',
+        ]
+
+    def get_cost_allocations(self, obj):
+        """How a cheque covering several cost centres (a consolidated payroll cheque) splits
+        over them. Empty for an ordinary cheque, which is wholly its ``cost_center``."""
+        return [
+            {'cost_center': str(a.cost_center_id), 'cost_center_name': a.cost_center.cost_center_name,
+             'project': str(a.project_id) if a.project_id else None,
+             'amount': str(a.amount), 'headcount': a.headcount}
+            for a in obj.cost_allocations.select_related('cost_center').order_by('pk')
         ]
 
     def get_status_history(self, obj):

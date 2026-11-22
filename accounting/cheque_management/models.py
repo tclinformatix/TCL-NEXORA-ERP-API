@@ -200,6 +200,32 @@ class Cheque(models.Model):
         self.validate_subsidiary_tagging()
         super().save(*args, **kwargs)
 
+class ChequeCostAllocation(models.Model):
+    """How one cheque's amount splits over cost centres.
+
+    A consolidated payroll cheque pays employees from several locations at once, so no single
+    cost centre is true of it. The voucher behind it already books each employee's cost centre
+    on both legs; these rows say the same of the cheque itself, so the cheque register can be
+    read by cost centre and a bounce fee is charged back in the same proportions. A cheque with
+    no allocations is wholly its own ``cost_center``.
+    """
+    cheque = models.ForeignKey(Cheque, on_delete=models.CASCADE, related_name='cost_allocations')
+    cost_center = models.ForeignKey(CostCenter, on_delete=models.PROTECT)
+    project = models.ForeignKey(Project, null=True, blank=True, on_delete=models.PROTECT)
+    amount = models.DecimalField(max_digits=18, decimal_places=2,
+                                 validators=[MinValueValidator(Decimal("0.01"))])
+    headcount = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['cheque', 'cost_center'],
+                                    name='uniq_cheque_cost_allocation'),
+        ]
+
+    def __str__(self):
+        return f"{self.cheque_id}: {self.cost_center_id} {self.amount}"
+
+
 class ChequeStatusHistory(models.Model):
     cheque = models.ForeignKey(Cheque, on_delete=models.CASCADE, related_name="history")
     from_status = models.CharField(max_length=20, choices=ChequeStatus.choices)

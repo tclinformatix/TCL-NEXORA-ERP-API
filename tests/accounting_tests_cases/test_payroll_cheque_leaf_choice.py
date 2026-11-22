@@ -30,6 +30,8 @@ from sync_consumer.hrm_payroll_views import HRMPayrollChequeLeavesView
 from .test_payroll_disbursement_posting import TODAY, PayrollDisbursementBase
 
 POSTING = 'accounting.payroll_accounting.utils.payroll_disbursement_posting_service.issue_cheque'
+# The allocation rows need a real cheque; these tests stub the cheque out.
+ALLOCATE = 'accounting.payroll_accounting.utils.payroll_disbursement_posting_service._allocate_cheque'
 
 
 class _LeafFixture(PayrollDisbursementBase):
@@ -156,7 +158,7 @@ class IssueChequeOnChosenLeafTests(_LeafFixture):
 class PayrollPostingLeafChoiceTests(_LeafFixture):
 
     def test_a_consolidated_cheque_gets_its_chosen_page(self):
-        with mock.patch(POSTING) as issue:
+        with mock.patch(POSTING) as issue, mock.patch(ALLOCATE):
             self._pay({'mode': 'CONSOLIDATED', 'cheque_leaf_id': self.leaves[2].pk})
         issue.assert_called_once()
         self.assertEqual(issue.call_args.kwargs['cheque_leaf_id'], self.leaves[2].pk)
@@ -178,7 +180,7 @@ class PayrollPostingLeafChoiceTests(_LeafFixture):
         self.assertEqual(leaves, [None, self.leaves[2].pk])
 
     def test_no_choice_at_all_is_the_old_behaviour(self):
-        with mock.patch(POSTING) as issue:
+        with mock.patch(POSTING) as issue, mock.patch(ALLOCATE):
             self._pay({'mode': 'CONSOLIDATED'})
         self.assertIsNone(issue.call_args.kwargs['cheque_leaf_id'])
 

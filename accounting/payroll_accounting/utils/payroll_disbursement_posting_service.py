@@ -103,7 +103,7 @@ def post_payroll_disbursement(*, company, payload):
               'cheque_date':   'YYYY-MM-DD',    # defaults to payment_date
               'payee_name':    str,             # consolidated only; per-employee uses names
               'is_post_dated': bool,
-              'erp_cost_center_id': uuid|None,  # consolidated only, see _cheque_cost_center
+              'erp_cost_center_id': uuid|None,  # ignored - a consolidated cheque is allocated over its payees' cost centres
               'cheque_leaf_id': int|None,       # consolidated: the page to write it on
               'leaf_assignments': {employee_id: int},  # per-employee: each one's page
           },
@@ -184,11 +184,13 @@ def post_payroll_disbursement(*, company, payload):
         cost_center_map, location_names,
     )
 
-    # The bank or cash leg is one movement of money out of one account, so it is one line.
-    # Location belongs on the payable debits, which clear, cost centre by cost centre, the
-    # liability the accrual raised. The funding leg goes on the company's default analysis
-    # dimension, because a JournalLine must carry one and splitting a single withdrawal
-    # across locations says nothing the debits don't already say.
+    # The bank or cash leg is credited per cost centre too: one line for each cost centre
+    # the group's employees sit under, carrying their share. The payable debits clear the
+    # accrual cost centre by cost centre, so this keeps every cost centre balanced on its own
+    # - a batch that pays several locations from one account (one cheque, one transfer) no
+    # longer parks the whole withdrawal on one cost centre. It is what the loan and advance
+    # disbursements already do. The company default is only for an instrument that spans
+    # cost centres and can carry one (a bank transaction, a cheque's header).
     funding_cost_center = get_default_cost_center(company)
 
     lines = LineAccumulator()
@@ -209,21 +211,22 @@ def post_payroll_disbursement(*, company, payload):
                 ),
             )
 
-        # Cr the funding account, once for the whole group. Not merged: a cheque group and
-        # a transfer group drawing on the same ledger account stay two lines, so each
-        # still reconciles against its own instrument.
-        lines.credit(
-            account=funding.ledger_account,
-            cost_center=funding_cost_center,
-            amount=group['total'],
-            merge=False,
-            description=disbursement_funding_line(
-                method=funding.method,
-                bank_account=funding.bank_account,
-                cash_account=funding.cash_account,
-                headcount=len(group['members']),
-            ),
-        )
+        # Cr the funding account, once per cost centre in the group. Not merged across
+        # groups: a cheque group and a transfer group drawing on the same ledger account
+        # stay apart, so each still reconciles against its own instrument.
+        for share in members_by_cost_center(group['members']):
+            lines.credit(
+                account=funding.ledger_account,
+                cost_center=share['cost_center'],
+                amount=share['amount'],
+                merge=False,
+                description=disbursement_funding_line(
+                    method=funding.method,
+                    bank_account=funding.bank_account,
+                    cash_account=funding.cash_account,
+                    headcount=share['headcount'],
+                ),
+            )
 
     total = assert_balanced(lines, f"Salary disbursement for {run_label}")
 
@@ -413,6 +416,28 @@ def _group_by_funding(employee_rows, payload, company, config, employees, subsid
     return groups
 
 
+def members_by_cost_center(members):
+    """``[{cost_center, amount, headcount}]`` - a group's pay summed per cost centre, in the
+    order the cost centres first appear."""
+    shares = OrderedDict()
+    for member in members:
+        cost_center = member['cost_center']
+        key = str(getattr(cost_center, 'pk', cost_center))
+        share = shares.get(key)
+        if share is None:
+            share = shares[key] = {'cost_center': cost_center, 'amount': ZERO, 'headcount': 0}
+        share['amount'] += member['amount']
+        share['headcount'] += 1
+    return list(shares.values())
+
+
+def instrument_cost_center(group, fallback):
+    """The one cost centre an instrument covering the whole group can carry: the members'
+    own when they all share it, the company default when they span several."""
+    shares = members_by_cost_center(group['members'])
+    return shares[0]['cost_center'] if len(shares) == 1 else fallback
+
+
 def _dominant_group(groups):
     """The group paying out the most, which is what the voucher narration should lead with."""
     return max(groups.values(), key=lambda g: g['total'])
@@ -431,8 +456,9 @@ def _create_instruments(*, company, config, journal, entry, groups, payment_date
     fails the whole disbursement — the caller holds the transaction — which is deliberate:
     a voucher claiming a cheque was written, with no cheque, is worse than a refusal.
 
-    A bank transaction mirrors the voucher's single funding line, so it carries the same
-    cost centre that line does.
+    A bank transaction is one movement of money for the whole group, so it carries the
+    members' cost centre when they share one and the company default otherwise; the voucher's
+    funding lines hold the per-cost-centre split.
     """
     for group in groups.values():
         funding = group['funding']
@@ -458,7 +484,7 @@ def _create_instruments(*, company, config, journal, entry, groups, payment_date
                 headcount=len(group['members']),
             ),
             reference=f"{run_label} batch {batch_seq}",
-            cost_center=funding_cost_center,
+            cost_center=instrument_cost_center(group, funding_cost_center),
             counterparty_account=salary_payable,
         )
 
@@ -508,8 +534,8 @@ def _write_cheques(*, company, journal, entry, group, cheque_config, payment_dat
             "a page of its own.")
 
     if mode == CHEQUE_CONSOLIDATED:
-        cost_center = _cheque_cost_center(cheque_config, funding_cost_center)
-        issue_cheque(
+        cost_center = instrument_cost_center(group, funding_cost_center)
+        cheque = issue_cheque(
             cheque_leaf_id=cheque_config.get('cheque_leaf_id') or None,
             amount=group['total'],
             cost_center=cost_center,
@@ -523,6 +549,7 @@ def _write_cheques(*, company, journal, entry, group, cheque_config, payment_dat
             remarks=f"Salary — {run_label}, {len(group['members'])} employees",
             **common,
         )
+        _allocate_cheque(cheque, group)
         return
 
     for member in group['members']:
@@ -539,26 +566,23 @@ def _write_cheques(*, company, journal, entry, group, cheque_config, payment_dat
         )
 
 
-def _cheque_cost_center(cheque_config, funding_cost_center):
-    """
-    Which cost center a single cheque covering several people is booked against.
+def _allocate_cheque(cheque, group):
+    """Write how a consolidated cheque splits over its payees' cost centres.
 
-    The one the caller named, if any. Otherwise the same default dimension the voucher's
-    funding line carries: a consolidated cheque *is* that line's instrument, spanning
-    payees who may sit under several cost centres, so booking it to any one of theirs
-    would be arbitrary.
+    The cost centre a caller used to name for the cheque (``erp_cost_center_id``) is no longer
+    read: one cheque spanning several locations has no single right answer, and the split is
+    derivable from who it pays.
     """
-    named = cheque_config.get('erp_cost_center_id')
-    if named:
-        from cost_center.models import CostCenter
-        cost_center = CostCenter.objects.filter(pk=named, is_active=True).first()
-        if not cost_center:
-            raise ValidationError(
-                f"Cost center {named} was not found, so the consolidated cheque has nowhere "
-                "to be booked."
-            )
-        return cost_center
-    return funding_cost_center
+    from accounting.cheque_management.models import ChequeCostAllocation
+
+    ChequeCostAllocation.objects.bulk_create([
+        ChequeCostAllocation(
+            cheque=cheque, cost_center=share['cost_center'],
+            project=getattr(share['cost_center'], 'cost_center_project', None),
+            amount=share['amount'], headcount=share['headcount'],
+        )
+        for share in members_by_cost_center(group['members'])
+    ])
 
 
 def _entry_total(entry):
