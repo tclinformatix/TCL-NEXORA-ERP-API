@@ -5,6 +5,7 @@ Request-scoped CRUD + lifecycle utility class for StockAdjustment.
 Follows the GRNUtils / MaterialIssueUtils pattern.
 """
 
+from system_manager.utils.metadata_builder import MetadataBuilder
 import logging
 from decimal import Decimal
 
@@ -81,45 +82,40 @@ class StockAdjustmentUtils:
         return None
 
     def _utility_information(self):
-        from inventory_management.warehouse_management.models import Warehouse
-        from cost_center.models import CostCenter
-        info = {
-            'companies': CompanyModelSnapshotListSerializer(self.user_companies,many=True).data,
-            'stock_adjustment_status': dict(StockAdjustmentStatus.choices),
-            'adjustment_direction': dict(AdjustmentDirection.choices),
-            'stock_adjustment_reason': dict(StockAdjustmentReason.choices),
+        builder = MetadataBuilder(self.request, user_locations=self.user_locations)
+        warehouse_id = builder.param('warehouse_id')
+        if builder.wants('static'):
+            builder.add_companies(self.user_companies)
+            builder.add_choices('stock_adjustment_status', StockAdjustmentStatus.choices)
+            builder.add_choices('adjustment_direction', AdjustmentDirection.choices)
+            builder.add_choices('stock_adjustment_reason', StockAdjustmentReason.choices)
             # Direction constraints the UI can enforce before the API does.
-            'loss_reasons': sorted(str(r) for r in LOSS_REASONS),
-            'gain_reasons': sorted(str(r) for r in GAIN_REASONS),
-        }
-        company_id = self.request.query_params.get('company_id')
-        warehouse_id = self.request.query_params.get('warehouse_id')
-        item_id = self.request.query_params.get('item_id')
-        if company_id:
-            info['uom'] = list(UnitOfMeasure.objects.filter(company__id=company_id)
-                               .values('id','symbol','name'))
-            info['items'] = list(Item.objects.filter(sub_category__category__company__id=company_id)
-                                 .values('id','sku','name'))
-            info['warehouses'] = list(Warehouse.objects.filter(
-                project__project_type__company__id=company_id,
-                project__project_location__in=self.user_locations).values('id', 'code', 'name'))
-            info['cost_centers'] = list(CostCenter.objects.filter(
-                cost_center_project__project_type__company__id=company_id,
-                cost_center_project__project_location__in=self.user_locations
-            ).values('id', 'cost_center_name'))
-            if warehouse_id:
-                info['bin_location'] = list(BinLocation.objects.filter(warehouse__project__project_type__company__id=company_id,
-                                                                       warehouse__project__project_location__in=self.user_locations,
-                                                                       warehouse__id=warehouse_id).values('id','code','name'))
-                info['physical_count'] = list(PhysicalCount.objects.filter(company__id=company_id,
-                                                                           warehouse__project__project_location__in=self.user_locations,
-                                                                           warehouse__id=warehouse_id).values('id','count_no'))
-                # Only items in stock in the warehouse can be adjusted.
-                info['available_items'] = available_items(warehouse_id)
-            if item_id:
-                info['batch'] = list(Batch.objects.filter(company__id=company_id,item__id=item_id)
-                                     .values('id','batch_number'))
-        return info
+            builder.add_value('loss_reasons', sorted(str(r) for r in LOSS_REASONS))
+            builder.add_value('gain_reasons', sorted(str(r) for r in GAIN_REASONS))
+        if builder.wants('uom'):
+            builder.add_unit_of_measure(key='uom')
+        if builder.wants('items'):
+            builder.add_item(queryset=Item.objects.filter(
+                sub_category__category__company__id=builder.require_company()))
+        if builder.wants('warehouses'):
+            builder.add_warehouse()
+        if builder.wants('cost_centers'):
+            builder.add_cost_center(key='cost_centers')
+        if builder.wants('bin_location'):
+            builder.add_bin_location(key='bin_location')
+        if builder.wants('physical_count') and warehouse_id:
+            builder.add_list('physical_count', PhysicalCount.objects.filter(
+                company__id=builder.require_company(),
+                warehouse__project__project_location__in=self.user_locations,
+                warehouse__id=warehouse_id).order_by('-created_at'),
+                ['id', 'count_no'], ['count_no'])
+        if builder.wants('available_items') and warehouse_id:
+            # Only items in stock in the warehouse can be adjusted.
+            builder.add_rows('available_items', available_items(warehouse_id),
+                             search_fields=['sku', 'name'])
+        if builder.wants('batch'):
+            builder.add_batch()
+        return builder.build()
 
     def fetch_adjustments(self, params):
         company_id = params.get('company_id')

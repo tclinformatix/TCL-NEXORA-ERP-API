@@ -1,5 +1,6 @@
 import logging
 
+from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import viewsets, status as STATUS
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -44,6 +45,8 @@ class OpeningStockViewSet(viewsets.ViewSet):
     def utility_information(self, request):
         try:
             return Response(self.utils._utility_information(), status=STATUS.HTTP_200_OK)
+        except DjangoValidationError as e:
+            return Response({'error': e.messages[0] if getattr(e, 'messages', None) else str(e)}, status=400)
         except Exception as e:
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 

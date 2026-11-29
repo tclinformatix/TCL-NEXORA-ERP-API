@@ -1,3 +1,4 @@
+from system_manager.utils.metadata_builder import MetadataBuilder
 from django.db import transaction
 from django.db.models import Count, Q
 from django.core.exceptions import ValidationError
@@ -33,19 +34,15 @@ class WarehouseUtils:
         return UserHandler(self.request)
 
     def _warehouse_utility_information(self):
-        try:
-            information = {}
-            company_id = self.request.query_params.get('company_id')
-            information['warehouse_types'] = dict(Warehouse.WAREHOUSE_TYPES)
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            if company_id:
-                information['projects'] = list(Project.objects.filter(project_type__company__id=company_id,
-                                                                      project_location__in=self.user_locations).values('project_code','project_name'))
-                information['cost_centers'] = list(CostCenter.objects.filter(company__id=company_id,
-                                                                             cost_center_project__project_location__in=self.user_locations).values('id','cost_center_name'))
-            return information
-        except Exception:
-            raise
+        builder = MetadataBuilder(self.request, user_locations=self.user_locations)
+        if builder.wants('static'):
+            builder.add_choices('warehouse_types', Warehouse.WAREHOUSE_TYPES)
+            builder.add_companies(self.user_companies)
+        if builder.wants('projects'):
+            builder.add_projects()
+        if builder.wants('cost_centers'):
+            builder.add_cost_center(key='cost_centers')
+        return builder.build()
 
     def get_warehouses(self):
         company_id = self.request.query_params.get('company_id')

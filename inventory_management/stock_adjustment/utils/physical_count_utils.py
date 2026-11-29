@@ -8,6 +8,7 @@ Request-scoped CRUD for PhysicalCount plus two actions:
 The count moves no stock; the spawned StockAdjustment does (after its own approval).
 """
 
+from system_manager.utils.metadata_builder import MetadataBuilder
 import logging
 from decimal import Decimal
 
@@ -75,27 +76,23 @@ class PhysicalCountUtils:
         return None
     
     def utility_information(self):
-        try:
-            information = {}
-            company_id = self.request.query_params.get('company_id')
-            warehouse_id = self.request.query_params.get('warehouse_id')
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            information['physical_count_status'] = dict(PhysicalCount.STATUS)
-            if company_id:
-                information['warehouses'] = list(Warehouse.objects.filter(
-                    project__project_type__company__id=company_id,
-                    project__project_location__in=self.user_locations).values('id', 'code', 'name'))
-                information['items'] = list(Item.objects.filter(sub_category__category__company__id=company_id)
-                                 .values('id','sku','name'))
-                information['cost_center'] = list(CostCenter.objects.filter(company__id=company_id,
-                                                                            cost_center_project__project_location__in=self.user_locations).values('id','cost_center_name'))
-                if warehouse_id:
-                    # Only items in stock in the warehouse can be counted.
-                    information['available_items'] = available_items(warehouse_id)
-
-            return information
-        except Exception:
-            raise
+        builder = MetadataBuilder(self.request, user_locations=self.user_locations)
+        warehouse_id = builder.param('warehouse_id')
+        if builder.wants('static'):
+            builder.add_companies(self.user_companies)
+            builder.add_choices('physical_count_status', PhysicalCount.STATUS)
+        if builder.wants('warehouses'):
+            builder.add_warehouse()
+        if builder.wants('items'):
+            builder.add_item(queryset=Item.objects.filter(
+                sub_category__category__company__id=builder.require_company()))
+        if builder.wants('cost_center'):
+            builder.add_cost_center(key='cost_center')
+        if builder.wants('available_items') and warehouse_id:
+            # Only items in stock in the warehouse can be counted.
+            builder.add_rows('available_items', available_items(warehouse_id),
+                             search_fields=['sku', 'name'])
+        return builder.build()
 
     def fetch_counts(self, params):
         company_id = params.get('company_id')

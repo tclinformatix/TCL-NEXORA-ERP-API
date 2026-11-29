@@ -1,5 +1,7 @@
+from system_manager.utils.metadata_builder import MetadataBuilder
 import logging
 
+from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import viewsets, status as STATUS
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -46,17 +48,17 @@ class WarehouseStockBalanceViewSet(viewsets.ViewSet):
     def utility_information(self, request):
         try:
             user_company,user_companies = self.user_access_service_utils.get_user_company()
-            information = {}
-            company_id = request.query_params.get('company_id')   
-            information['stock_statuses'] = dict(StockStatus.choices)     
-            information['companies'] = CompanyModelSnapshotListSerializer(user_companies, many=True).data
-            if company_id:
-                user_locations = self.user_access_service_utils.get_user_location()[1]
-                information['warehouses'] = list(Warehouse.objects.filter(project__project_type__company__id=company_id,
-                                                                          project__project_location__in=user_locations).values('id','code','name'))
-                information['items'] = list(Item.objects.filter(company__id=company_id).values('id','sku','name'))
-
-            return Response(information, status=STATUS.HTTP_200_OK)
+            builder = MetadataBuilder(request)
+            if builder.wants('static'):
+                builder.add_choices('stock_statuses', StockStatus.choices)
+                builder.add_companies(user_companies)
+            if builder.wants('warehouses'):
+                builder.add_warehouse()
+            if builder.wants('items'):
+                builder.add_item()
+            return Response(builder.build(), status=STATUS.HTTP_200_OK)
+        except DjangoValidationError as e:
+            return Response({'error': e.messages[0] if getattr(e, 'messages', None) else str(e)}, status=400)
         except Exception as e:
             return Response({'error':"Error fetching utility information for warehouse stock balances: " + str(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
@@ -153,20 +155,24 @@ class InventoryStockLedgerViewSet(viewsets.ViewSet):
     def utility_information(self, request):
         try:
             user_company,user_companies = self.user_access_service_utils.get_user_company()
-            information = {}
-            company_id = request.query_params.get('company_id')   
-            information['stock_statuses'] = dict(StockStatus.choices)    
-            information['movement_types'] = dict(StockMovementType.choices) 
-            information['companies'] = CompanyModelSnapshotListSerializer(user_companies, many=True).data
-            if company_id:
-                user_locations = self.user_access_service_utils.get_user_location()[1]
-                information['warehouses'] = list(Warehouse.objects.filter(project__project_type__company__id=company_id,
-                                                                          project__project_location__in=user_locations).values('id','code','name'))
-                information['items'] = list(Item.objects.filter(company__id=company_id).values('id','sku','name'))
-                information['grns'] = list(GoodsReceiptNote.objects.filter(purchase_order__requisition__requisition_no__project__project_type__company__id=company_id,
-                                                                           purchase_order__requisition__requisition_no__project__project_location__in=user_locations).values('id','grn_no'))
-
-            return Response(information, status=STATUS.HTTP_200_OK)
+            builder = MetadataBuilder(request)
+            if builder.wants('static'):
+                builder.add_choices('stock_statuses', StockStatus.choices)
+                builder.add_choices('movement_types', StockMovementType.choices)
+                builder.add_companies(user_companies)
+            if builder.wants('warehouses'):
+                builder.add_warehouse()
+            if builder.wants('items'):
+                builder.add_item()
+            if builder.wants('grns'):
+                company_id = builder.require_company()
+                builder.add_list('grns', GoodsReceiptNote.objects.filter(
+                    purchase_order__requisition__requisition_no__project__project_type__company__id=company_id,
+                    purchase_order__requisition__requisition_no__project__project_location__in=builder.user_locations,
+                ).order_by('-created_at'), ['id', 'grn_no'], ['grn_no'])
+            return Response(builder.build(), status=STATUS.HTTP_200_OK)
+        except DjangoValidationError as e:
+            return Response({'error': e.messages[0] if getattr(e, 'messages', None) else str(e)}, status=400)
         except Exception as e:
             return Response({'error':"Error fetching utility information for warehouse stock balances: " + str(e)}, status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 

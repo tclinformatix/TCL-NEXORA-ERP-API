@@ -6,6 +6,7 @@ Follows the same pattern as GRNUtils / QCUtils. Lifecycle actions delegate to
 MaterialIssueService.
 """
 
+from system_manager.utils.metadata_builder import MetadataBuilder
 import logging
 from decimal import Decimal
 
@@ -86,65 +87,61 @@ class MaterialIssueUtils:
         return None
 
     def _utility_information(self):
-        from inventory_management.warehouse_management.models import Warehouse
         from project_management.models import Project
         from cost_center.models import CostCenter
 
-        information = {'material_issue_status': dict(MaterialIssueStatus.choices)}
-        information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-        company_id = self.request.query_params.get('company_id')
-        project_code = self.request.query_params.get('project_code')
-        warehouse_id = self.request.query_params.get('warehouse_id')
-        requisition_id = self.request.query_params.get('requisition_id')
-        item_id=self.request.query_params.get('item_id')
+        builder = MetadataBuilder(self.request, user_locations=self.user_locations)
+        project_code = builder.param('project_code')
+        warehouse_id = builder.param('warehouse_id')
+        requisition_id = builder.param('requisition_id')
 
-        if company_id:
-            information['uom'] = list(UnitOfMeasure.objects.filter(company__id=company_id).values('id','name','symbol'))
-            information['projects'] = list(
-                Project.objects.filter(
-                    project_type__company__id=company_id
-                ).values('project_code', 'project_name')
+        if builder.wants('static'):
+            builder.add_choices('material_issue_status', MaterialIssueStatus.choices)
+            builder.add_companies(self.user_companies)
+        if builder.wants('uom'):
+            builder.add_unit_of_measure(key='uom')
+        if builder.wants('projects'):
+            builder.add_list('projects', Project.objects.filter(
+                project_type__company__id=builder.require_company()).order_by('project_name'),
+                ['project_code', 'project_name'], ['project_code', 'project_name'],
+                search_param='project_search')
+        if builder.wants('items'):
+            builder.add_item(queryset=Item.objects.filter(
+                sub_category__category__company__id=builder.require_company()))
+        if builder.wants('batch'):
+            builder.add_batch()
+        if project_code:
+            if builder.wants('requisitions'):
+                builder.add_list('requisitions', Requisition.objects.filter(
+                    project__project_type__company__id=builder.require_company(),
+                    project__project_code=project_code,
+                    requisition_status='APPROVED').order_by('-requisition_no'),
+                    ['id', 'requisition_no'], ['requisition_no'])
+            if builder.wants('warehouses'):
+                builder.add_warehouse(location_scoped=False, project_code=project_code)
+            if builder.wants('cost_centers'):
+                builder.add_list('cost_centers', CostCenter.objects.filter(
+                    cost_center_project__project_type__company__id=builder.require_company(),
+                    cost_center_project__project_code=project_code).order_by('cost_center_name'),
+                    ['id', 'cost_center_name'], ['cost_center_name'],
+                    search_param='cost_center_search')
+        if builder.wants('requisition_lines') and requisition_id:
+            # From-requisition issues cover BUDGETED (BOQ) items only. General items are
+            # issued free-form (they live in stock once received). Document lines: unpaginated.
+            lines = RequisitionLineItem.objects.filter(
+                requisition__id=requisition_id,
+                requisition_item_type='BUDGETED_BOQ_ITEMS',
             )
-            information['items'] = list(Item.objects.filter(sub_category__category__company__id=company_id).values('id','sku','name'))
-            if item_id:
-                information['batch'] = [{'id':item.id,'item':item.item.name,'batch_number':item.batch_number} for item in Batch.objects.select_related('item').filter(company__id=company_id,
-                                                                                                                                                                      item__id=item_id)]
-            if project_code:
-                information['requisitions'] = list(Requisition.objects.filter(project__project_type__company__id=company_id,
-                                                                              project__project_code=project_code,
-                                                                              requisition_status='APPROVED').values('id','requisition_no'))
-                information['warehouses'] = list(
-                    Warehouse.objects.filter(
-                        project__project_type__company__id=company_id,
-                        project__project_code=project_code
-                    ).values('id', 'code', 'name')
-                )
-                information['cost_centers'] = list(
-                    CostCenter.objects.filter(
-                        cost_center_project__project_type__company__id=company_id,
-                        cost_center_project__project_code=project_code
-                    ).values('id', 'cost_center_name')
-                )
-            if requisition_id:
-                # From-requisition issues cover BUDGETED (BOQ) items only. General items are
-                # issued free-form (they live in stock once received), so they are not offered
-                # here — keeps the requisition picker aligned with what the seeder creates.
-                lines = RequisitionLineItem.objects.filter(
-                    requisition__id=requisition_id,
-                    requisition_item_type='BUDGETED_BOQ_ITEMS',
-                )
-                information['requisition_lines'] = LineItemListSerializer(lines,many=True).data
-                # Per-line issue availability: pending-issue plus live AVAILABLE stock in the
-                # chosen warehouse (budgeted issuable is budget-driven = pending).
-                information['requisition_line_availability'] = [
-                    self._line_issue_availability(l, warehouse_id)
-                    for l in lines.select_related('requisition_item')
-                ]
-            if warehouse_id:
-                information['bin_locations'] = list(BinLocation.objects.filter(warehouse__project__project_type__company__id=company_id,
-                                                                               warehouse__id=warehouse_id)
-                                                .values('id','code','name'))
-        return information
+            builder.add_value('requisition_lines', LineItemListSerializer(lines, many=True).data)
+            # Per-line issue availability: pending-issue plus live AVAILABLE stock in the
+            # chosen warehouse (budgeted issuable is budget-driven = pending).
+            builder.add_value('requisition_line_availability', [
+                self._line_issue_availability(l, warehouse_id)
+                for l in lines.select_related('requisition_item')
+            ])
+        if builder.wants('bin_locations') and warehouse_id:
+            builder.add_bin_location(key='bin_locations')
+        return builder.build()
 
     def _line_issue_availability(self, req_line, warehouse_id):
         """Issue availability for a requisition line: pending-issue, live AVAILABLE stock in the

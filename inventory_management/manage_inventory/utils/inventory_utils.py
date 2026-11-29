@@ -28,6 +28,7 @@ from ..serializers import (
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from system_manager.utils.pagination_utils import Pagination
 from system_manager.utils.system_manager_utils import SystemManager
+from system_manager.utils.metadata_builder import MetadataBuilder
 from django.db.models import Q
 from snapshot.serializers import CompanyModelSnapshotListSerializer
 logger = logging.getLogger(__name__)
@@ -48,27 +49,19 @@ class InventoryUtils:
         return UserHandler(self.request)
     
     def _item_category_utility_information(self):
-        try:
-            information = {}
-            company_id = self.request.query_params.get('company_id')
-            information['valuation_method'] = dict(ValuationMethods.choices)
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            if company_id:
-                config = CompanyAccountingConfig.objects.filter(company__id=company_id).first()
-                if config:
-                    if config.coa_type == 'SINGLE':
-                        information['accounts'] = list(Account.objects.filter(company__id=company_id,coa_entity_type='').values('id','code','name'))
-                    else:
-                        information['accounts'] = list(Account.objects.filter(company__id=company_id).values('id','code','name'))
-                else:
-                    information['accounts'] = [{'id':'-1','code':'N/A','name':'No Accounting Configuration Set'}]
-
-                information['item_categories'] = list(ItemCategory.objects.filter(company__id=company_id).values('id','code','name'))
-                information['item_sub_categories'] = list(ItemSubCategory.objects.filter(category__company__id=company_id).values('id','name','code'))
-            return information
-        except Exception:
-            raise
-    
+        builder = MetadataBuilder(self.request)
+        if builder.wants("static"):
+            builder.add_choices("valuation_method", ValuationMethods.choices)
+            builder.add_companies(self.user_companies)
+        if builder.wants("accounts"):
+            builder.add_account(key="accounts")
+        if builder.wants("item_categories"):
+            builder.add_list("item_categories",
+                             ItemCategory.objects.filter(company__id=builder.require_company()).order_by("name"),
+                             ["id", "code", "name"], ["code", "name"])
+        if builder.wants("item_sub_categories"):
+            builder.add_item_sub_category()
+        return builder.build()
 
     def _get_company(self):
         """Get user's company from request"""
@@ -78,28 +71,23 @@ class InventoryUtils:
         return company
 
     def _uom_utility_information(self):
-        try:
-            information = {}
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            return information
-        except Exception:
-            raise
+        builder = MetadataBuilder(self.request)
+        if builder.wants("static"):
+            builder.add_companies(self.user_companies)
+        return builder.build()
 
     def _uom_conversion_utility_information(self):
-        try:
-            information = {}
-            company_id = self.request.query_params.get('company_id')
-            information['conversion_type'] = dict(ConversionType.choices)
-            information['variable_types'] = dict(VariableType.choices)
-            information['operator_types'] = dict(OperatorType.choices)
-            information['allowed_functions'] = dict(AllowedFunctionType.choices)
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies, many=True).data
-            if company_id:
-                information['uom'] = list(UnitOfMeasure.objects.filter(company__id=company_id).values('id', 'name', 'symbol'))
-            return information
-        except Exception:
-            raise
-    
+        builder = MetadataBuilder(self.request)
+        if builder.wants("static"):
+            builder.add_choices("conversion_type", ConversionType.choices)
+            builder.add_choices("variable_types", VariableType.choices)
+            builder.add_choices("operator_types", OperatorType.choices)
+            builder.add_choices("allowed_functions", AllowedFunctionType.choices)
+            builder.add_companies(self.user_companies)
+        if builder.wants("uom"):
+            builder.add_unit_of_measure(key="uom")
+        return builder.build()
+
     def get_uoms(self):
         """Get all UOMs for a company with optional filters"""
         
@@ -318,17 +306,16 @@ class InventoryUtils:
         return True, f"Category '{category.name}' {status} successfully."
     
     def _item_sub_category_utility_information(self):
-        try:
-            informations = {}
-            company_id = self.request.query_params.get('company_id')
-            informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            if company_id:
-                informations['item_categories'] = list(ItemCategory.objects.filter(company__id=company_id).values('id','code','name'))
-                informations['item_sub_categories'] = list(ItemSubCategory.objects.filter(category__company__id=company_id).values('id','name'))
-            return informations
-        except Exception:
-            raise
-
+        builder = MetadataBuilder(self.request)
+        if builder.wants("static"):
+            builder.add_companies(self.user_companies)
+        if builder.wants("item_categories"):
+            builder.add_list("item_categories",
+                             ItemCategory.objects.filter(company__id=builder.require_company()).order_by("name"),
+                             ["id", "code", "name"], ["code", "name"])
+        if builder.wants("item_sub_categories"):
+            builder.add_item_sub_category()
+        return builder.build()
 
     def get_subcategories(self):
         """Get all sub-categories for a company with optional filters"""
@@ -419,25 +406,28 @@ class InventoryUtils:
         return True, f"Sub-category '{subcategory_name}' deleted successfully."
     
     def _item_utility_information(self):
-        try:
-            information = {}
-            company_id = self.request.query_params.get('company_id')
-            category_id = self.request.query_params.get('category_id')
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            if company_id:
-                information['valuation_method'] = dict(ValuationMethods.choices)
-                information['categories'] = list(ItemCategory.objects.filter(company__id=company_id).values('id','name','code'))
-                if category_id:
-                    information['sub_categories'] = list(ItemSubCategory.objects.filter(category__company__id=company_id,
-                                                                                        category__id=category_id).values('id','name'))
-                information['uom'] = list(UnitOfMeasure.objects.filter(company__id=company_id).values('id','name','symbol'))
-                information['taxe_codes'] = list(TaxCode.objects.filter(company__id=company_id).values('id','code','name'))
-                information['warehouse'] = list(Warehouse.objects.filter(project__project_type__company__id=company_id).values('id','code','name'))
-                information['supplier'] = list(Supplier.objects.filter(company__id=company_id).values('id','supplier_name'))
-            return information
-        except Exception:
-            raise
-    
+        builder = MetadataBuilder(self.request)
+        if builder.wants("static"):
+            builder.add_choices("valuation_method", ValuationMethods.choices)
+            builder.add_companies(self.user_companies)
+        if builder.wants("categories"):
+            builder.add_list("categories",
+                             ItemCategory.objects.filter(company__id=builder.require_company()).order_by("name"),
+                             ["id", "code", "name"], ["code", "name"])
+        if builder.wants("sub_categories"):
+            builder.add_item_sub_category(key="sub_categories")
+        if builder.wants("uom"):
+            builder.add_unit_of_measure(key="uom")
+        if builder.wants("tax_codes"):
+            builder.add_tax_code()
+        if builder.wants("warehouse"):
+            builder.add_warehouse(key="warehouse", location_scoped=False)
+        if builder.wants("supplier"):
+            builder.add_list("supplier",
+                             Supplier.objects.filter(company__id=builder.require_company()).order_by("supplier_name"),
+                             ["id", "supplier_name"], ["supplier_name"])
+        return builder.build()
+
     def get_items(self):
 
         company_id = self.request.query_params.get('company_id')
@@ -866,12 +856,10 @@ class InventoryUtils:
         return rows
     
     def get_analytics_util(self):
-        try:
-            information = {}
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            return information
-        except Exception:
-            raise
+        builder = MetadataBuilder(self.request)
+        if builder.wants("static"):
+            builder.add_companies(self.user_companies)
+        return builder.build()
 
     def get_low_stock_items(self):
         """Get stock items at/below their minimum level (live AVAILABLE balances)."""
@@ -1124,15 +1112,12 @@ class InventoryUtils:
     # ========================================================================
 
     def get_batch_utils(self):
-        try:
-            information = {}
-            company_id = self.request.query_params.get('company_id')
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            if company_id:
-                information['items'] = list(Item.objects.filter(company__id=company_id).values('id','sku','name'))
-            return information
-        except Exception:
-            raise
+        builder = MetadataBuilder(self.request)
+        if builder.wants("static"):
+            builder.add_companies(self.user_companies)
+        if builder.wants("items"):
+            builder.add_item()
+        return builder.build()
 
     def get_batches(self):
         """List batches for a company with an optional item filter."""
@@ -1199,16 +1184,13 @@ class InventoryUtils:
     # ========================================================================
 
     def get_serial_utils(self):
-        try:
-            information = {}
-            company_id = self.request.query_params.get('company_id')
-            information['status'] = dict(SerialNumber.SerialStatus.choices)
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            if company_id:
-                information['items'] = list(Item.objects.filter(company__id=company_id).values('id','sku','name'))
-            return information
-        except Exception:
-            raise
+        builder = MetadataBuilder(self.request)
+        if builder.wants("static"):
+            builder.add_choices("status", SerialNumber.SerialStatus.choices)
+            builder.add_companies(self.user_companies)
+        if builder.wants("items"):
+            builder.add_item()
+        return builder.build()
 
     def get_serial_numbers(self):
         """List serial numbers for a company with optional item/status filters."""

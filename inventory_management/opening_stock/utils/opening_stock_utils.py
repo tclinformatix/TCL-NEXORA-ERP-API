@@ -5,6 +5,7 @@ Request-scoped CRUD + lifecycle utility class for OpeningStock.
 Follows the GRNUtils / MaterialIssueUtils pattern.
 """
 
+from system_manager.utils.metadata_builder import MetadataBuilder
 import logging
 from decimal import Decimal
 
@@ -79,46 +80,31 @@ class OpeningStockUtils:
         return None
 
     def _utility_information(self):
-        info = {'opening_stock_status': dict(OpeningStockStatus.choices),
-                'companies':CompanyModelSnapshotListSerializer(self.user_companies,many=True).data}
-        
-        company_id = self.request.query_params.get('company_id')
-        project_code = self.request.query_params.get('project_code')
-        ware_house_id = self.request.query_params.get('warehouse_id')
-        item_id = self.request.query_params.get('item_id')
-        if company_id:
-            info['uom'] = list(UnitOfMeasure.objects.filter(company__id=company_id).values('id', 'symbol', 'name'))
-            info['item'] = list(Item.objects.filter(company__id=company_id).values('id', 'sku', 'name','base_uom__id'))
+        builder = MetadataBuilder(self.request, user_locations=self.user_locations)
+        project_code = builder.param('project_code')
+        if builder.wants('static'):
+            builder.add_choices('opening_stock_status', OpeningStockStatus.choices)
+            builder.add_companies(self.user_companies)
+        if builder.wants('uom'):
+            builder.add_unit_of_measure(key='uom')
+        if builder.wants('item'):
+            builder.add_item(key='item', extra_values=['base_uom__id'])
+        if builder.wants('cost_centers'):
             # Cost center is an independent GL-tagging field on the opening entry — it does
             # not gate which warehouses are selectable (that's driven by project below).
-            info['cost_centers'] = list(CostCenter.objects.filter(
-                company__id=company_id
-            ).values('id', 'cost_center_name'))
-            info['projects'] = list(Project.objects.filter(
-                project_type__company__id=company_id,
-                project_location__in=self.user_locations
-            ).values('project_code', 'project_name'))
-            info['accounts'] = self._get_account_list(company_id)
-            if project_code:
-                info['warehouses'] = list(Warehouse.objects.filter(
-                    project__project_type__company__id=company_id,
-                    project__project_location__in=self.user_locations,
-                    project__project_code=project_code
-                ).values('id', 'code', 'name'))
-            if ware_house_id:
-                info['bins'] = list(BinLocation.objects.filter(
-                        warehouse__id=ware_house_id,
-                        warehouse__project__project_type__company__id=company_id,
-                        warehouse__project__project_location__in=self.user_locations
-                    ).values('id', 'code', 'name'))
-            if item_id:
-                info['batch'] = list(Batch.objects.filter(
-                        item__id=item_id,
-                        company__id=company_id
-                    ).values('id', 'batch_number'))
-            
-        return info
-    
+            builder.add_cost_center(key='cost_centers', location_scoped=False)
+        if builder.wants('projects'):
+            builder.add_projects()
+        if builder.wants('accounts'):
+            builder.add_account(key='accounts')
+        if builder.wants('warehouses') and project_code:
+            builder.add_warehouse(project_code=project_code)
+        if builder.wants('bins'):
+            builder.add_bin_location(key='bins')
+        if builder.wants('batch'):
+            builder.add_batch()
+        return builder.build()
+
     def _get_account_list(self,company_id):
         try:
             config = CompanyAccountingConfig.objects.filter(company__id=company_id).first()

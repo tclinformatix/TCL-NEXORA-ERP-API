@@ -135,6 +135,8 @@ class GRNTransportRateTests(GRNWorkflowBase):
         self.assertEqual(missing.status_code, 400)
 
     def test_utils_exposes_the_base_currency(self):
-        response = self.client.get(f"{GRN_URL}/utils/", {"company_id": str(self.company.pk)})
+        response = self.client.get(f"{GRN_URL}/utils/", {
+            "company_id": str(self.company.pk), "base_currency_id": "true",
+        })
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(str(response.data["base_currency_id"]), str(self.currency.pk))

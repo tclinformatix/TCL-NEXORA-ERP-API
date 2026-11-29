@@ -57,7 +57,7 @@ class MaterialReconciliationUtils(_BaseConstructionUtils):
         if boq_line == "true":
             builder.add_boq_lines()
         if item == "true":
-            builder.add_item()
+            builder.add_item("key")
 
         return builder.build()
 

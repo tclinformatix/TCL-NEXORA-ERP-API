@@ -7,6 +7,7 @@ Follows the same pattern as PurchaseOrderUtils and RequisitionUtils.
 Lifecycle actions delegate to GRNApprovalService.
 """
 
+from system_manager.utils.metadata_builder import MetadataBuilder
 import logging
 from decimal import Decimal
 from datetime import datetime, date
@@ -109,81 +110,84 @@ class GRNUtils:
         return company.id if company else None
 
     def _utility_information(self):
-        try:
-            from requisition_management.models import Requisition, RequisitionLineItem
+        from requisition_management.models import Requisition, RequisitionLineItem
+        from accounting.models import CompanyAccountingConfig
 
-            information = {}
-            company_id = self.request.query_params.get('company_id')
-            po_id = self.request.query_params.get('po_id')
-            requisition_id = self.request.query_params.get('requisition_id')
-            warehouse_id = self.request.query_params.get('warehouse_id')
-            information['goods_receipt_note_status'] = dict(GoodsReceiptNoteStatus.choices)
-            information['source_types'] = dict(GoodsReceiptNoteSource.choices)
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            if company_id:
-                information['purchase_orders'] = list(PurchaseOrder.objects.filter(company__id=company_id,status__in=[PurchaseOrderStatusChoices.APPROVED,PurchaseOrderStatusChoices.PARTIALLY_RECEIVED])
-                                                      .values('id','po_no','settlement_mode',
-                                                              'settlement_employee__employee_full_name'))
-                information['warehouse'] = list(Warehouse.objects.filter(project__project_type__company__id=company_id,
-                                                                         project__project_location__in=self.user_locations).values('id','code','name'))
-                information['currency'] = list(Currency.objects.filter(company__id=company_id).values('id','code','name'))
-                # The form defaults the transport currency to the base one (rate 1).
-                from accounting.models import CompanyAccountingConfig
-                information['base_currency_id'] = (
-                    CompanyAccountingConfig.objects.filter(company__id=company_id)
-                    .values_list('currency_id', flat=True).first()
-                )
-                if po_id:
-                    # select_related the shop bill: the GRN modal groups the lines
-                    # by shop and challan for an employee-settled purchase.
-                    information['po_lines'] = POLineItemSerializer(
-                        PurchaseOrderLineItems.objects
-                        .filter(purchase_order__id=po_id)
-                        .select_related('challan__supplier', 'item', 'order_unit'),
-                        many=True,
-                    ).data
+        builder = MetadataBuilder(self.request, user_locations=self.user_locations)
+        po_id = builder.param('po_id')
+        requisition_id = builder.param('requisition_id')
+        warehouse_id = builder.param('warehouse_id')
 
-                # ── Requisition-general receipt picker ─────────────────────────
-                # Requisitions in this company that have GENERAL_ITEMS lines still open to
-                # receive (requisition_quantity > received_quantity).
-                open_general = RequisitionLineItem.objects.filter(
-                    requisition__project__project_type__company__id=company_id,
-                    requisition__project__project_location__in=self.user_locations,
-                    requisition__requisition_status__in=_RECEIVABLE_REQUISITION_STATUSES,
-                    requisition_item_type='GENERAL_ITEMS',
-                ).filter(received_quantity__lt=models.F('requisition_quantity'))
-                information['requisitions_general'] = list(
-                    Requisition.objects.filter(
-                        id__in=open_general.values_list('requisition_id', flat=True)
-                    ).values('id', 'requisition_no')
-                )
+        if builder.wants('static'):
+            builder.add_choices('goods_receipt_note_status', GoodsReceiptNoteStatus.choices)
+            builder.add_choices('source_types', GoodsReceiptNoteSource.choices)
+            builder.add_companies(self.user_companies)
+        if builder.wants('purchase_orders'):
+            builder.add_list('purchase_orders', PurchaseOrder.objects.filter(
+                company__id=builder.require_company(),
+                status__in=[PurchaseOrderStatusChoices.APPROVED, PurchaseOrderStatusChoices.PARTIALLY_RECEIVED],
+            ).order_by('-created_at'),
+                ['id', 'po_no', 'settlement_mode', 'settlement_employee__employee_full_name'], ['po_no'])
+        if builder.wants('warehouse'):
+            builder.add_warehouse(key='warehouse')
+        if builder.wants('currency'):
+            builder.add_currency(key='currency')
+        if builder.wants('base_currency_id'):
+            # The form defaults the transport currency to the base one (rate 1).
+            builder.add_value('base_currency_id', (
+                CompanyAccountingConfig.objects.filter(company__id=builder.require_company())
+                .values_list('currency_id', flat=True).first()
+            ))
+        if builder.wants('po_lines') and po_id:
+            # select_related the shop bill: the GRN modal groups the lines
+            # by shop and challan for an employee-settled purchase. Document lines: unpaginated.
+            builder.add_value('po_lines', POLineItemSerializer(
+                PurchaseOrderLineItems.objects
+                .filter(purchase_order__id=po_id)
+                .select_related('challan__supplier', 'item', 'order_unit'),
+                many=True,
+            ).data)
+            # The chosen PO's settlement details, so the form needn't page through the PO list.
+            builder.add_value('po_header', PurchaseOrder.objects.filter(pk=po_id).values(
+                'id', 'po_no', 'settlement_mode', 'settlement_employee__employee_full_name').first())
 
-                if requisition_id:
-                    lines = open_general.filter(
-                        requisition_id=requisition_id
-                    ).select_related('requisition_item')
-                    information['requisition_general_lines'] = [
-                        {
-                            'requisition_line_id': str(l.id),
-                            'item_id': str(l.requisition_item_id),
-                            'item_sku': getattr(l.requisition_item, 'sku', None),
-                            'item_name': getattr(l.requisition_item, 'name', None),
-                            'requisition_quantity': l.requisition_quantity,
-                            'received_quantity': l.received_quantity,
-                            'pending_receive': (l.requisition_quantity or _ZERO) - (l.received_quantity or _ZERO),
-                            # Default the receipt unit cost from the requisition line's own price
-                            # (the requisitioned rate); fall back to the live moving-average if the
-                            # requisition carries no price. Stays editable in the form.
-                            'default_unit_cost': (
-                                l.unit_price if (l.unit_price or _ZERO) > _ZERO
-                                else self._moving_avg_unit_cost(l.requisition_item_id, warehouse_id)
-                            ),
-                        }
-                        for l in lines
-                    ]
-            return information
-        except Exception:
-            raise
+        if builder.wants('requisitions_general') or (builder.wants('requisition_general_lines') and requisition_id):
+            # Requisitions in this company that have GENERAL_ITEMS lines still open to
+            # receive (requisition_quantity > received_quantity).
+            open_general = RequisitionLineItem.objects.filter(
+                requisition__project__project_type__company__id=builder.require_company(),
+                requisition__project__project_location__in=self.user_locations,
+                requisition__requisition_status__in=_RECEIVABLE_REQUISITION_STATUSES,
+                requisition_item_type='GENERAL_ITEMS',
+            ).filter(received_quantity__lt=models.F('requisition_quantity'))
+            if builder.wants('requisitions_general'):
+                builder.add_list('requisitions_general', Requisition.objects.filter(
+                    id__in=open_general.values_list('requisition_id', flat=True)
+                ).order_by('-requisition_no'), ['id', 'requisition_no'], ['requisition_no'])
+            if builder.wants('requisition_general_lines') and requisition_id:
+                lines = open_general.filter(
+                    requisition_id=requisition_id
+                ).select_related('requisition_item')
+                builder.add_value('requisition_general_lines', [
+                    {
+                        'requisition_line_id': str(l.id),
+                        'item_id': str(l.requisition_item_id),
+                        'item_sku': getattr(l.requisition_item, 'sku', None),
+                        'item_name': getattr(l.requisition_item, 'name', None),
+                        'requisition_quantity': l.requisition_quantity,
+                        'received_quantity': l.received_quantity,
+                        'pending_receive': (l.requisition_quantity or _ZERO) - (l.received_quantity or _ZERO),
+                        # Default the receipt unit cost from the requisition line's own price
+                        # (the requisitioned rate); fall back to the live moving-average if the
+                        # requisition carries no price. Stays editable in the form.
+                        'default_unit_cost': (
+                            l.unit_price if (l.unit_price or _ZERO) > _ZERO
+                            else self._moving_avg_unit_cost(l.requisition_item_id, warehouse_id)
+                        ),
+                    }
+                    for l in lines
+                ])
+        return builder.build()
 
     def _moving_avg_unit_cost(self, item_id, warehouse_id):
         """Live moving-average unit cost of AVAILABLE stock — see `GRNCreationService`."""

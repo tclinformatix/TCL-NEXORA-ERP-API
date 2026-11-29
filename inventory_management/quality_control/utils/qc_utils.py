@@ -5,6 +5,7 @@ Request-scoped CRUD + lifecycle utility for QC Inspection, mirroring GRNUtils.
 Lifecycle actions delegate to QCInspectionService.
 """
 
+from system_manager.utils.metadata_builder import MetadataBuilder
 import logging
 
 from django.db import transaction
@@ -59,26 +60,21 @@ class QCUtils:
         return None
     
     def _utility_information(self):
-        try:
-            information = {}
-            company_id = self.request.query_params.get('company_id')
-
-            information['qc_inspection_status'] = dict(QCInspectionStatus.choices)
-            information['qc_inspection_type'] = dict(QCInspectionType.choices)
-            information['qc_line_disposition'] = dict(QCLineDisposition.choices)
-            information['qc_check_list_result'] = dict(QCChecklistResultChoice.choices)
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            if company_id:
-                from inventory_management.manage_material_recieve.utils.grn_creation_service import GRNCreationService
-                information['grn'] = list(GoodsReceiptNote.objects.filter(
-                    GRNCreationService.company_po_grns_q(company_id, self.user_locations),
-                    status=GoodsReceiptNoteStatus.APPROVED).values('id', 'grn_no', 'challan_no'))
-
-            return information
-        except Exception:
-            raise
-
-    # ── Fetch ─────────────────────────────────────────────────────────────────
+        builder = MetadataBuilder(self.request, user_locations=self.user_locations)
+        if builder.wants('static'):
+            builder.add_choices('qc_inspection_status', QCInspectionStatus.choices)
+            builder.add_choices('qc_inspection_type', QCInspectionType.choices)
+            builder.add_choices('qc_line_disposition', QCLineDisposition.choices)
+            builder.add_choices('qc_check_list_result', QCChecklistResultChoice.choices)
+            builder.add_companies(self.user_companies)
+        if builder.wants('grn'):
+            from inventory_management.manage_material_recieve.utils.grn_creation_service import GRNCreationService
+            company_id = builder.require_company()
+            builder.add_list('grn', GoodsReceiptNote.objects.filter(
+                GRNCreationService.company_po_grns_q(company_id, self.user_locations),
+                status=GoodsReceiptNoteStatus.APPROVED).order_by('-created_at'),
+                ['id', 'grn_no', 'challan_no'], ['grn_no', 'challan_no'])
+        return builder.build()
 
     def fetch_inspections(self, params):
         company_id = params.get('company_id')

@@ -1,3 +1,4 @@
+from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import viewsets, status as STATUS
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -44,6 +45,8 @@ class ItemSubCategoryViewSet(viewsets.ViewSet):
         try:
             data = self.inventory_utils._item_sub_category_utility_information()
             return Response(data, status=STATUS.HTTP_200_OK)
+        except DjangoValidationError as e:
+            return Response({'error': e.messages[0] if getattr(e, 'messages', None) else str(e)}, status=400)
         except Exception as e:
             logger.error("Error fetching item sub-categories utility information", exc_info=True)
             return Response(

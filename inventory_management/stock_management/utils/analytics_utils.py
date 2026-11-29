@@ -10,6 +10,7 @@ Read-only reporting over the stock subledger:
 All methods are company-scoped (company_id required).
 """
 
+from system_manager.utils.metadata_builder import MetadataBuilder
 from decimal import Decimal
 from datetime import date, timedelta
 
@@ -78,23 +79,18 @@ class InventoryAnalyticsUtils:
         return company_id
     
     def utils(self):
-        try:
-            information = {}
-            company_id = self.request.query_params.get('company_id')
-            information['stock_statuses'] = dict(StockStatus.choices)
-            information['comapanies'] = CompanyModelSnapshotListSerializer(self.user_companies, many=True).data
-            if company_id:
-                # Same check as every analytic below. The list is the shared
-                # warehouse scope: owned by this company, and in a granted
-                # location unless it has no project (a central store) at all.
-                SystemManager._check_user_company_permission(self.user_companies, company_id)
-                information['warehouses'] = list(
-                    self._scope(company_id).warehouses().order_by('name').values('id', 'code', 'name'))
-            return information
-        except Exception:
-            raise
-
-    # ── 1. Valuation ────────────────────────────────────────────────────────────
+        builder = MetadataBuilder(self.request)
+        if builder.wants('static'):
+            builder.add_choices('stock_statuses', StockStatus.choices)
+            builder.add_companies(self.user_companies)
+        if builder.wants('warehouses'):
+            company_id = builder.require_company()
+            # Same check as every analytic below. The list is the shared
+            # warehouse scope: owned by this company, and in a granted
+            # location unless it has no project (a central store) at all.
+            SystemManager._check_user_company_permission(self.user_companies, company_id)
+            builder.add_warehouse(queryset=self._scope(company_id).warehouses())
+        return builder.build()
 
     def valuation(self, params):
         """On-hand value by item, with category/warehouse/status rollups."""

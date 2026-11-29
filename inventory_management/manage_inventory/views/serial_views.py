@@ -1,3 +1,4 @@
+from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import viewsets, status as STATUS
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -42,6 +43,8 @@ class SerialNumberViewSet(viewsets.ViewSet):
         try:
             data = self.inventory_utils.get_serial_utils()
             return Response(data, status=STATUS.HTTP_200_OK)
+        except DjangoValidationError as e:
+            return Response({'error': e.messages[0] if getattr(e, 'messages', None) else str(e)}, status=400)
         except Exception as e:
             logger.error("Error fetching serial number utils", exc_info=True)
             return Response(

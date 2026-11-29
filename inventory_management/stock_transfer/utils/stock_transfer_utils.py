@@ -5,6 +5,7 @@ Request-scoped CRUD + lifecycle utility class for StockTransfer.
 Follows the same pattern as GRNUtils / MaterialIssueUtils.
 """
 
+from system_manager.utils.metadata_builder import MetadataBuilder
 import logging
 from decimal import Decimal
 
@@ -77,54 +78,43 @@ class StockTransferUtils:
         return None
 
     def _utility_information(self):
-        from inventory_management.warehouse_management.models import Warehouse
-        information = {'stock_transfer_status': dict(StockTransferStatus.choices)}
-        information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-
-        company_id = self.request.query_params.get('company_id')
-        warehouse_id = self.request.query_params.get('warehouse_id')
-        item_id = self.request.query_params.get('item_id')
-        destination_warehouse_id = self.request.query_params.get('destination_warehouse_id')
-        requisition_id = self.request.query_params.get('requisition_id')
-        if company_id:
-            # Warehouses now carry project_id/project_code so the UI can tell a project store
+        builder = MetadataBuilder(self.request, user_locations=self.user_locations)
+        warehouse_id = builder.param('warehouse_id')
+        destination_warehouse_id = builder.param('destination_warehouse_id')
+        requisition_id = builder.param('requisition_id')
+        if builder.wants('static'):
+            builder.add_choices('stock_transfer_status', StockTransferStatus.choices)
+            builder.add_companies(self.user_companies)
+        if builder.wants('warehouses'):
+            # Warehouses carry project_id/project_code so the UI can tell a project store
             # (needs a requisition) from a central/yard store (doesn't) and scope the
             # requisition picker to the destination's project.
-            information['warehouses'] = list(
-                Warehouse.objects.filter(
-                    project__project_type__company__id=company_id,
-                    project__project_location__in=self.user_locations,
-                ).values('id', 'code', 'name', 'project_id', 'project__project_code')
-            )
+            builder.add_warehouse(extra_values=['project_id', 'project__project_code'])
+        if builder.wants('items'):
             if warehouse_id:
                 # Scope the item picker to what is actually on hand in the SOURCE warehouse:
                 # only items with AVAILABLE stock qty>0, each carrying available-to-promise
-                # (Σqty − Σreserved) and the item base UoM — the ledger unit a transfer moves
-                # in. Without a warehouse the header modal doesn't use items, so keep the
-                # cheap company-wide list.
-                information['items'] = self._source_warehouse_items(warehouse_id)
+                # and the item base UoM — the ledger unit a transfer moves in.
+                builder.add_rows('items', self._source_warehouse_items(warehouse_id),
+                                 search_fields=['sku', 'name'], search_param='item_search')
             else:
-                information['items'] = list(
-                    Item.objects.filter(sub_category__category__company__id=company_id)
-                    .values('id', 'sku', 'name')
-                )
-            information['uom'] = list(UnitOfMeasure.objects.filter(company__id=company_id).values('id','symbol','name'))
-            if warehouse_id:
-                information['bin_location'] = list(BinLocation.objects.filter(warehouse__project__project_type__company__id=company_id,
-                                                                              warehouse__project__project_location__in=self.user_locations,
-                                                                              warehouse__id=warehouse_id).values('id','code','name'))
-            if item_id:
-                information['batch'] = list(Batch.objects.filter(company__id=company_id,item__id=item_id).values('id','batch_number'))
-
-            # Approved requisitions that a transfer INTO the chosen destination warehouse can
-            # fulfil: same receiving store (to_store) and still with pending transfer qty.
-            if destination_warehouse_id:
-                information['requisitions'] = self._fulfillable_requisitions(destination_warehouse_id)
-            # Lines (with remaining transfer qty) of a chosen requisition, for the item picker.
-            if requisition_id:
-                information['requisition_lines'] = self._requisition_transfer_lines(requisition_id)
-
-        return information
+                builder.add_item(queryset=Item.objects.filter(
+                    sub_category__category__company__id=builder.require_company()))
+        if builder.wants('uom'):
+            builder.add_unit_of_measure(key='uom')
+        if builder.wants('bin_location'):
+            builder.add_bin_location(key='bin_location')
+        if builder.wants('batch'):
+            builder.add_batch()
+        # Approved requisitions that a transfer INTO the chosen destination warehouse can
+        # fulfil: same receiving store (to_store) and still with pending transfer qty.
+        if builder.wants('requisitions') and destination_warehouse_id:
+            builder.add_rows('requisitions', self._fulfillable_requisitions(destination_warehouse_id),
+                             search_fields=['requisition_no'])
+        # Lines (with remaining transfer qty) of a chosen requisition: document lines, unpaginated.
+        if builder.wants('requisition_lines') and requisition_id:
+            builder.add_value('requisition_lines', self._requisition_transfer_lines(requisition_id))
+        return builder.build()
 
     def _fulfillable_requisitions(self, destination_warehouse_id):
         """

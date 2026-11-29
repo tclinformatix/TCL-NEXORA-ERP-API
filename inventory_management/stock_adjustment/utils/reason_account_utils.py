@@ -9,6 +9,7 @@ A missing mapping is not an error: the journal service falls back to
 ItemCategory.adjustment_account, which is the behaviour that existed before reason codes.
 """
 
+from system_manager.utils.metadata_builder import MetadataBuilder
 import logging
 
 from django.db import transaction
@@ -58,18 +59,17 @@ class StockAdjustmentReasonAccountUtils:
 
     def utility_information(self):
         from accounting.models import Account
-        info = {
-            'companies': CompanyModelSnapshotListSerializer(self.user_companies, many=True).data,
-            'stock_adjustment_reason': dict(StockAdjustmentReason.choices),
-            'loss_reasons': sorted(str(r) for r in LOSS_REASONS),
-            'gain_reasons': sorted(str(r) for r in GAIN_REASONS),
-        }
-        company_id = self.request.query_params.get('company_id')
-        if company_id:
-            info['accounts'] = list(
-                Account.objects.filter(company__id=company_id).values('id', 'code', 'name')
-            )
-        return info
+        builder = MetadataBuilder(self.request)
+        if builder.wants('static'):
+            builder.add_companies(self.user_companies)
+            builder.add_choices('stock_adjustment_reason', StockAdjustmentReason.choices)
+            builder.add_value('loss_reasons', sorted(str(r) for r in LOSS_REASONS))
+            builder.add_value('gain_reasons', sorted(str(r) for r in GAIN_REASONS))
+        if builder.wants('accounts'):
+            builder.add_list('accounts', Account.objects.filter(
+                company__id=builder.require_company()).order_by('code'),
+                ['id', 'code', 'name'], ['code', 'name'])
+        return builder.build()
 
     def fetch(self, params):
         """

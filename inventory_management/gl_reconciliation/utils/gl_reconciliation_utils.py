@@ -6,6 +6,7 @@ Follows the StockAdjustmentUtils / MaterialIssueUtils pattern: the ViewSet stays
 this class resolves the actor and company and shapes the HTTP responses.
 """
 
+from system_manager.utils.metadata_builder import MetadataBuilder
 import logging
 from decimal import Decimal
 
@@ -75,38 +76,28 @@ class GLReconciliationUtils:
     def utility_information(self):
         from accounting.models import FiscalPeriod
         from cost_center.models import CostCenter
-        from inventory_management.warehouse_management.models import Warehouse
 
-        information = {
-            'statuses': dict(ReconciliationStatus.choices),
-            'buckets': dict(VarianceBucket.choices),
-            'routed_document_types': dict(RoutedDocumentType.choices),
-            'comapanies': CompanyModelSnapshotListSerializer(self.user_companies, many=True).data,
-        }
-        company_id = self.request.query_params.get('company_id')
-        if company_id:
-            information['periods'] = list(
-                FiscalPeriod.objects.filter(fiscal_year__company__id=company_id)
-                .order_by('-start_date')
-                .values('id', 'name', 'start_date', 'end_date', 'status')[:36]
-            )
-            information['warehouses'] = list(
-                Warehouse.objects.filter(
-                    project__project_type__company__id=company_id,
-                    project__project_location__in=self.user_locations
-                ).values('id', 'code', 'name')
-            )
+        builder = MetadataBuilder(self.request, user_locations=self.user_locations)
+        if builder.wants('static'):
+            builder.add_choices('statuses', ReconciliationStatus.choices)
+            builder.add_choices('buckets', VarianceBucket.choices)
+            builder.add_choices('routed_document_types', RoutedDocumentType.choices)
+            builder.add_companies(self.user_companies)
+        if builder.wants('periods'):
+            builder.add_list('periods', FiscalPeriod.objects.filter(
+                fiscal_year__company__id=builder.require_company()).order_by('-start_date'),
+                ['id', 'name', 'start_date', 'end_date', 'status'], ['name'])
+        if builder.wants('warehouses'):
+            builder.add_warehouse()
+        if builder.wants('cost_centers'):
             # Needed when a variance is routed to a Stock Adjustment — its journal
             # cannot post without a cost center.
-            information['cost_centers'] = list(
-                CostCenter.objects.filter(
-                    cost_center_type__company__id=company_id,
-                    cost_center_project__project_location__in=self.user_locations
-                ).values('id', 'cost_center_name')
-            )
-        return information
-
-    # ── preview (no document) ──────────────────────────────────────────────────
+            builder.add_list('cost_centers', CostCenter.objects.filter(
+                cost_center_type__company__id=builder.require_company(),
+                cost_center_project__project_location__in=self.user_locations,
+            ).order_by('cost_center_name'), ['id', 'cost_center_name'], ['cost_center_name'],
+                search_param='cost_center_search')
+        return builder.build()
 
     def preview(self, params):
         company_id = self._company_id(params)

@@ -1,3 +1,4 @@
+from system_manager.utils.metadata_builder import MetadataBuilder
 from django.db import transaction
 from django.db.models import Q
 import logging
@@ -29,15 +30,12 @@ class BinLocationUtils:
         return UserHandler(self.request)
 
     def _bin_location_utility_information(self):
-        try:
-            information = {}
-            company_id = self.request.query_params.get('company_id')
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            if company_id:
-                information['warehouse'] = list(Warehouse.objects.filter(project__project_type__company__id=company_id).values('id','code','name'))
-            return information
-        except Exception:
-            raise
+        builder = MetadataBuilder(self.request)
+        if builder.wants('static'):
+            builder.add_companies(self.user_companies)
+        if builder.wants('warehouse'):
+            builder.add_warehouse(key='warehouse', location_scoped=False)
+        return builder.build()
 
     def get_bin_locations(self):
         company_id = self.request.query_params.get('company_id')

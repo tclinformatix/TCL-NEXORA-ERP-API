@@ -5,12 +5,86 @@ from snapshot.models import CompanyModelSnapShot, EmployeeModelSnapshot,Location
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 
 class MetadataBuilder:
-    def __init__(self, request):
+    """
+    Builds the response of a module's ``utils`` endpoint.
+
+    Contract (shared with HRM-API's builder and the frontend dropdown hooks):
+      * ``?static=true``      -> choices and the user's ``companies``.
+      * ``?<key>=true``       -> ``{"<key>": {"count", "next", "results"}}``, paged
+                                 with ``<key>_page`` and searched with ``<key>_search``
+                                 (some older helpers keep a bespoke search param).
+    """
+
+    def __init__(self, request, user_locations=None):
         self.request = request
         self.company_id = None
         self.project_code = None
-        self.user_location,self.user_locations = UserAccessServiceUtils(self.request).get_user_location()
+        if user_locations is None:
+            self.user_location,self.user_locations = UserAccessServiceUtils(self.request).get_user_location()
+        else:
+            self.user_location, self.user_locations = None, user_locations
         self.data = {}
+
+    # ── generic ───────────────────────────────────────────────────────────────
+
+    def param(self, name, default=None):
+        return self.request.query_params.get(name, default)
+
+    def wants(self, flag):
+        """True when the caller asked for ``flag`` (``?<flag>=true``)."""
+        return str(self.request.query_params.get(flag, "")).lower() == "true"
+
+    def add_value(self, key, value):
+        """A non-paginated payload (document lines, computed figures, ids)."""
+        self.data[key] = value
+
+    def add_companies(self, companies, key="companies"):
+        from snapshot.serializers import CompanyModelSnapshotListSerializer
+        self.add_serializer(key, companies, CompanyModelSnapshotListSerializer)
+
+    def _page_number(self, key):
+        try:
+            page = int(self.request.query_params.get(f"{key}_page", 1))
+        except (TypeError, ValueError):
+            page = 1
+        return max(page, 1)
+
+    def _next_url(self, key, page):
+        params = self.request.query_params.copy()
+        params[f"{key}_page"] = page + 1
+        return f"{self.request.build_absolute_uri(self.request.path)}?{params.urlencode()}"
+
+    def add_rows(self, key, rows, search_fields=None, search_param=None, limit=20):
+        """
+        Same envelope and paging as ``add_queryset`` for a list computed in Python
+        (rows that can't be expressed as one queryset, e.g. per-item stock figures).
+        """
+        rows = list(rows)
+        search = self.request.query_params.get(search_param or f"{key}_search")
+        if search and search_fields:
+            words = search.lower().split()
+            rows = [
+                r for r in rows
+                if all(any(w in str(r.get(f) or "").lower() for f in search_fields) for w in words)
+            ]
+        page = self._page_number(key)
+        offset = (page - 1) * limit
+        self.data[key] = {
+            "count": len(rows),
+            "next": self._next_url(key, page) if offset + limit < len(rows) else None,
+            "results": rows[offset:offset + limit],
+        }
+
+    def add_list(self, key, queryset, values, search_fields=None, search_param=None, limit=20):
+        """Paginated ``add_queryset`` whose search param defaults to ``<key>_search``."""
+        self.add_queryset(
+            key=key,
+            queryset=queryset,
+            values=values,
+            search=self.request.query_params.get(search_param or f"{key}_search"),
+            search_fields=search_fields,
+            limit=limit,
+        )
 
     def fetch_user_location_ids(self):
         return [loc.reference_id for loc in self.user_locations]
@@ -81,32 +155,40 @@ class MetadataBuilder:
             key=key,
             queryset=Currency.objects.filter(company__id=self.company_id),
             values=["id","code","symbol","name"],
-            search=self.request.query_params.get("currenct_search"),
+            search=self.request.query_params.get("currency_search") or self.request.query_params.get("currenct_search"),
             search_fields=["code","symbol","name"],
             limit=20
         )
 
-    def add_cost_center(self,key="cost_center"):
+    def add_cost_center(self,key="cost_center",location_scoped=True,project_code=None):
         from cost_center.models import CostCenter
         self.require_company()
+        queryset = CostCenter.objects.filter(company__id=self.company_id)
+        if location_scoped:
+            queryset = queryset.filter(cost_center_project__project_location__in=self.user_locations)
+        project_code = project_code or self.request.query_params.get("cost_center_project_code")
+        if project_code:
+            queryset = queryset.filter(cost_center_project__project_code=project_code)
         self.add_queryset(
             key=key,
-            queryset=CostCenter.objects.filter(company__id=self.company_id,
-                                               cost_center_project__project_location__in=self.user_locations),
+            queryset=queryset.distinct().order_by("cost_center_name"),
             values=["id","cost_center_name"],
             search=self.request.query_params.get("cost_center_search"),
             search_fields=["cost_center_name"],
             limit=20
         )
 
-    def add_employees(self, key="employees"):
+    def add_employees(self, key="employees", location_scoped=True, active_only=True):
         self.require_company()
         company = CompanyModelSnapShot.objects.get(pk=self.company_id)
+        queryset = EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id)
+        if active_only:
+            queryset = queryset.filter(employee_status='Active')
+        if location_scoped:
+            queryset = queryset.filter(working_location_id__in=self.fetch_user_location_ids())
         self.add_queryset(
             key=key,
-            queryset=EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id,
-                                                          employee_status='Active',
-                                                          working_location_id__in=self.fetch_user_location_ids()),
+            queryset=queryset.order_by("employee_full_name"),
             values=["employee_id", "employee_full_name"],
             search=self.request.query_params.get("employee_search"),
             search_fields=["employee_id", "employee_full_name"],
@@ -202,17 +284,18 @@ class MetadataBuilder:
             limit=20
         )
 
-    def add_item(self,key="key"):
+    def add_item(self,key="items",queryset=None,extra_values=None):
         from inventory_management.models import Item
         self.require_company()
-        queryset = Item.objects.filter(company__id=self.company_id)
+        if queryset is None:
+            queryset = Item.objects.filter(company__id=self.company_id)
         sub_category_id = self.request.query_params.get("sub_category_id")
         if sub_category_id:
             queryset = queryset.filter(sub_category__id=sub_category_id)
         self.add_queryset(
             key=key,
-            queryset=Item.objects.filter(company__id=self.company_id),
-            values=["id","sku","name"],
+            queryset=queryset.order_by("name"),
+            values=["id","sku","name",*(extra_values or [])],
             search=self.request.query_params.get("item_search"),
             search_fields=["sku","name"],
             limit=20
@@ -306,7 +389,7 @@ class MetadataBuilder:
         self.require_company()
         self.add_queryset(
             key=key,
-            queryset=UnitOfMeasure.objects.filter(company__id=self.company_id),
+            queryset=UnitOfMeasure.objects.filter(company__id=self.company_id).order_by("name"),
             values=["id","symbol","name"],
             search=self.request.query_params.get("uom_search"),
             search_fields=["symbol","name"],
@@ -447,13 +530,13 @@ class MetadataBuilder:
             limit=20
         )
 
-    def add_bank_account(self,key="bank_account"):
+    def add_bank_account(self,key="bank_account",extra_values=None):
         from accounting.bank_management.models import BankAccount
         self.require_company()
         self.add_queryset(
             key=key,
-            queryset=BankAccount.objects.filter(company__id=self.company_id),
-            values=["id","account_number","account_name"],
+            queryset=BankAccount.objects.filter(company__id=self.company_id).order_by("account_name"),
+            values=["id","account_number","account_name",*(extra_values or [])],
             search=self.request.query_params.get("bank_account_search"),
             search_fields=["account_number","account_name"],
             limit=20
@@ -475,12 +558,13 @@ class MetadataBuilder:
         from accounting.models import Account,CompanyAccountingConfig
         self.require_company()
         company_accounting_config = CompanyAccountingConfig.objects.filter(company__id=self.company_id).first()
-        if company_accounting_config.coa_type == 'SINGLE':
+        coa_type = getattr(company_accounting_config, "coa_type", None)
+        if coa_type == 'SINGLE':
             queryset = Account.objects.filter(company__id=self.company_id,coa_entity_type='')
-        elif company_accounting_config.coa_type == 'MULTIPLE':
+        elif coa_type == 'MULTIPLE':
             queryset = Account.objects.filter(company__id=self.company_id)
         else:
-            queryset = []
+            queryset = Account.objects.none()
         
         self.add_queryset(
             key=key,
@@ -495,12 +579,13 @@ class MetadataBuilder:
         from accounting.models import Account,CompanyAccountingConfig
         self.require_company()
         company_accounting_config = CompanyAccountingConfig.objects.filter(company__id=self.company_id).first()
-        if company_accounting_config.coa_type == 'SINGLE':
+        coa_type = getattr(company_accounting_config, "coa_type", None)
+        if coa_type == 'SINGLE':
             queryset = Account.objects.filter(company__id=self.company_id,coa_entity_type='',parent=None)
-        elif company_accounting_config.coa_type == 'MULTIPLE':
+        elif coa_type == 'MULTIPLE':
             queryset = Account.objects.filter(company__id=self.company_id,parent = None)
         else:
-            queryset = []
+            queryset = Account.objects.none()
 
         self.add_queryset(
             key=key,
@@ -624,7 +709,7 @@ class MetadataBuilder:
         self.require_company()
         self.add_queryset(
             key=key,
-            queryset=ItemCategory.objects.filter(company__id=self.company_id),
+            queryset=ItemCategory.objects.filter(company__id=self.company_id).order_by("name"),
             values=["id","code","name"],
             search=self.request.query_params.get("item_category_search"),
             search_fields=["code","name"],
@@ -701,6 +786,80 @@ class MetadataBuilder:
                     bucket = self.data.setdefault(key, {"results": [], "count": 0})
                     bucket["results"].extend(hrm_rows)
                     bucket["count"] = bucket.get("count", 0) + len(hrm_rows)
+
+    # ── inventory ─────────────────────────────────────────────────────────────
+
+    def add_warehouse(self, key="warehouses", queryset=None, location_scoped=True,
+                      project_code=None, extra_values=None):
+        from inventory_management.warehouse_management.models import Warehouse
+        self.require_company()
+        if queryset is None:
+            queryset = Warehouse.objects.filter(project__project_type__company__id=self.company_id)
+            if location_scoped:
+                queryset = queryset.filter(project__project_location__in=self.user_locations)
+        if project_code:
+            queryset = queryset.filter(project__project_code=project_code)
+        self.add_list(
+            key=key,
+            queryset=queryset.order_by("name"),
+            values=["id", "code", "name", *(extra_values or [])],
+            search_fields=["code", "name"],
+        )
+
+    def add_bin_location(self, key="bin_locations", warehouse_id=None):
+        from inventory_management.warehouse_management.models import BinLocation
+        self.require_company()
+        warehouse_id = warehouse_id or self.param("warehouse_id")
+        queryset = BinLocation.objects.filter(warehouse__project__project_type__company__id=self.company_id)
+        if warehouse_id:
+            queryset = queryset.filter(warehouse__id=warehouse_id)
+        self.add_list(
+            key=key,
+            queryset=queryset.order_by("code"),
+            values=["id", "code", "name"],
+            search_fields=["code", "name"],
+        )
+
+    def add_batch(self, key="batch", item_id=None):
+        from inventory_management.models import Batch
+        from django.db.models import F
+        self.require_company()
+        item_id = item_id or self.param("item_id")
+        queryset = Batch.objects.filter(company__id=self.company_id)
+        if item_id:
+            queryset = queryset.filter(item__id=item_id)
+        self.add_list(
+            key=key,
+            queryset=queryset.annotate(item_name=F("item__name")).order_by("batch_number"),
+            values=["id", "batch_number", "item_name"],
+            search_fields=["batch_number"],
+        )
+
+    def add_item_sub_category(self, key="item_sub_categories", category_id=None):
+        from inventory_management.models import ItemSubCategory
+        self.require_company()
+        category_id = category_id or self.param("category_id")
+        queryset = ItemSubCategory.objects.filter(category__company__id=self.company_id)
+        if category_id:
+            queryset = queryset.filter(category__id=category_id)
+        self.add_list(
+            key=key,
+            queryset=queryset.order_by("name"),
+            values=["id", "code", "name", "category_id"],
+            search_fields=["code", "name"],
+        )
+
+    def add_tax_code(self, key="tax_codes", queryset=None):
+        from accounting.tax_management.models import TaxCode
+        self.require_company()
+        if queryset is None:
+            queryset = TaxCode.objects.filter(company__id=self.company_id)
+        self.add_list(
+            key=key,
+            queryset=queryset.order_by("code"),
+            values=["id", "code", "name"],
+            search_fields=["code", "name"],
+        )
 
     def build(self):
         return self.data
