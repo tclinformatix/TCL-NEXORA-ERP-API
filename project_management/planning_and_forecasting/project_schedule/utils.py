@@ -8,6 +8,7 @@ from snapshot.models import CompanyModelSnapShot
 from audit.mixins import AuditLogMixin
 from system_manager.utils.pagination_utils import Pagination
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from system_manager.utils.metadata_builder import MetadataBuilder
 from system_manager.utils.system_manager_utils import SystemManager
 
 from project_management.models import Project
@@ -62,24 +63,31 @@ class ProjectScheduleUtils:
         return self.audit_logger._get_changes(old_data=old, new_data=new)
     
     def utils(self):
-        try:
-            information = {}
-            project_code = self.request.query_params.get('project')
-            project_schedule_id = self.request.query_params.get('project_schedule_id')
-            information['status'] = dict(ProjectSchedule.SCHEDULE_STATUS_CHOICES)
-            information['dependency_type'] = dict(TaskDependency.DEPENDENCY_TYPE_CHOICES)
-            information['milestone_type'] = dict(Milestone.MILESTONE_TYPE_CHOICES)
-            information['task_type_choice'] = dict(ScheduleTask.TASK_TYPE_CHOICES)
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_company).data
-            if project_code:
-                company = Project.objects.get(project_code=project_code).project_type.company
-                information['calendars'] = list(Calendar.objects.filter(company=company).values('id','name'))
-                information['programs'] = list(Program.objects.filter(company=company).values('id','code','name'))
-            if project_schedule_id:
-                information['schedule_task'] = list(ScheduleTask.objects.filter(schedule__id=project_schedule_id).values('id','task_name'))
-            return information
-        except Exception:
-            raise
+        """
+        MetadataBuilder contract: ``?static=true`` -> choices and ``companies``;
+        ``?calendars=true`` / ``?programs=true`` -> the company of ``?project=<code>``
+        (or ``company_id``), paged; ``?schedule_task=true`` needs ``project_schedule_id``.
+        """
+        builder = MetadataBuilder(self.request)
+        if builder.wants('static'):
+            builder.add_choices('status', ProjectSchedule.SCHEDULE_STATUS_CHOICES)
+            builder.add_choices('dependency_type', TaskDependency.DEPENDENCY_TYPE_CHOICES)
+            builder.add_choices('milestone_type', Milestone.MILESTONE_TYPE_CHOICES)
+            builder.add_choices('task_type_choice', ScheduleTask.TASK_TYPE_CHOICES)
+            builder.add_value('companies', CompanyModelSnapshotListSerializer(self.user_company).data)
+        if builder.wants('calendars'):
+            builder.add_list('calendars', Calendar.objects.filter(company__id=builder.require_project_company()).order_by('name'),
+                             ['id', 'name'], ['name'])
+        if builder.wants('programs'):
+            builder.add_list('programs', Program.objects.filter(company__id=builder.require_project_company()).order_by('name'),
+                             ['id', 'code', 'name'], ['code', 'name'])
+        if builder.wants('schedule_task'):
+            builder.add_list('schedule_task',
+                             ScheduleTask.objects.filter(
+                                 schedule__id=builder.required_param('project_schedule_id', 'Project schedule'))
+                             .order_by('wbs_code', 'task_name'),
+                             ['id', 'task_name'], ['task_name', 'wbs_code'])
+        return builder.build()
 
     # ---------------- CRUD ----------------
     def fetch_project_schedules(self):

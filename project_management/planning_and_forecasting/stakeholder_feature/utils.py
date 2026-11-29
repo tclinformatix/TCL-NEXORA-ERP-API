@@ -16,6 +16,7 @@ from django.utils.timezone import now
 from audit.mixins import AuditLogMixin
 from system_manager.utils.pagination_utils import Pagination
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from system_manager.utils.metadata_builder import MetadataBuilder
 from system_manager.utils.system_manager_utils import SystemManager
 from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval,NOTIFICATION_APPROVAL_LINK_DICT
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
@@ -157,25 +158,26 @@ class StakeholderUtils(_BaseStakeholderUtils):
         return stakeholder
     
     def utils(self):
-        try:
-            information = {}
-            project_code = self.request.query_params.get('project')
-            information['stakeholder_kind'] = dict(STAKEHOLDER_KIND_CHOICES)
-            information['stakeholder_role'] = dict(STAKEHOLDER_ROLE_CHOICES)
-            information['stakeholder_influence'] = dict(INFLUENCE_INTEREST_CHOICES)
-            information['stakeholder_interest'] = dict(INFLUENCE_INTEREST_CHOICES)
-            information['stakeholder_engagement'] = dict(ENGAGEMENT_CHOICES)
-            information['stakeholder_sentiment'] = dict(SENTIMENT_CHOICES)
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            if project_code:
-                company = Project.objects.get(project_code=project_code).project_type.company
-                information['employee'] = list(EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id).values('employee_id','employee_full_name'))
-                information['portfolio'] = list(Portfolio.objects.filter(company=company).values('id','code','name'))
-                information['program'] = list(Program.objects.filter(company=company).values('id','code','name'))
-
-            return information
-        except Exception:
-            raise
+        """MetadataBuilder contract: ``?static=true`` / ``?employee=true`` / ``?portfolio=true`` / ``?program=true`` (company of ``?project=<code>``)."""
+        builder = MetadataBuilder(self.request)
+        if builder.wants('static'):
+            builder.add_choices('stakeholder_kind', STAKEHOLDER_KIND_CHOICES)
+            builder.add_choices('stakeholder_role', STAKEHOLDER_ROLE_CHOICES)
+            builder.add_choices('stakeholder_influence', INFLUENCE_INTEREST_CHOICES)
+            builder.add_choices('stakeholder_interest', INFLUENCE_INTEREST_CHOICES)
+            builder.add_choices('stakeholder_engagement', ENGAGEMENT_CHOICES)
+            builder.add_choices('stakeholder_sentiment', SENTIMENT_CHOICES)
+            builder.add_companies(self.user_companies)
+        if builder.wants('employee'):
+            builder.require_project_company('project')
+            builder.add_employees('employee', location_scoped=False, active_only=False)
+        if builder.wants('portfolio'):
+            builder.add_list('portfolio', Portfolio.objects.filter(company__id=builder.require_project_company('project')).order_by('name'),
+                             ['id', 'code', 'name'], ['code', 'name'])
+        if builder.wants('program'):
+            builder.add_list('program', Program.objects.filter(company__id=builder.require_project_company('project')).order_by('name'),
+                             ['id', 'code', 'name'], ['code', 'name'])
+        return builder.build()
 
     def fetch(self):
         qs = (Stakeholder.objects.select_related('company', 'employee', 'project')
@@ -639,20 +641,20 @@ class MeetingUtils(_BaseStakeholderUtils):
         return obj
     
     def utils(self):
-        try:
-            information = {}
-            project_code = self.request.query_params.get('project')
-            information['meeting_type'] = dict(MEETING_TYPE_CHOICES)
-            information['meeting_status'] = dict(MEETING_STATUS_CHOICES)
-            information['risk_level'] = dict(RISK_LEVEL_CHOICES)
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            if project_code:
-                company = Project.objects.get(project_code=project_code).project_type.company
-                information['portfolio'] = list(Portfolio.objects.filter(company=company).values('id','code','name'))
-                information['program'] = list(Program.objects.filter(company=company).values('id','code','name'))
-            return information
-        except Exception:
-            raise
+        """MetadataBuilder contract: ``?static=true`` / ``?portfolio=true`` / ``?program=true`` (company of ``?project=<code>``)."""
+        builder = MetadataBuilder(self.request)
+        if builder.wants('static'):
+            builder.add_choices('meeting_type', MEETING_TYPE_CHOICES)
+            builder.add_choices('meeting_status', MEETING_STATUS_CHOICES)
+            builder.add_choices('risk_level', RISK_LEVEL_CHOICES)
+            builder.add_companies(self.user_companies)
+        if builder.wants('portfolio'):
+            builder.add_list('portfolio', Portfolio.objects.filter(company__id=builder.require_project_company('project')).order_by('name'),
+                             ['id', 'code', 'name'], ['code', 'name'])
+        if builder.wants('program'):
+            builder.add_list('program', Program.objects.filter(company__id=builder.require_project_company('project')).order_by('name'),
+                             ['id', 'code', 'name'], ['code', 'name'])
+        return builder.build()
 
     def fetch(self):
         qs = (Meeting.objects.select_related('company', 'project', 'organizer')
@@ -780,17 +782,15 @@ class MeetingActionItemUtils(_BaseStakeholderUtils):
         return meeting
     
     def utils(self):
-        try:
-            information = {}
-            project_code = self.request.query_params.get('project')
-            information['action_item_status'] = dict(ACTION_ITEM_STATUS_CHOICES)
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            if project_code:
-                company = Project.objects.get(project_code=project_code).project_type.company
-                information['employee'] = list(EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id).values('employee_id','employee_full_name'))
-            return information
-        except Exception:
-            raise
+        """MetadataBuilder contract: ``?static=true`` / ``?employee=true`` (company of ``?project=<code>``)."""
+        builder = MetadataBuilder(self.request)
+        if builder.wants('static'):
+            builder.add_choices('action_item_status', ACTION_ITEM_STATUS_CHOICES)
+            builder.add_companies(self.user_companies)
+        if builder.wants('employee'):
+            builder.require_project_company('project')
+            builder.add_employees('employee', location_scoped=False, active_only=False)
+        return builder.build()
 
     def _get(self, item_id):
         obj = (MeetingActionItem.objects.select_related('meeting__company', 'owner', 'linked_risk', 'linked_issue')
@@ -857,20 +857,17 @@ class DecisionLogUtils(_BaseStakeholderUtils):
         return obj
     
     def utils(self):
-        try:
-            information = {}
-            project_code = self.request.query_params.get('project')
-            information['decision_type_choice'] = dict(DECISION_TYPE_CHOICES)
-            information['decision_status_choice'] = dict(DECISION_STATUS_CHOICES)
-            information['risk_level'] = dict(RISK_LEVEL_CHOICES)
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            if project_code:
-                company = Project.objects.get(project_code=project_code).project_type.company
-                information['meetings'] = list(Meeting.objects.filter(company=company)
-                                               .values('id','title'))
-            return information
-        except Exception:
-            raise
+        """MetadataBuilder contract: ``?static=true`` / ``?meetings=true`` (company of ``?project=<code>``)."""
+        builder = MetadataBuilder(self.request)
+        if builder.wants('static'):
+            builder.add_choices('decision_type_choice', DECISION_TYPE_CHOICES)
+            builder.add_choices('decision_status_choice', DECISION_STATUS_CHOICES)
+            builder.add_choices('risk_level', RISK_LEVEL_CHOICES)
+            builder.add_companies(self.user_companies)
+        if builder.wants('meetings'):
+            builder.add_list('meetings', Meeting.objects.filter(company__id=builder.require_project_company('project')).order_by('-created_at'),
+                             ['id', 'title'], ['title'])
+        return builder.build()
 
     def fetch(self):
         qs = (DecisionLog.objects.select_related('company', 'project', 'decided_by')
@@ -1240,27 +1237,35 @@ class StakeholderEscalationUtils(_BaseStakeholderUtils):
         return obj
     
     def utils(self):
-        try:
-            information = {}
-            project_code = self.request.query_params.get('project')
-            meeting_id = self.request.query_params.get('meeting_id')
-            information['risk_level'] = dict(RISK_LEVEL_CHOICES)
-            information['escalation_severity_choice'] = dict(ESCALATION_SEVERITY_CHOICES)
-            information['escalation_status_choice'] = dict(ESCALATION_STATUS_CHOICES)
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            if project_code:
-                company = Project.objects.get(project_code=project_code).project_type.company
-                information['employee'] = list(EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id).values('employee_id','employee_full_name'))
-                information['meeting'] = list(Meeting.objects.filter(company=company)
-                                              .values('id','title'))
-                information['portfolio'] = list(Portfolio.objects.filter(company=company).values('id','code','name'))
-                information['program'] = list(Program.objects.filter(company=company).values('id','code','name'))
-            if meeting_id:
-                information['decision_logs'] = list(DecisionLog.objects.filter(linked_meeting__id=meeting_id)
-                                                    .values('id','title'))
-            return information
-        except Exception:
-            raise
+        """
+        MetadataBuilder contract: ``?static=true`` -> choices and ``companies``;
+        ``employee`` / ``meeting`` / ``portfolio`` / ``program`` -> the company of
+        ``?project=<code>``, paged; ``decision_logs`` needs ``meeting_id``.
+        """
+        builder = MetadataBuilder(self.request)
+        if builder.wants('static'):
+            builder.add_choices('risk_level', RISK_LEVEL_CHOICES)
+            builder.add_choices('escalation_severity_choice', ESCALATION_SEVERITY_CHOICES)
+            builder.add_choices('escalation_status_choice', ESCALATION_STATUS_CHOICES)
+            builder.add_companies(self.user_companies)
+        if builder.wants('employee'):
+            builder.require_project_company('project')
+            builder.add_employees('employee', location_scoped=False, active_only=False)
+        if builder.wants('meeting'):
+            builder.add_list('meeting', Meeting.objects.filter(company__id=builder.require_project_company('project')).order_by('-created_at'),
+                             ['id', 'title'], ['title'])
+        if builder.wants('portfolio'):
+            builder.add_list('portfolio', Portfolio.objects.filter(company__id=builder.require_project_company('project')).order_by('name'),
+                             ['id', 'code', 'name'], ['code', 'name'])
+        if builder.wants('program'):
+            builder.add_list('program', Program.objects.filter(company__id=builder.require_project_company('project')).order_by('name'),
+                             ['id', 'code', 'name'], ['code', 'name'])
+        if builder.wants('decision_logs'):
+            builder.add_list('decision_logs',
+                             DecisionLog.objects.filter(linked_meeting__id=builder.required_param('meeting_id', 'Meeting'))
+                             .order_by('-created_at'),
+                             ['id', 'title'], ['title'])
+        return builder.build()
 
     def fetch(self):
         qs = (StakeholderEscalation.objects.select_related('company', 'project', 'raised_by', 'escalated_to')

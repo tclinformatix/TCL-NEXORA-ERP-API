@@ -10,6 +10,7 @@ from audit.utils import _format_field_name,_format_change_display
 from django.db import DatabaseError
 from django.utils.timezone import localtime
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from system_manager.utils.metadata_builder import MetadataBuilder
 from system_manager.utils.system_manager_utils import SystemManager
 from system_manager.utils.pagination_utils import Pagination
 from snapshot.serializers import CompanyModelSnapshotListSerializer
@@ -38,35 +39,30 @@ class BOQHeaderUtils:
         return UserAccessServiceUtils(self.request)
 
     def utility_informations(self):
-        try:
-            informations = {}
-            informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            informations['boq_header_statuses'] = [choice[0] for choice in BOQHeader.BOQHeader_STATUS_CHOICES]
+        """
+        MetadataBuilder contract: ``?static=true`` -> ``companies`` and
+        ``boq_header_statuses``; ``?projects=true`` (``company_id``) and
+        ``?project_works=true`` (``project_code``) -> paged blocks.
+        """
+        builder = MetadataBuilder(self.request, user_locations=self.user_locations)
+        if builder.wants('static'):
+            builder.add_companies(self.user_companies)
+            builder.add_value('boq_header_statuses', [value for value, _ in BOQHeader.BOQHeader_STATUS_CHOICES])
+        if builder.wants('projects'):
+            builder.add_page('projects',
+                             Project.objects.filter(project_type__company__id=builder.require_company(),
+                                                    project_location__in=self.user_locations).order_by('project_name'),
+                             lambda objs: ProjectListSerializer(objs, many=True).data,
+                             ['project_code', 'project_name'])
+        if builder.wants('project_works'):
+            builder.add_page('project_works',
+                             ProjectWorks.objects.filter(project__project_code=builder.require_project(),
+                                                         project__project_location__in=self.user_locations)
+                             .order_by('project_work_name'),
+                             lambda objs: ProjectWorksListSerializer(objs, many=True).data,
+                             ['project_work_id', 'project_work_name'])
+        return builder.build()
 
-            company_id = self.request.query_params.get('company_id')
-            project_code = self.request.query_params.get('project_code')
-
-            if company_id:
-                informations['projects'] = self._get_projects(company_id)
-            if project_code:
-                informations['project_works'] = self._get_project_works(project_code)
-
-            return informations
-
-        except Exception as e:
-            logger.error(f"Error getting Utility Informations from BOQ Header Utils: {str(e)}",exc_info=True)
-            raise
-
-    def _get_project_works(self,project_code):
-        project_works = ProjectWorks.objects.filter(project__project_code=project_code,
-                                                    project__project_location__in=self.user_locations)
-        return ProjectWorksListSerializer(project_works,many=True).data
-
-    def _get_projects(self,company_id):
-        projects = Project.objects.filter(project_type__company__id=company_id,
-                                          project_location__in=self.user_locations)
-        return ProjectListSerializer(projects,many=True).data
-    
     def fetch_boq_headers(self, project_code=None, filters=None):
         """Fetch boq headers with optional filters"""
         try:

@@ -10,6 +10,7 @@ from django.db.models import ProtectedError
 from authentication.permissions import IsAuthenticated
 from system_manager.error_flattener import flatten_error
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from system_manager.utils.metadata_builder import MetadataBuilder
 from audit.utils import get_model_class_history
 from audit.mixins import AuditLogMixin
 
@@ -53,13 +54,13 @@ class ChequePrintTemplateViewSet(viewsets.ViewSet):
     @action(detail=False,methods=['GET'],url_name='utils')
     def utils(self,request):
         try:
-            information = {}
-            company_id = request.query_params.get('company_id')
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            if company_id:
-                information['banks'] = list(Bank.objects.filter(company__id=company_id).values('id','name'))
-
-            return Response(information,status=STATUS.HTTP_200_OK)
+            builder = MetadataBuilder(request)
+            if builder.wants('static'):
+                builder.add_companies(self.user_companies)
+            if builder.wants('banks'):
+                builder.add_list('banks', Bank.objects.filter(company__id=builder.require_company()).order_by('name'),
+                                 ['id', 'name'], ['name'])
+            return Response(builder.build(), status=STATUS.HTTP_200_OK)
         except Exception as e:
             return Response({'error':flatten_error(e)},status=STATUS.HTTP_400_BAD_REQUEST)
 

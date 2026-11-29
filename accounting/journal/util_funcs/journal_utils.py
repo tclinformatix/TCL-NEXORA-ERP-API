@@ -1,3 +1,4 @@
+from system_manager.utils.metadata_builder import MetadataBuilder
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import ProtectedError
@@ -29,38 +30,20 @@ class JournalUtils:
         self.user_companies = self.user_access_service_utils.get_user_company()[1]
 
     def utility_informations(self):
-        """Helper functions to fetch utility informations"""
-        
-        try:
-            informations = {}
-            journal_category = list(map(lambda x: x[1], Journal.CATEGORY_CHOICES))
-
-            informations['companies'] = CompanyModelSnapshotSerializer(self.user_companies,many=True).data
-            informations['journal_categories'] = journal_category
-            informations['company_currency'] = self.get_currency()
-            return informations
-        except Exception as e:
-            logger.error(f"Error getting Utility Informations from JournalUtils: {str(e)}",exc_info=True)
-            raise
-    
-    def get_currency(self):
-        """Returns the currencies based on the company passed else all"""
-
-        try:
-            company_uuid = self.request.query_params.get('company_id',None)
-            if company_uuid:
-                SystemManager._check_user_company_permission(self.user_companies,company_uuid)
-                try:
-                    company = CompanyModelSnapShot.objects.get(id=company_uuid)
-                except CompanyModelSnapShot.DoesNotExist:
-                    raise ValidationError(f"No company found with this id")
-                company_currency = Currency.objects.filter(company=company)
-                company_currency_data = CurrencyListSerializer(company_currency,many=True).data
-                return company_currency_data
-            return {}
-        except Exception as e:
-            logger.error(f"Error getting Currencies from JournalUtils: {str(e)}",exc_info=True)
-            raise
+        """
+        MetadataBuilder contract: ``?static=true`` -> ``companies`` and
+        ``journal_categories``; ``?company_currency=true`` -> the company's currencies, paged.
+        """
+        builder = MetadataBuilder(self.request)
+        if builder.wants('static'):
+            builder.add_serializer('companies', self.user_companies, CompanyModelSnapshotSerializer)
+            builder.add_value('journal_categories', [label for _, label in Journal.CATEGORY_CHOICES])
+        if builder.wants('company_currency'):
+            company_id = builder.require_company()
+            SystemManager._check_user_company_permission(self.user_companies, company_id)
+            builder.add_page('company_currency', Currency.objects.filter(company__id=company_id).order_by('code'),
+                             lambda objs: CurrencyListSerializer(objs, many=True).data, ['code', 'name'])
+        return builder.build()
 
     def _get_user_tracking_data(self):
         """Helper method to get user tracking information"""

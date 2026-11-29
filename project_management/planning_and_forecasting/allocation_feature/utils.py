@@ -1,3 +1,4 @@
+from system_manager.utils.metadata_builder import MetadataBuilder
 from collections import defaultdict
 from datetime import date, timedelta
 from decimal import Decimal, ROUND_HALF_UP
@@ -46,36 +47,30 @@ class AllocationUtils(_BaseResourceUtils):
     """Assignments, capacity, utilisation, conflicts."""
 
     def utility_information(self):
-        try:
-            information = {}
-            company_id = self.request.query_params.get('company_id')
-            scope_type = self.request.query_params.get('scope_type')
-            project_code = self.request.query_params.get('project')
-            information['resource_severity'] = dict(ResourceConflict.SEVERITY_CHOICES)
-            information['scope_type'] = {'resource':'Resource',
-                                     'team': 'Team',
-                                     'department': 'Department',
-                                     'company':'Company'}
-            information['resource_conflict_type'] = dict(ResourceConflict.CONFLICT_TYPE_CHOICES)
-            information['resource_conflict_status'] = dict(ResourceConflict.STATUS_CHOICES)
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            if company_id:
-                if scope_type:
-                    if scope_type == 'resource':
-                        information['resources'] = list(Resource.objects.filter(company__id=company_id).values('id','code','name'))
-                    if scope_type == 'department':
-                        company = CompanyModelSnapShot.objects.get(id=company_id)
-                        information['departments'] = list(EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id)
-                                                          .values('employee_department_id','employee_department_name').distinct())
-                    if scope_type == 'team':
-                        company = CompanyModelSnapShot.objects.get(id=company_id)
-                        information['team'] = list(Team.objects.filter(company__id=company_id)
-                                                   .values('id','code','name'))
-            if project_code:
-                information['company_id'] = Project.objects.get(project_code=project_code).project_type.company.pk
-            return information
-        except Exception:
-            raise
+        """
+        MetadataBuilder contract: ``?static=true`` -> choices and ``companies``;
+        ``?resources=true`` / ``?departments=true`` / ``?team=true`` -> the company's,
+        paged (``company_id``). ``?project=<code>`` adds that project's ``company_id``.
+        """
+        builder = MetadataBuilder(self.request)
+        if builder.wants('static'):
+            builder.add_choices('resource_severity', ResourceConflict.SEVERITY_CHOICES)
+            builder.add_value('scope_type', {'resource': 'Resource', 'team': 'Team',
+                                             'department': 'Department', 'company': 'Company'})
+            builder.add_choices('resource_conflict_type', ResourceConflict.CONFLICT_TYPE_CHOICES)
+            builder.add_choices('resource_conflict_status', ResourceConflict.STATUS_CHOICES)
+            builder.add_companies(self.user_companies)
+        if builder.wants('resources'):
+            builder.add_list('resources', Resource.objects.filter(company__id=builder.require_company()).order_by('name'),
+                             ['id', 'code', 'name'], ['code', 'name'])
+        if builder.wants('departments'):
+            builder.add_departments('departments')
+        if builder.wants('team'):
+            builder.add_list('team', Team.objects.filter(company__id=builder.require_company()).order_by('name'),
+                             ['id', 'code', 'name'], ['code', 'name'])
+        if builder.param('project') and not builder.param('company_id'):
+            builder.add_value('company_id', builder.require_project_company('project'))
+        return builder.build()
 
     # ---------------- access ----------------
     def _get_resource(self, resource_id):

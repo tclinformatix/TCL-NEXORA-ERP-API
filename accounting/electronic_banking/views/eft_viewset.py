@@ -20,6 +20,8 @@ from accounting.bank_management.models import (BankAccount)
 from accounting.electronic_banking.utils.eft_service import EFTService
 from accounting.electronic_banking.utils.history_service import EFTHistoryService
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from system_manager.utils.metadata_builder import MetadataBuilder
+from accounting.bank_management.views.bank_master_viewset import utils_response
 from snapshot.serializers import CompanyModelSnapshotListSerializer
 from audit.mixins import AuditLogMixin
 from audit.utils import get_model_class_history
@@ -54,24 +56,17 @@ class EFTInstructionViewSet(viewsets.ViewSet):
     @require_hrm_permission('electronic-banking', 'view')
     @action(detail=False, methods=['GET'], url_path='utils')
     def utils(self, request):
-        
-        informations = {}
-        company_id = request.query_params.get('company_id')
-        informations['eft_status'] = dict(EFTStatus.choices)
-        informations['channels'] = dict(EFTChannel.choices)
-        informations['format'] = dict(EFTFileFormat.choices)
-        informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-        if company_id:
-            informations['bank_accounts'] = list(
-                    BankAccount.objects.filter(bank__company__id=company_id)
-                    .order_by('-created_at')
-                    .annotate(bank_name=F('bank__name'))
-                    .values('id', 'branch_name', 'account_name', 'account_number', 'bank_name')
-                )
-
-
-
-        return Response(informations,status=STATUS.HTTP_200_OK)
+        def build():
+            builder = MetadataBuilder(request)
+            if builder.wants('static'):
+                builder.add_choices('eft_status', EFTStatus.choices)
+                builder.add_choices('channels', EFTChannel.choices)
+                builder.add_choices('format', EFTFileFormat.choices)
+                builder.add_companies(self.user_companies)
+            if builder.wants('bank_accounts'):
+                builder.add_bank_accounts_with_bank()
+            return builder.build()
+        return utils_response(build)
 
     @require_hrm_permission('electronic-banking', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch')

@@ -20,6 +20,7 @@ from requisition_management.filters import RequisitionLineItemFilter
 from inventory_management.models import Item, UnitOfMeasure
 from project_management.budgeting_and_estimation.utils.utils import BudgetUtils
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from system_manager.utils.metadata_builder import MetadataBuilder
 from ..requisition_summary.models import RequisitionSummaryHeader
 
 import logging
@@ -64,13 +65,12 @@ class LineItemUtils:
         )
     
     def utility_informations(self):
-        try:
-            information = {}
-            information['header_type'] = dict(RequisitionSummaryHeader.choices)
-
-            return information
-        except Exception:
-            raise
+        """MetadataBuilder contract: ``?static=true`` -> ``header_type`` and ``companies``."""
+        builder = MetadataBuilder(self.request)
+        if builder.wants('static'):
+            builder.add_choices('header_type', RequisitionSummaryHeader.choices)
+            builder.add_companies(self.user_access_service_utils.get_user_company()[1])
+        return builder.build()
 
     def fetch_line_items(self, requisition_id=None, params=None):
         """

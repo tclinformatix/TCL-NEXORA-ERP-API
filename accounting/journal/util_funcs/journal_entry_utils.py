@@ -1,3 +1,4 @@
+from system_manager.utils.metadata_builder import MetadataBuilder
 from django.utils import timezone
 from django.core.exceptions import ValidationError
 from django.db import transaction
@@ -55,31 +56,53 @@ class JournalEntryUtils:
         return UserHandler(self.request)
     
     def utility_informations(self):
-        """Helper functions to fetch utility informations"""
-        informations = {}
-        try:
-            all_statuses = list(map(lambda x:x[1],JournalEntry.STATUS))
-            all_statuses.insert(0,'All')
-            informations['journal_entry_statuses'] = all_statuses
+        """
+        MetadataBuilder contract: ``?static=true`` -> statuses and ``companies``;
+        ``?company_journals=true`` / ``?company_fiscal_period=true`` /
+        ``?company_currency=true`` -> paged blocks; ``?accounting_condigurations=true``
+        -> the company's chart type. All but ``static`` need a ``company_id`` the user may see.
+        """
+        from ..serializers import JournalSerializer
+        builder = MetadataBuilder(self.request)
+        if builder.wants('static'):
+            all_statuses = [label for _, label in JournalEntry.STATUS]
+            builder.add_value('journal_entry_statuses', ['All', *all_statuses])
             # The same list as {value, label} pairs. The list above is labels only, and the
             # filter happened to work because upper-casing a label lands on its value —
             # true for every status today and for none that contains a space. A multi-status
             # filter sends the values verbatim, so it needs them stated rather than inferred.
-            informations['journal_entry_status_options'] = [
-                {'value': value, 'label': label} for value, label in JournalEntry.STATUS
-            ]
-            informations['companies'] = CompanyModelSnapshotSerializer(self.user_companies,many=True).data
-            informations['company_journals'] = self.get_journal()
-            informations['company_fiscal_period'] = self.get_fiscal_year_and_periods()
-            informations['company_currency'] = self.get_currency()
-            informations['accounting_condigurations'] = {
+            builder.add_value('journal_entry_status_options',
+                              [{'value': value, 'label': label} for value, label in JournalEntry.STATUS])
+            builder.add_serializer('companies', self.user_companies, CompanyModelSnapshotSerializer)
+        wanted = [k for k in ('company_journals', 'company_fiscal_period', 'company_currency',
+                              'accounting_condigurations') if builder.wants(k)]
+        if not wanted:
+            return builder.build()
+        builder.require_company()
+        company = self._requested_company()
+        if builder.wants('company_journals'):
+            # The serializer reads each journal's company and default currency.
+            builder.add_page('company_journals',
+                             Journal.objects.filter(company=company)
+                             .select_related('company', 'default_currency').order_by('name', '-created_at'),
+                             lambda objs: JournalSerializer(objs, many=True).data, ['code', 'name'])
+        if builder.wants('company_fiscal_period'):
+            builder.add_page('company_fiscal_period',
+                             FiscalYear.objects.filter(company=company).prefetch_related('fiscal_periods')
+                             .order_by('-start_date'),
+                             lambda years: [
+                                 {f'{year.start_date} - {year.end_date}':
+                                  FiscalPeriodSerializer(year.fiscal_periods.all(), many=True).data}
+                                 for year in years])
+        if builder.wants('company_currency'):
+            builder.add_page('company_currency', Currency.objects.filter(company=company).order_by('code'),
+                             lambda objs: CurrencyListSerializer(objs, many=True).data, ['code', 'name'])
+        if builder.wants('accounting_condigurations'):
+            builder.add_value('accounting_condigurations', {
                 'coa_type': self.get_accounting_configuration_information(),
-                'entity_types':list(map(lambda x: x[1],CompanyAccountingConfig.COA_ENTITY_TYPE_CHOICES))
-            }
-            return informations
-        except Exception as e:
-            logger.error(f"Error getting Utility Informations from JournalUtils: {str(e)}",exc_info=True)
-            raise
+                'entity_types': [label for _, label in CompanyAccountingConfig.COA_ENTITY_TYPE_CHOICES],
+            })
+        return builder.build()
 
     def _requested_company(self):
         """
@@ -129,28 +152,6 @@ class JournalEntryUtils:
                        .select_related('company', 'default_currency')
                        .order_by('name','-created_at'))
             return JournalSerializer(journal,many=True).data
-        return {}
-
-    def get_fiscal_year_and_periods(self):
-        """Returns the fiscal years and periods based on a company"""
-        company = self._requested_company()
-        if company is not None:
-            fiscal_yrs = FiscalYear.objects.filter(company=company).prefetch_related('fiscal_periods')
-            fiscal_years = [
-                {
-                    f'{yrs.start_date} - {yrs.end_date}': FiscalPeriodSerializer(yrs.fiscal_periods.all(),many=True).data
-                }
-                for yrs in fiscal_yrs
-            ]
-            return fiscal_years
-        return {}
-    
-    def get_currency(self):
-        """Returns the current based on company"""
-        company = self._requested_company()
-        if company is not None:
-            currency = Currency.objects.filter(company=company)
-            return CurrencyListSerializer(currency,many=True).data
         return {}
 
     def _get_company(self):

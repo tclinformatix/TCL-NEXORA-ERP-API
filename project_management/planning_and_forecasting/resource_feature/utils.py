@@ -5,6 +5,7 @@ from django.db.models import Q
 from audit.mixins import AuditLogMixin
 from system_manager.utils.pagination_utils import Pagination
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from system_manager.utils.metadata_builder import MetadataBuilder
 from system_manager.utils.system_manager_utils import SystemManager
 from snapshot.models import CompanyModelSnapShot, EmployeeModelSnapshot, LocationModelSnapshot
 from snapshot.serializers import CompanyModelSnapshotListSerializer
@@ -64,73 +65,75 @@ class ResourceUtils(_BaseResourceUtils):
         return obj
     
     def resource_skill_utils(self):
-        try:
-            information = {}
-            company_id = self.request.query_params.get('company_id')
-            information['proficiency_choice'] = dict(ResourceSkill.PROFICIENCY_CHOICES)
-            information['proficiency_score_map'] = ResourceSkill.PROFICIENCY_SCORE_MAP
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            if company_id:
-                information['resource'] = list(Resource.objects.filter(company__id=company_id)
-                                               .values('id','code','name'))
-                information['skill'] = list(Skill.objects.filter(company__id=company_id)
-                                            .values('id','code','name'))
-            return information
-        except Exception:
-            raise
+        """MetadataBuilder contract: ``?static=true`` / ``?resource=true`` / ``?skill=true`` (``company_id``)."""
+        builder = MetadataBuilder(self.request)
+        if builder.wants('static'):
+            builder.add_choices('proficiency_choice', ResourceSkill.PROFICIENCY_CHOICES)
+            builder.add_value('proficiency_score_map', ResourceSkill.PROFICIENCY_SCORE_MAP)
+            builder.add_companies(self.user_companies)
+        if builder.wants('resource'):
+            builder.add_resource('resource')
+        if builder.wants('skill'):
+            builder.add_list('skill', Skill.objects.filter(company__id=builder.require_company()).order_by('name'),
+                             ['id', 'code', 'name'], ['code', 'name'])
+        return builder.build()
 
     def resource_rates_utils(self):
-        try:
-            information = {}
-            company_id = self.request.query_params.get('company_id')
-            information['resource_rate'] = dict(ResourceRate.RATE_TYPE_CHOICES)
-            information['cost_basis_choice'] = dict(ResourceRate.COST_BASIS_CHOICES)
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            if company_id:
-                information['resource'] = list(Resource.objects.filter(company__id=company_id)
-                                               .values('id','code','name'))
-            return information
-        except Exception:
-            raise
+        """MetadataBuilder contract: ``?static=true`` / ``?resource=true`` (``company_id``)."""
+        builder = MetadataBuilder(self.request)
+        if builder.wants('static'):
+            builder.add_choices('resource_rate', ResourceRate.RATE_TYPE_CHOICES)
+            builder.add_choices('cost_basis_choice', ResourceRate.COST_BASIS_CHOICES)
+            builder.add_companies(self.user_companies)
+        if builder.wants('resource'):
+            builder.add_resource('resource')
+        return builder.build()
 
     def resource_availability_utils(self):
-        try:
-            information = {}
-            company_id = self.request.query_params.get('company_id')
-            information['reason_choice'] = dict(ResourceAvailability.REASON_CHOICES)
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            if company_id:
-                information['resource'] = list(Resource.objects.filter(company__id=company_id)
-                                               .values('id','code','name'))
-            return information
-        except Exception:
-            raise
-    
+        """MetadataBuilder contract: ``?static=true`` / ``?resource=true`` (``company_id``)."""
+        builder = MetadataBuilder(self.request)
+        if builder.wants('static'):
+            builder.add_choices('reason_choice', ResourceAvailability.REASON_CHOICES)
+            builder.add_companies(self.user_companies)
+        if builder.wants('resource'):
+            builder.add_resource('resource')
+        return builder.build()
+
     def utility_information(self):
-        try:
-            information = {}
-            company_id = self.request.query_params.get('company_id')
-            information['resource_type'] = dict(Resource.RESOURCE_TYPE_CHOICES)
-            information['resource_reference_source'] = dict(Resource.REFERENCE_SOURCE_CHOICES)
-            information['status'] = dict(Resource.STATUS_CHOICES)
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            if company_id:
-                company = CompanyModelSnapShot.objects.get(id=company_id)
-                information['locations'] = list(LocationModelSnapshot.objects.filter(company_reference_id=company.reference_id)
-                                                .values('id','location_name'))
-                information['employees'] = list(EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id)
-                                                .values('employee_id','employee_full_name'))
-                information['department'] = list(EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id)
-                                                .values('employee_department_id','employee_department_name').distinct())
-                information['uom'] = list(UnitOfMeasure.objects.filter(company__id=company_id)
-                                          .values('id','name','symbol'))
-                information['calendar'] = list(Calendar.objects.filter(company__id=company_id)
-                                               .values('id','name'))
-                information['resource_shift'] = list(ResourceShift.objects.filter(resource__company__id=company_id)
-                                                     .values('id','resource__name','shift__calendar__name'))
-            return information
-        except Exception:
-            raise
+        """
+        MetadataBuilder contract: ``?static=true`` -> choices and ``companies``; one
+        flag per paged block of the company (``company_id``): ``locations``,
+        ``employees``, ``department``, ``uom``, ``calendar``, ``resource_shift``.
+        """
+        builder = MetadataBuilder(self.request)
+        if builder.wants('static'):
+            builder.add_choices('resource_type', Resource.RESOURCE_TYPE_CHOICES)
+            builder.add_choices('resource_reference_source', Resource.REFERENCE_SOURCE_CHOICES)
+            builder.add_choices('status', Resource.STATUS_CHOICES)
+            builder.add_companies(self.user_companies)
+        if builder.wants('locations'):
+            company = CompanyModelSnapShot.objects.get(id=builder.require_company())
+            builder.add_list('locations',
+                             LocationModelSnapshot.objects.filter(company_reference_id=company.reference_id)
+                             .order_by('location_name'),
+                             ['id', 'location_name'], ['location_name'])
+        if builder.wants('employees'):
+            builder.add_employees('employees', location_scoped=False, active_only=False)
+        if builder.wants('department'):
+            builder.add_departments('department')
+        if builder.wants('uom'):
+            builder.add_list('uom', UnitOfMeasure.objects.filter(company__id=builder.require_company()).order_by('name'),
+                             ['id', 'name', 'symbol'], ['name', 'symbol'])
+        if builder.wants('calendar'):
+            builder.add_list('calendar', Calendar.objects.filter(company__id=builder.require_company()).order_by('name'),
+                             ['id', 'name'], ['name'])
+        if builder.wants('resource_shift'):
+            builder.add_list('resource_shift',
+                             ResourceShift.objects.filter(resource__company__id=builder.require_company())
+                             .order_by('resource__name'),
+                             ['id', 'resource__name', 'shift__calendar__name'],
+                             ['resource__name', 'shift__calendar__name'])
+        return builder.build()
 
     def fetch(self):
         company_id = self.request.query_params.get('company_id')
@@ -396,21 +399,17 @@ class TeamUtils(_BaseResourceUtils):
         return obj
     
     def utility_information(self):
-        try:
-            information = {}
-            company_id = self.request.query_params.get('company_id')
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            if company_id:
-                company = CompanyModelSnapShot.objects.get(id=company_id)
-                information['employees'] = list(EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id)
-                                                .values('employee_id','employee_full_name'))
-                information['department'] = list(EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id)
-                                                .values('employee_department_id','employee_department_name').distinct())
-                information['resource'] = list(Resource.objects.filter(company__id=company_id)
-                                               .values('id','code','name'))
-            return information
-        except Exception:
-            raise
+        """MetadataBuilder contract: ``?static=true`` / ``?employees=true`` / ``?department=true`` / ``?resource=true`` (``company_id``)."""
+        builder = MetadataBuilder(self.request)
+        if builder.wants('static'):
+            builder.add_companies(self.user_companies)
+        if builder.wants('employees'):
+            builder.add_employees('employees', location_scoped=False, active_only=False)
+        if builder.wants('department'):
+            builder.add_departments('department')
+        if builder.wants('resource'):
+            builder.add_resource('resource')
+        return builder.build()
 
     def fetch(self):
         company_id = self.request.query_params.get('company_id')

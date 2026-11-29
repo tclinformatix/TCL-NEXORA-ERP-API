@@ -15,6 +15,7 @@ from django.utils.timezone import now
 from audit.mixins import AuditLogMixin
 from system_manager.utils.pagination_utils import Pagination
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from system_manager.utils.metadata_builder import MetadataBuilder
 from system_manager.utils.system_manager_utils import SystemManager
 from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval, NOTIFICATION_APPROVAL_LINK_DICT
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
@@ -258,43 +259,48 @@ class RiskUtils(_BaseRiskUtils):
         return risk
     
     def utils(self):
-        try:
-            information = {}
-            portfolio_id = self.request.query_params.get('portfolio_id')
-            project_code = self.request.query_params.get('project')
-            project_schedule_id = self.request.query_params.get('project_schedule_id')
-            information['threat_type'] = dict(RISK_TYPE_CHOICES)
-            information['response_strategy'] = dict(RESPONSE_STRATEGY_CHOICES)
-            information['risk_status'] = dict(RISK_STATUS_CHOICES)
-            information['probability_levels'] = {
-                '1':'1',
-                '2':'2',
-                '3':'3',
-                '4':'4',
-                '5':'5'
-            }
-            information['impact_levels'] = {
-                '1':'1',
-                '2':'2',
-                '3':'3',
-                '4':'4',
-                '5':'5'
-            }
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            if project_code:
-                company = Project.objects.get(project_code=project_code).project_type.company
-                information['portfolio'] = list(Portfolio.objects.filter(company=company).values('id','code','name'))
-                information['risk_categories'] = list(RiskCategory.objects.filter(company=company).values('id','code','name'))
-                information['employee'] = list(EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id).values('employee_id','employee_full_name'))
-                information['project_schedules'] = list(ProjectSchedule.objects.filter(project__project_code=project_code).values('id','title'))
-            if portfolio_id:
-                information['program'] = list(Program.objects.filter(portfolio__id=portfolio_id).values('id','code','name'))
-            if project_schedule_id:
-                information['schedule_task'] = list(ScheduleTask.objects.filter(schedule__id=project_schedule_id).values('id','task_name'))
-
-            return information
-        except Exception:
-            raise
+        """
+        MetadataBuilder contract: ``?static=true`` -> choices and ``companies``;
+        ``portfolio`` / ``risk_categories`` / ``employee`` -> the company of
+        ``?project=<code>``, and ``project_schedules`` -> that project's, paged;
+        ``program`` needs ``portfolio_id`` and ``schedule_task`` ``project_schedule_id``.
+        """
+        builder = MetadataBuilder(self.request)
+        levels = {str(level): str(level) for level in range(1, 6)}
+        if builder.wants('static'):
+            builder.add_choices('threat_type', RISK_TYPE_CHOICES)
+            builder.add_choices('response_strategy', RESPONSE_STRATEGY_CHOICES)
+            builder.add_choices('risk_status', RISK_STATUS_CHOICES)
+            builder.add_value('probability_levels', levels)
+            builder.add_value('impact_levels', levels)
+            builder.add_companies(self.user_companies)
+        if builder.wants('portfolio'):
+            builder.add_list('portfolio', Portfolio.objects.filter(company__id=builder.require_project_company('project')).order_by('name'),
+                             ['id', 'code', 'name'], ['code', 'name'])
+        if builder.wants('risk_categories'):
+            builder.add_list('risk_categories', RiskCategory.objects.filter(company__id=builder.require_project_company('project')).order_by('name'),
+                             ['id', 'code', 'name'], ['code', 'name'])
+        if builder.wants('employee'):
+            builder.require_project_company('project')
+            builder.add_employees('employee', location_scoped=False, active_only=False)
+        if builder.wants('project_schedules'):
+            builder.required_param('project', 'Project')
+            builder.require_project_company('project')
+            builder.add_list('project_schedules',
+                             ProjectSchedule.objects.filter(project__project_code=builder.project_code).order_by('title'),
+                             ['id', 'title'], ['title'])
+        if builder.wants('program'):
+            builder.add_list('program',
+                             Program.objects.filter(portfolio__id=builder.required_param('portfolio_id', 'Portfolio'))
+                             .order_by('name'),
+                             ['id', 'code', 'name'], ['code', 'name'])
+        if builder.wants('schedule_task'):
+            builder.add_list('schedule_task',
+                             ScheduleTask.objects.filter(
+                                 schedule__id=builder.required_param('project_schedule_id', 'Project schedule'))
+                             .order_by('wbs_code', 'task_name'),
+                             ['id', 'task_name'], ['task_name', 'wbs_code'])
+        return builder.build()
 
     def fetch(self):
         qs = (Risk.objects.select_related('company', 'category', 'owner', 'project')
@@ -643,19 +649,17 @@ class RiskResponseUtils(_BaseRiskUtils):
         self.erp_signatory_approval_utils = ERPSignatoryApprovalUtils(request)
 
     def utils(self):
-        try:
-            information = {}
-            project_code = self.request.query_params.get('project_code')
-            information['response_kinds'] = dict(RESPONSE_KIND_CHOICES)
-            information['effectiveness'] = dict(EFFECTIVENESS_CHOICES)
-            information['status'] = dict(RESPONSE_STATUS_CHOICES)
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            if project_code:
-                company = Project.objects.get(project_code=project_code).project_type.company
-                information['employee'] = list(EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id).values('employee_id','employee_full_name'))
-            return information
-        except Exception:
-            raise
+        """MetadataBuilder contract: ``?static=true`` / ``?employee=true`` (company of ``?project_code=<code>``)."""
+        builder = MetadataBuilder(self.request)
+        if builder.wants('static'):
+            builder.add_choices('response_kinds', RESPONSE_KIND_CHOICES)
+            builder.add_choices('effectiveness', EFFECTIVENESS_CHOICES)
+            builder.add_choices('status', RESPONSE_STATUS_CHOICES)
+            builder.add_companies(self.user_companies)
+        if builder.wants('employee'):
+            builder.require_project_company('project_code')
+            builder.add_employees('employee', location_scoped=False, active_only=False)
+        return builder.build()
 
     def _get(self, response_id):
         obj = (RiskResponse.objects.select_related('risk__company', 'owner')
@@ -860,27 +864,24 @@ class IssueUtils(_BaseRiskUtils):
     RESOLVED_STATUSES = {'resolved', 'closed'}
 
     def utils(self):
-        try:
-            information = {}
-            project_code = self.request.query_params.get('project')
-            information['issue_levels'] = dict(Issue.SEVERITY_CHOICES)
+        """MetadataBuilder contract: ``?static=true`` / ``?employee=true`` (company of ``?project=<code>``)."""
+        builder = MetadataBuilder(self.request)
+        if builder.wants('static'):
+            builder.add_choices('issue_levels', Issue.SEVERITY_CHOICES)
             # `priority` is a stored, indexed, displayed field, but its choices
             # were never offered here -- so the modal had nothing to build a
             # picker from and every issue stayed on the model default while the
             # register printed a Priority column as though it meant something.
-            information['priority'] = dict(PRIORITY_CHOICES)
-            information['status'] = dict(Issue.STATUS_CHOICES)
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
+            builder.add_choices('priority', PRIORITY_CHOICES)
+            builder.add_choices('status', Issue.STATUS_CHOICES)
+            builder.add_companies(self.user_companies)
+        if builder.wants('employee'):
+            project_code = builder.param('project')
             if project_code:
-                # Scoped resolve, like every other per-project read here: the
-                # bare `Project.objects.get` was filtered by neither company nor
-                # location, and raised DoesNotExist -- a 500 -- for a code that
-                # simply is not there.
-                company = self._project_company(self._resolve_project(project_code))
-                information['employee'] = list(EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id).values('employee_id','employee_full_name'))
-            return information
-        except Exception:
-            raise
+                # Scoped resolve, like every other per-project read here.
+                builder.company_id = str(self._project_company(self._resolve_project(project_code)).pk)
+            builder.add_employees('employee', location_scoped=False, active_only=False)
+        return builder.build()
 
     def _get(self, issue_id):
         obj = (Issue.objects.select_related('company', 'owner', 'project', 'source_risk')
@@ -981,12 +982,14 @@ class _ScopedLogUtils(_BaseRiskUtils):
         return obj
 
     def utils(self):
-        information = {}
-        for field_name in self.filter_fields:
-            field = self.model._meta.get_field(field_name)
-            information[field_name] = dict(field.choices) if field.choices else {}
-        information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies, many=True).data
-        return information
+        """MetadataBuilder contract: ``?static=true`` -> each filter field's choices and ``companies``."""
+        builder = MetadataBuilder(self.request)
+        if builder.wants('static'):
+            for field_name in self.filter_fields:
+                field = self.model._meta.get_field(field_name)
+                builder.add_value(field_name, dict(field.choices) if field.choices else {})
+            builder.add_companies(self.user_companies)
+        return builder.build()
 
     def fetch(self):
         qs = self.model.objects.filter(company__in=self.user_companies)
@@ -1149,20 +1152,16 @@ class LessonLearnedUtils(_BaseRiskUtils):
         return obj
     
     def utils(self):
-        try:
-            information = {}
-            project_code = self.request.query_params.get('project')
-            information['source_type'] = dict(LessonLearned.SOURCE_TYPE_CHOICES)
-            information['visibility'] = dict(LessonLearned.VISIBILITY_CHOICES)
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            if project_code:
-                company = Project.objects.get(project_code=project_code).project_type.company
-                information['risk_categories'] = list(RiskCategory.objects.filter(company=company)
-                                                      .values('id','code','name'))
-
-            return information
-        except Exception:
-            raise
+        """MetadataBuilder contract: ``?static=true`` / ``?risk_categories=true`` (company of ``?project=<code>``)."""
+        builder = MetadataBuilder(self.request)
+        if builder.wants('static'):
+            builder.add_choices('source_type', LessonLearned.SOURCE_TYPE_CHOICES)
+            builder.add_choices('visibility', LessonLearned.VISIBILITY_CHOICES)
+            builder.add_companies(self.user_companies)
+        if builder.wants('risk_categories'):
+            builder.add_list('risk_categories', RiskCategory.objects.filter(company__id=builder.require_project_company('project')).order_by('name'),
+                             ['id', 'code', 'name'], ['code', 'name'])
+        return builder.build()
 
     def fetch(self):
         qs = LessonLearned.objects.select_related('category', 'project').filter(company__in=self.user_companies)

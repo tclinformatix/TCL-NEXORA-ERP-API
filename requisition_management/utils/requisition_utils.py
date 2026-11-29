@@ -17,6 +17,7 @@ from requisition_management.serializers.requisition_serializers import (
 from requisition_management.filters import RequisitionFilter
 from project_management.budgeting_and_estimation.utils.utils import BudgetUtils
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from system_manager.utils.metadata_builder import MetadataBuilder
 from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 from authentication.user_handler import UserHandler
@@ -55,57 +56,70 @@ class RequisitionUtils:
         return UserAccessServiceUtils(self.request)
     
     def utility_informations(self):
-        try:
-            informations={}
-            company_id = self.request.query_params.get('company_id')
-            requisition_id = self.request.query_params.get('requisition_id')
-            project_code = self.request.query_params.get('project_code')
+        """
+        MetadataBuilder contract: ``?static=true`` for choices and companies, and
+        ``?<key>=true`` for one paginated block (``<key>_page`` / ``<key>_search``):
+        ``unit``, ``projects``, ``employees``, ``company_warehouse``, ``warehouse``
+        (the project's stores when ``project_code`` has any, else the company's),
+        ``cost_center`` and ``project_works`` (both need ``project_code``).
+        ``requisition_lines`` is one requisition's lines, returned whole.
+        """
+        builder = MetadataBuilder(self.request, user_locations=self.user_locations)
+        if builder.wants('static'):
+            builder.add_choices('requisition_status', Requisition.REQUISITION_STATUS)
+            builder.add_choices('requisition_priority', Requisition.PRIORITY_CHOICES)
+            builder.add_companies(self.user_companies)
+        if builder.wants('unit'):
+            builder.add_list('unit',
+                             UnitOfMeasure.objects.filter(company__id=builder.require_company()).order_by('name'),
+                             ['id', 'name', 'symbol'], ['name', 'symbol'])
+        if builder.wants('projects'):
+            builder.add_page('projects',
+                             Project.objects.filter(project_type__company__id=builder.require_company(),
+                                                    project_location__in=self.user_locations).order_by('-created_at'),
+                             lambda objs: [{'project_id': p.pk, 'project_code': p.project_code,
+                                            'project_name': p.project_name} for p in objs],
+                             ['project_code', 'project_name'])
+        if builder.wants('employees'):
+            builder.add_page('employees', self._employee_queryset(builder.require_company()),
+                             lambda objs: EmployeeModelSnapshotListSerializer(objs, many=True).data,
+                             ['employee_id', 'employee_full_name'])
+        if builder.wants('company_warehouse'):
+            builder.add_list('company_warehouse', self._company_warehouses(builder.require_company()),
+                             ['id', 'code', 'name'], ['code', 'name'])
+        if builder.wants('warehouse'):
+            # To Store: the project's warehouses, falling back to the company list
+            # when the project has none (or no project is chosen yet).
+            warehouses = self._company_warehouses(builder.require_company())
+            project_code = builder.param('project_code')
+            if project_code:
+                project_warehouses = warehouses.filter(project__project_code=project_code)
+                if project_warehouses.exists():
+                    warehouses = project_warehouses
+            builder.add_list('warehouse', warehouses, ['id', 'code', 'name'], ['code', 'name'])
+        if builder.wants('cost_center'):
+            company_id = builder.require_company()
+            builder.add_list('cost_center',
+                             CostCenter.objects.filter(company__id=company_id,
+                                                       cost_center_project__project_code=builder.require_project(),
+                                                       cost_center_project__project_location__in=self.user_locations)
+                             .order_by('cost_center_name'),
+                             ['id', 'cost_center_name'], ['cost_center_name'])
+        if builder.wants('project_works'):
+            builder.require_company()
+            builder.add_list('project_works',
+                             ProjectWorks.objects.filter(project__project_code=builder.require_project(),
+                                                         project__project_location__in=self.user_locations)
+                             .order_by('project_work_name'),
+                             ['project_work_id', 'project_work_name'], ['project_work_id', 'project_work_name'])
+        requisition_id = builder.param('requisition_id')
+        if builder.wants('requisition_lines') and requisition_id:
+            builder.add_value('requisition_lines', self._get_requisition_line_items_list(requisition_id))
+        return builder.build()
 
-            informations['requisition_status'] = dict(Requisition.REQUISITION_STATUS)
-            informations['requisition_priority'] = dict(Requisition.PRIORITY_CHOICES)
-            informations['companies']=CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            if company_id:
-                informations['unit'] = list(UnitOfMeasure.objects.filter(company__id=company_id).values('id','name','symbol'))
-                informations['projects'] = self._get_projects(company_id)
-                informations['employees'] = self._get_employees(company_id)
-
-                # ── Store dropdowns ──────────────────────────────────────────
-                # From Store = all company warehouses (company-scoped, always).
-                # To Store   = project warehouses, falling back to the company
-                #              list when the project has none (or no project yet).
-                company_warehouses = list(
-                    Warehouse.objects.filter(
-                        project__project_type__company__id=company_id,
-                        project__project_location__in=self.user_locations
-                    ).values('id', 'code', 'name')
-                )
-                informations['company_warehouse'] = company_warehouses
-
-                to_warehouses = company_warehouses
-                if project_code:
-                    project_warehouses = list(
-                        Warehouse.objects.filter(
-                            project__project_type__company__id=company_id,
-                            project__project_code=project_code,
-                            project__project_location__in=self.user_locations
-                        ).values('id', 'code', 'name')
-                    )
-                    if project_warehouses:
-                        to_warehouses = project_warehouses
-                informations['warehouse'] = to_warehouses
-
-                if project_code:
-                    informations['cost_center'] = list(CostCenter.objects.filter(company__id=company_id,
-                                                                                 cost_center_project__project_code=project_code,
-                                                                                 cost_center_project__project_location__in=self.user_locations).values('id','cost_center_name'))
-                    informations['project_works'] = list(ProjectWorks.objects.filter(project__project_code=project_code,
-                                                                                     project__project_location__in=self.user_locations).values('project_work_id','project_work_name'))
-                if requisition_id:
-                    informations['requisition_lines'] = self._get_requisition_line_items_list(requisition_id)
-            return informations
-        except Exception as e:
-            logger.error(f"Error getting Utility Informations from Requisition List Utilities: {str(e)}",exc_info=True)
-            raise
+    def _company_warehouses(self, company_id):
+        return Warehouse.objects.filter(project__project_type__company__id=company_id,
+                                        project__project_location__in=self.user_locations).order_by('name')
 
     def _get_requisition_line_items_list(self,requisition_id):
         try:
@@ -125,34 +139,15 @@ class RequisitionUtils:
         except Exception:
             raise
 
-    def _get_projects(self,company_id):
-        try:
-            data = []
-            projects = Project.objects.filter(project_type__company__id=company_id,
-                                              project_location__in=self.user_locations).order_by('-created_at')
-            for project in projects:
-                data.append({
-                    'project_id':project.pk,
-                    'project_code':project.project_code,
-                    'project_name':project.project_name
-                })
-            return data
-        except Exception:
-            raise
-
     def fetch_user_location_ids(self):
         return [loc.reference_id for loc in self.user_locations]
 
-    def _get_employees(self,company_id):
-        try:
-            company = CompanyModelSnapShot.objects.get(id=company_id)
-            employees = EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id,
-                                                             employee_status='Active',
-                                                             working_location_id__in=self.fetch_user_location_ids()).order_by('-employee_id')
-            return EmployeeModelSnapshotListSerializer(employees,many=True).data
-        except Exception:
-            raise
-        
+    def _employee_queryset(self, company_id):
+        company = CompanyModelSnapShot.objects.get(id=company_id)
+        return EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id,
+                                                    employee_status='Active',
+                                                    working_location_id__in=self.fetch_user_location_ids()).order_by('-employee_id')
+
     def _get_user_company(self):
         """Get the user's company from request"""
         try:

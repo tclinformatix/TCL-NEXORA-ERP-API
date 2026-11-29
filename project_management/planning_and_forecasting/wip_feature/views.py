@@ -72,6 +72,8 @@ class WIPViewSet(viewsets.ViewSet):
     def utility_information_wip_relief(self, request):
         try:
             return Response(self.relief_utils.utils(), status=STATUS.HTTP_200_OK)
+        except DjangoValidationError as e:
+            return Response({'error': e.messages[0] if getattr(e, 'messages', None) else str(e)}, status=400)
         except Exception as e:
             logger.error('WIP relief utils failed to fetch', exc_info=True)
             return Response({'error': f'Error fetching WIP relief utils: {flatten_error(e)}'},
@@ -82,6 +84,8 @@ class WIPViewSet(viewsets.ViewSet):
     def utility_information_wip_report(self, request):
         try:
             return Response(self.report_utils.utils(), status=STATUS.HTTP_200_OK)
+        except DjangoValidationError as e:
+            return Response({'error': e.messages[0] if getattr(e, 'messages', None) else str(e)}, status=400)
         except Exception as e:
             logger.error('WIP report utils failed to fetch', exc_info=True)
             return Response({'error': f'Error fetching WIP report utils: {flatten_error(e)}'},

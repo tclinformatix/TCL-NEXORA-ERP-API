@@ -9,6 +9,7 @@ from audit.mixins import AuditLogMixin
 from audit.models import CRUDLog
 from audit.utils import _format_field_name, _format_change_display
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from system_manager.utils.metadata_builder import MetadataBuilder
 from django.utils import timezone
 from ..models import DailyRequisitionSummaryLineItem, DailyRequisitionSummaryHeader, RequisitionSummaryHeader
 from snapshot.serializers import CompanyModelSnapshotListSerializer
@@ -84,38 +85,30 @@ class DailyRequisitionSummaryLineItemUtils:
     ]
 
     def utility_informations(self):
-        try:
-            informations = {}
-            company_id = self.request.query_params.get('company_id')
-            project_id = self.request.query_params.get('project_code')
-            requisition_id = self.request.query_params.get('requisition_id')
-            requisition_line_id = self.request.query_params.get('requisition_line_id')
-
-            informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            informations['header_type'] = dict(RequisitionSummaryHeader.choices)
-            if company_id:
-                informations['projects'] = self._get_project(company_id)
-                if project_id:
-                    informations['requisitions'] = self._get_requisitions(project_id)
-                    if requisition_id:
-                        informations['requisition_lines'] = self._get_requisition_lines(requisition_id)
-            return informations
-        except Exception:
-            raise
-
-    def _get_project(self,company_id):
-        try:
-            projects = list(Project.objects.filter(project_type__company__id=company_id).values('project_code','project_name'))
-            return projects
-        except Exception:
-            raise
-
-    def _get_requisitions(self,project_id):
-        try:
-            requisitions = list(Requisition.objects.filter(project__project_code=project_id).values('requisition_no','id'))
-            return requisitions
-        except Exception:
-            raise
+        """
+        MetadataBuilder contract: ``?static=true`` / ``?projects=true`` /
+        ``?requisitions=true&project_code=<code>``; ``requisition_lines`` is one
+        requisition's lines (``requisition_id``), returned whole.
+        """
+        builder = MetadataBuilder(self.request, user_locations=self.user_locations)
+        if builder.wants('static'):
+            builder.add_companies(self.user_companies)
+            builder.add_choices('header_type', RequisitionSummaryHeader.choices)
+        if builder.wants('projects'):
+            builder.add_list('projects',
+                             Project.objects.filter(project_type__company__id=builder.require_company())
+                             .order_by('project_name'),
+                             ['project_code', 'project_name'], ['project_code', 'project_name'])
+        if builder.wants('requisitions'):
+            builder.require_company()
+            builder.add_list('requisitions',
+                             Requisition.objects.filter(project__project_code=builder.require_project())
+                             .order_by('-created_at'),
+                             ['requisition_no', 'id'], ['requisition_no'])
+        requisition_id = builder.param('requisition_id')
+        if builder.wants('requisition_lines') and requisition_id:
+            builder.add_value('requisition_lines', self._get_requisition_lines(requisition_id))
+        return builder.build()
 
     def _get_requisition_lines(self,requistion_id):
         try:

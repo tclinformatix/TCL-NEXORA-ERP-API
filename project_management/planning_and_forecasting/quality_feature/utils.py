@@ -19,6 +19,7 @@ from django.utils.text import capfirst
 from audit.mixins import AuditLogMixin
 from system_manager.utils.pagination_utils import Pagination
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from system_manager.utils.metadata_builder import MetadataBuilder
 from system_manager.utils.system_manager_utils import SystemManager
 from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval,NOTIFICATION_APPROVAL_LINK_DICT
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
@@ -415,6 +416,27 @@ ESCALATION_SEVERITIES = {'critical', 'blocker'}
 DEFECT_TARGET_MODELS = ('deliverable', 'scopeitem', 'scheduletask', 'milestone', 'inspection')
 
 
+def add_content_types(builder, key='contents'):
+    """Every ContentType as ``{id, model_name, display_name}``, paged and searchable."""
+    def rows(content_types):
+        out = []
+        for content in content_types:
+            model_class = content.model_class()
+            out.append({
+                'id': content.id,
+                'model_name': content.model,  # lowercase name
+                'display_name': (model_class._meta.verbose_name.title()
+                                 if model_class else content.model.replace('_', ' ').title()),
+            })
+        return out
+    builder.add_page(key, ContentType.objects.order_by('app_label', 'model'), rows, ['model', 'app_label'])
+
+
+def add_root_causes(builder, company_id, key='rca'):
+    builder.add_list(key, RootCauseAnalysis.objects.filter(company__id=company_id).order_by('root_cause'),
+                     ['id', 'root_cause'], ['root_cause'])
+
+
 class DefectUtils(_BaseQualityUtils):
 
     def _get(self, defect_id):
@@ -434,36 +456,26 @@ class DefectUtils(_BaseQualityUtils):
         return ct
     
     def utils(self):
-        try:
-            information = {}
-            project_code = self.request.query_params.get('project')
-            information['severity'] = dict(DEFECT_SEVERITY_CHOICES)
-            information['defect_type'] = dict(DEFECT_TYPE_CHOICES)
-            information['defect_found_in'] = dict(DEFECT_FOUND_IN_CHOICES)
-            information['allowed_transition'] = ALLOWED_TRANSITIONS
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            contents = []
-            for content in ContentType.objects.all():
-                model_class = content.model_class()
-
-                contents.append({
-                    'id': content.id,
-                    'model_name': content.model,  # lowercase name
-                    'display_name': (
-                        model_class._meta.verbose_name.title()
-                        if model_class else content.model.replace('_', ' ').title()
-                    )
-                })
-            information['contents'] = contents
-            if project_code:
-                company = Project.objects.get(project_code=project_code).project_type.company
-                information['employees'] = list(EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id)
-                                                .values('employee_id','employee_full_name'))
-                information['rca'] = list(RootCauseAnalysis.objects.filter(company=company)
-                                          .values('id','root_cause'))
-            return information
-        except Exception:
-            raise
+        """
+        MetadataBuilder contract: ``?static=true`` -> choices, transitions and
+        ``companies``; ``?contents=true`` -> content types, paged; ``?employees=true`` /
+        ``?rca=true`` -> the company of ``?project=<code>`` (or ``company_id``), paged.
+        """
+        builder = MetadataBuilder(self.request)
+        if builder.wants('static'):
+            builder.add_choices('severity', DEFECT_SEVERITY_CHOICES)
+            builder.add_choices('defect_type', DEFECT_TYPE_CHOICES)
+            builder.add_choices('defect_found_in', DEFECT_FOUND_IN_CHOICES)
+            builder.add_value('allowed_transition', ALLOWED_TRANSITIONS)
+            builder.add_companies(self.user_companies)
+        if builder.wants('contents'):
+            add_content_types(builder)
+        if builder.wants('employees'):
+            builder.require_project_company('project')
+            builder.add_employees('employees', location_scoped=False, active_only=False)
+        if builder.wants('rca'):
+            add_root_causes(builder, builder.require_project_company('project'))
+        return builder.build()
 
     def fetch(self):
         qs = (Defect.objects.select_related('company', 'assigned_to', 'reported_by')
@@ -1208,37 +1220,31 @@ class NCRUtils(_BaseQualityUtils):
         return RootCauseAnalysis.objects.filter(content_type=ct, object_id=str(ncr.pk)).exists()
     
     def utils(self):
-        try:
-            information = {}
-            project_code = self.request.query_params.get('project_code')
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            contents = []
-            for content in ContentType.objects.all():
-                model_class = content.model_class()
-
-                contents.append({
-                    'id': content.id,
-                    'model_name': content.model,  # lowercase name
-                    'display_name': (
-                        model_class._meta.verbose_name.title()
-                        if model_class else content.model.replace('_', ' ').title()
-                    )
-                })
-            information['contents'] = contents
-            information['severity'] = dict(DEFECT_SEVERITY_CHOICES)
-            information['disposition_choice'] = dict(NCR_DISPOSITION_CHOICES)
-            if project_code:
-                company = Project.objects.get(project_code=project_code).project_type.company
-                information['quality_standard'] = list(QualityStandard.objects.filter(company=company)
-                                                       .values('id','code','name'))
-                information['rca'] = list(RootCauseAnalysis.objects.filter(company=company)
-                                          .values('id','root_cause'))
-                information['defects'] = list(Defect.objects.filter(company=company)
-                                              .values('id','title'))
-                
-            return information
-        except Exception:
-            raise
+        """
+        MetadataBuilder contract: ``?static=true`` -> choices and ``companies``;
+        ``?contents=true`` -> content types, paged; ``?quality_standard=true`` /
+        ``?rca=true`` / ``?defects=true`` -> the company of ``?project_code=<code>``, paged.
+        """
+        builder = MetadataBuilder(self.request)
+        if builder.wants('static'):
+            builder.add_companies(self.user_companies)
+            builder.add_choices('severity', DEFECT_SEVERITY_CHOICES)
+            builder.add_choices('disposition_choice', NCR_DISPOSITION_CHOICES)
+        if builder.wants('contents'):
+            add_content_types(builder)
+        if builder.wants('quality_standard'):
+            builder.add_list('quality_standard',
+                             QualityStandard.objects.filter(company__id=builder.require_project_company('project_code'))
+                             .order_by('code'),
+                             ['id', 'code', 'name'], ['code', 'name'])
+        if builder.wants('rca'):
+            add_root_causes(builder, builder.require_project_company('project_code'))
+        if builder.wants('defects'):
+            builder.add_list('defects',
+                             Defect.objects.filter(company__id=builder.require_project_company('project_code'))
+                             .order_by('-created_at'),
+                             ['id', 'title'], ['title'])
+        return builder.build()
 
     def fetch(self):
         qs = (NonConformanceReport.objects.select_related('company', 'raised_by')

@@ -53,6 +53,8 @@ class ProjectWorksViewSet(viewsets.ViewSet):
         try:
             data = self.project_work_utils.utility_information()
             return Response(data, status=STATUS.HTTP_200_OK)
+        except DjangoValidationError as e:
+            return Response({'error': e.messages[0] if getattr(e, 'messages', None) else str(e)}, status=400)
         except Exception as e:
             message=flatten_error(e)
             logger.error(f"Unexpected error while fetching project works utility information. {message}", exc_info=True)

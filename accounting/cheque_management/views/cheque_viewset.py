@@ -29,6 +29,7 @@ from accounting.cheque_management.utils.deposit_slip_service import DepositSlipS
 from accounting.cheque_management.utils.cheque_print_service import ChequePrintService
 from accounting.cheque_management.utils.history_service import ChequeHistoryService
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from system_manager.utils.metadata_builder import MetadataBuilder
 from snapshot.serializers import CompanyModelSnapshotListSerializer
 from django.db.models import Q
 from accounting.models import Account, Journal
@@ -78,19 +79,13 @@ class ChequeBookViewSet(viewsets.ViewSet):
     @action(detail=False,methods=['GET'],url_name='utils')
     def utils(self,request):
         try:
-            information = {}
-            company_id = request.query_params.get('company_id')
-            information['cheque_book_status'] = dict(ChequeBookStatus.choices)
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            if company_id:
-                information['bank_accounts'] = list(
-                    BankAccount.objects.filter(bank__company__id=company_id)
-                    .order_by('-created_at')
-                    .annotate(bank_name=F('bank__name'))
-                    .values('id', 'branch_name', 'account_name', 'account_number', 'bank_name')
-                )
-
-            return Response(information,status=STATUS.HTTP_200_OK)
+            builder = MetadataBuilder(request)
+            if builder.wants('static'):
+                builder.add_choices('cheque_book_status', ChequeBookStatus.choices)
+                builder.add_companies(self.user_companies)
+            if builder.wants('bank_accounts'):
+                builder.add_bank_accounts_with_bank()
+            return Response(builder.build(), status=STATUS.HTTP_200_OK)
         except Exception as e:
             return Response({'error':flatten_error(e)},status=STATUS.HTTP_400_BAD_REQUEST)
 
@@ -254,35 +249,50 @@ class ChequeViewSet(viewsets.ViewSet):
     @action(detail=False,methods=['GET'],url_name='utils')
     def utils(self,request):
         try:
-            information = {}
-            company_id = request.query_params.get('company_id')
-            cheque_book_id = request.query_params.get('cheque_book_id')
-
-            information['cheque_status'] = dict(ChequeStatus.choices)
-            information['direction_status'] = dict(ChequeDirection.choices)
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            create_issued_cheque = request.query_params.get('create','false')
-            if company_id:
-                information['deposit_slips'] = list(DepositSlip.objects.filter(company__id=company_id).values('id','slip_number','deposit_date'))
-                information['bank_accounts'] = list(
-                    BankAccount.objects.filter(bank__company__id=company_id)
-                    .order_by('-created_at')
-                    .annotate(bank_name=F('bank__name'))
-                    .values('id', 'branch_name', 'account_name', 'account_number', 'bank_name')
-                )
-                if create_issued_cheque.lower() == 'true':
-                    bank_account_pk = request.query_params.get('bank_account_pk')
-                    if bank_account_pk:
-                        information['cheque_books'] = list(ChequeBook.objects.filter(bank_account__id=bank_account_pk).values('id','cheque_book_no','cheque_book_name'))
-                        information['accounts'] = list(Account.objects.filter(company__id=company_id).values('id','name','code'))
-                        information['journals'] = list(Journal.objects.filter(company__id=company_id).values('id','name','code'))
-                        information['cost_center'] = list(CostCenter.objects.filter(company__id=company_id).values('id','cost_center_name'))
-                        information['project'] = list(Project.objects.filter(project_type__company__id=company_id).values('project_code','project_name'))
-                        information['subsidiary'] = list(SubsidiaryEntity.objects.filter(company__id=company_id).values('id','code','display_name'))
-                    if cheque_book_id:
-                        information['cheque_leafs'] = list(ChequeLeaf.objects.filter(cheque_book__id=cheque_book_id).values('id','cheque_page_number','numeric_number'))
-
-            return Response(information,status=STATUS.HTTP_200_OK)
+            # The issued-cheque form's lists: ``cheque_books`` needs ``bank_account_pk``
+            # and ``cheque_leafs`` needs ``cheque_book_id``; the rest are the company's.
+            builder = MetadataBuilder(request)
+            if builder.wants('static'):
+                builder.add_choices('cheque_status', ChequeStatus.choices)
+                builder.add_choices('direction_status', ChequeDirection.choices)
+                builder.add_companies(self.user_companies)
+            if builder.wants('deposit_slips'):
+                builder.add_list('deposit_slips',
+                                 DepositSlip.objects.filter(company__id=builder.require_company()).order_by('-deposit_date'),
+                                 ['id', 'slip_number', 'deposit_date'], ['slip_number'])
+            if builder.wants('bank_accounts'):
+                builder.add_bank_accounts_with_bank()
+            if builder.wants('cheque_books'):
+                builder.require_company()
+                builder.add_list('cheque_books',
+                                 ChequeBook.objects.filter(bank_account__id=builder.required_param('bank_account_pk', 'Bank account'))
+                                 .order_by('-created_at'),
+                                 ['id', 'cheque_book_no', 'cheque_book_name'], ['cheque_book_no', 'cheque_book_name'])
+            if builder.wants('accounts'):
+                builder.add_list('accounts', Account.objects.filter(company__id=builder.require_company()).order_by('code'),
+                                 ['id', 'name', 'code'], ['code', 'name'])
+            if builder.wants('journals'):
+                builder.add_list('journals', Journal.objects.filter(company__id=builder.require_company()).order_by('code'),
+                                 ['id', 'name', 'code'], ['code', 'name'])
+            if builder.wants('cost_center'):
+                builder.add_list('cost_center',
+                                 CostCenter.objects.filter(company__id=builder.require_company()).order_by('cost_center_name'),
+                                 ['id', 'cost_center_name'], ['cost_center_name'])
+            if builder.wants('project'):
+                builder.add_list('project',
+                                 Project.objects.filter(project_type__company__id=builder.require_company()).order_by('project_name'),
+                                 ['project_code', 'project_name'], ['project_code', 'project_name'])
+            if builder.wants('subsidiary'):
+                builder.add_list('subsidiary',
+                                 SubsidiaryEntity.objects.filter(company__id=builder.require_company()).order_by('code'),
+                                 ['id', 'code', 'display_name'], ['code', 'display_name'])
+            if builder.wants('cheque_leafs'):
+                builder.require_company()
+                builder.add_list('cheque_leafs',
+                                 ChequeLeaf.objects.filter(cheque_book__id=builder.required_param('cheque_book_id', 'Cheque book'))
+                                 .order_by('cheque_page_number'),
+                                 ['id', 'cheque_page_number', 'numeric_number'], ['numeric_number'])
+            return Response(builder.build(), status=STATUS.HTTP_200_OK)
         except Exception as e:
             return Response({'error':flatten_error(e)},status=STATUS.HTTP_400_BAD_REQUEST)
 
@@ -600,12 +610,15 @@ class DepositSlipViewSet(viewsets.ViewSet):
     @action(detail=False,methods=['GET'],url_name='utils')
     def utils(self,request):
         try:
-            information = {}
-            company_id = request.query_params.get('company_id')
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            if company_id:
-                information['cheques'] = list(Cheque.objects.filter(company__id=company_id,status=ChequeStatus.RECEIVED).values('id','cheque_number','drawer_name','amount'))
-            return Response(information,status=STATUS.HTTP_200_OK)
+            builder = MetadataBuilder(request)
+            if builder.wants('static'):
+                builder.add_companies(self.user_companies)
+            if builder.wants('cheques'):
+                builder.add_list('cheques',
+                                 Cheque.objects.filter(company__id=builder.require_company(), status=ChequeStatus.RECEIVED)
+                                 .order_by('-created_at'),
+                                 ['id', 'cheque_number', 'drawer_name', 'amount'], ['cheque_number', 'drawer_name'])
+            return Response(builder.build(), status=STATUS.HTTP_200_OK)
         except Exception as e:
             return Response({'error':flatten_error(e)},status=STATUS.HTTP_400_BAD_REQUEST)
 

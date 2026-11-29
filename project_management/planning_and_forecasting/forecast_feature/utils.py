@@ -17,6 +17,7 @@ from django.utils.timezone import now
 
 from audit.mixins import AuditLogMixin
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from system_manager.utils.metadata_builder import MetadataBuilder
 from system_manager.utils.system_manager_utils import SystemManager
 from system_manager.utils.pagination_utils import Pagination
 
@@ -61,23 +62,13 @@ class ScheduleForecastUtils:
         self.user_company, self.user_companies = UserAccessServiceUtils(request).get_user_company()
 
     def utils(self):
-        try:
-            information = {}
-            information['series'] = {
-                'burn_down': 'Burn Down',
-                'burn_up': 'Burn Up',
-                's_curve': 'S Curve'
-            }
-            information['period'] = {
-                'week': 'Week',
-                'month': 'Month',
-                'quarter': 'Quarter',
-            }
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies, many=True).data
-
-            return information
-        except Exception:
-            raise
+        """MetadataBuilder contract: ``?static=true`` -> choices and ``companies``."""
+        builder = MetadataBuilder(self.request)
+        if builder.wants('static'):
+            builder.add_value('series', {'burn_down': 'Burn Down', 'burn_up': 'Burn Up', 's_curve': 'S Curve'})
+            builder.add_value('period', {'week': 'Week', 'month': 'Month', 'quarter': 'Quarter'})
+            builder.add_companies(self.user_companies)
+        return builder.build()
 
     # ---------------- access helpers ----------------
     def _company(self, schedule):
@@ -721,16 +712,14 @@ class ScheduleForecastUtils:
         return analysis.task_results.filter(task_id=task_id, is_critical=True).exists()
     
     def delay_utils(self):
-        try:
-            information = {}
-            schedule_id = self.request.query_params.get('schedule_id')
-            information['delay_type'] = dict(DelayEvent.DELAY_TYPE_CHOICES)
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies, many=True).data
-            if schedule_id:
-                information['schedule_task'] = list(ScheduleTask.objects.filter(schedule__id=schedule_id).values('id', 'task_name'))
-            return information
-        except Exception:
-            raise
+        """MetadataBuilder contract: ``?static=true`` / ``?schedule_task=true&schedule_id=<id>``."""
+        builder = MetadataBuilder(self.request)
+        if builder.wants('static'):
+            builder.add_choices('delay_type', DelayEvent.DELAY_TYPE_CHOICES)
+            builder.add_companies(self.user_companies)
+        if builder.wants('schedule_task'):
+            builder.add_schedule_task('schedule_task')
+        return builder.build()
 
     def fetch_delay_events(self, schedule_id):
         schedule = self._get_schedule(schedule_id)

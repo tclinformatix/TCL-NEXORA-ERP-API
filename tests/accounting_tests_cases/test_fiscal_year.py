@@ -255,13 +255,13 @@ class TestAccountingConfigUtilityScope(TestBaseDatabase):
     @patch('system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company')
     def test_own_company_figures(self, mock_get_user_company):
         mock_get_user_company.return_value = (self.company_01, [self.company_01])
-        response = self.client.get(self.url, {'company_id': str(self.company_01.id)})
+        response = self.client.get(self.url, {'company_id': str(self.company_01.id), 'statistics': 'true'})
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data['statistics']['fiscal_year_count'], 2)
 
     @patch('system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company')
     def test_other_company_forbidden(self, mock_get_user_company):
         mock_get_user_company.return_value = (self.company_01, [self.company_01])
-        response = self.client.get(self.url, {'company_id': str(self.company_02.id)})
+        response = self.client.get(self.url, {'company_id': str(self.company_02.id), 'statistics': 'true'})
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
         self.assertNotIn('statistics', response.data)

@@ -28,6 +28,8 @@ class UtilsViewSet(viewsets.ViewSet):
             if static == "true":
                 builder.add_serializer("companies",self.user_companies,CompanyModelSnapshotListSerializer)
             return Response(builder.build(),status=STATUS.HTTP_200_OK)
+        except DjangoValidationError as e:
+            return Response({'error': e.messages[0] if getattr(e, 'messages', None) else str(e)}, status=400)
         except Exception as e:
             message = flatten_error(e)
             logger.error(f"Error fetching common utils. {message}", exc_info=True)

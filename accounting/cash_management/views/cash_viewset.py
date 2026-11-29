@@ -17,6 +17,8 @@ from audit.mixins import AuditLogMixin
 from audit.utils import get_model_class_history
 from django.db import DatabaseError
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from system_manager.utils.metadata_builder import MetadataBuilder
+from accounting.bank_management.views.bank_master_viewset import utils_response
 from snapshot.serializers import CompanyModelSnapshotListSerializer
 from django.db.models import Q,F
 from permission_manager.decorators import require_hrm_permission
@@ -50,17 +52,14 @@ class CashManagementViewSet(viewsets.ViewSet):
     @require_hrm_permission('cash-management', 'view')
     @action(detail=False, methods=['GET'], url_path='utils')
     def utils(self, request):
-        informations = {}
-        company_id = request.query_params.get('company_id')
-        informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-        if company_id:
-            informations['bank_accounts'] = list(
-                    BankAccount.objects.filter(bank__company__id=company_id)
-                    .order_by('-created_at')
-                    .annotate(bank_name=F('bank__name'))
-                    .values('id', 'branch_name', 'account_name', 'account_number', 'bank_name')
-                )   
-        return Response(informations,status=STATUS.HTTP_200_OK)
+        def build():
+            builder = MetadataBuilder(request)
+            if builder.wants('static'):
+                builder.add_companies(self.user_companies)
+            if builder.wants('bank_accounts'):
+                builder.add_bank_accounts_with_bank()
+            return builder.build()
+        return utils_response(build)
 
     @require_hrm_permission('cash-management', 'view')
     @action(detail=False, methods=['GET'], url_path='bank-position')

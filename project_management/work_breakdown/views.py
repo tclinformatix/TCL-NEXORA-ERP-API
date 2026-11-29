@@ -39,6 +39,8 @@ class WorkBreakdownViewSet(viewsets.ViewSet):
         try:
             data = self.work_breakdown_utils.utility_information()
             return Response(data, status=STATUS.HTTP_200_OK)
+        except DjangoValidationError as e:
+            return Response({'error': e.messages[0] if getattr(e, 'messages', None) else str(e)}, status=400)
         except Exception as e:
             message = flatten_error(e)
             logger.error(f"Unexpected error while fetching utility information of work breakdowns. {message}", exc_info=True)

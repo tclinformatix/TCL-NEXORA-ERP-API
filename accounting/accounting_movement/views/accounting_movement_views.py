@@ -44,6 +44,8 @@ class AccountingMovementViewSet(viewsets.ViewSet):
     def utility_information(self,request):
         try:
             return Response(self.accounting_movement_utils.utils(),status=STATUS.HTTP_200_OK)
+        except DjangoValidationError as e:
+            return Response({'error': e.messages[0] if getattr(e, 'messages', None) else str(e)}, status=400)
         except Exception as e:
             message = flatten_error(e)
             logger.error(f"Unexpected error while fetching utils. {message}", exc_info=True)

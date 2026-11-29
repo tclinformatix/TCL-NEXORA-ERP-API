@@ -1,3 +1,4 @@
+from django.core.exceptions import ValidationError as DjangoValidationError
 import logging
 from rest_framework import viewsets,status
 from rest_framework.decorators import action
@@ -72,6 +73,8 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
         try:
             informations=self.requisition_utils.utility_informations()
             return Response(data=informations,status=status.HTTP_200_OK)
+        except DjangoValidationError as e:
+            return Response({'error': e.messages[0] if getattr(e, 'messages', None) else str(e)}, status=400)
         except Exception as e:
             logger.error(f"Error fetching requisition management utility informations: {flatten_error(e)}",exc_info=True)
             return Response({'error':f"Error while requisition management utility informations: {flatten_error(e)}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -82,6 +85,8 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
         try:
             informations=self.requisition_line_item_utils.utility_informations()
             return Response(data=informations,status=status.HTTP_200_OK)
+        except DjangoValidationError as e:
+            return Response({'error': e.messages[0] if getattr(e, 'messages', None) else str(e)}, status=400)
         except Exception as e:
             logger.error(f"Error fetching requisition management line item utility informations: {flatten_error(e)}",exc_info=True)
             return Response({'error':f"Error while requisition management line item utility informations: {flatten_error(e)}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -92,6 +97,8 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
         try:
             informations=self.summary_line_utils.utility_informations()
             return Response(data=informations,status=status.HTTP_200_OK)
+        except DjangoValidationError as e:
+            return Response({'error': e.messages[0] if getattr(e, 'messages', None) else str(e)}, status=400)
         except Exception as e:
             logger.error(f"Error fetching summary line item utility informations: {flatten_error(e)}",exc_info=True)
             return Response({'error':f"Error while summary line item utility informations: {flatten_error(e)}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -102,6 +109,8 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
         try:
             informations=self.summary_header_utils.utility_informations()
             return Response(data=informations,status=status.HTTP_200_OK)
+        except DjangoValidationError as e:
+            return Response({'error': e.messages[0] if getattr(e, 'messages', None) else str(e)}, status=400)
         except Exception as e:
             logger.error(f"Error fetching summary header item utility informations: {flatten_error(e)}",exc_info=True)
             return Response({'error':f"Error while summary header item utility informations: {flatten_error(e)}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)

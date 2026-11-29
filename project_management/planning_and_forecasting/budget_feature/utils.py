@@ -21,6 +21,7 @@ from snapshot.models import CompanyModelSnapShot,EmployeeModelSnapshot
 from sync_consumer.utils import HRMServiceClient
 from system_manager.utils.pagination_utils import Pagination
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from system_manager.utils.metadata_builder import MetadataBuilder
 from system_manager.utils.system_manager_utils import SystemManager
 from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval, NOTIFICATION_APPROVAL_LINK_DICT
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
@@ -161,15 +162,14 @@ class BudgetUtils(_BaseBudgetUtils):
         return obj
     
     def utils(self):
-        try:
-            information = {}
-            information['status'] = dict(ProjectBudget.STATUS_CHOICES)
-            information['version_type'] = dict(BudgetVersion.VERSION_TYPE_CHOICES)
-            information['budget_class_choice'] = dict(ProjectBudget.BUDGET_CLASS_CHOICES)
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            return information
-        except Exception:
-            raise
+        """MetadataBuilder contract: ``?static=true`` -> choices and ``companies``."""
+        builder = MetadataBuilder(self.request)
+        if builder.wants('static'):
+            builder.add_choices('status', ProjectBudget.STATUS_CHOICES)
+            builder.add_choices('version_type', BudgetVersion.VERSION_TYPE_CHOICES)
+            builder.add_choices('budget_class_choice', ProjectBudget.BUDGET_CLASS_CHOICES)
+            builder.add_companies(self.user_companies)
+        return builder.build()
 
     def fetch(self):
         qs = ProjectBudget.objects.select_related('project', 'company', 'base_currency')
@@ -273,21 +273,18 @@ class BudgetVersionUtils(_BaseBudgetUtils):
         self.erp_signatory_approval_utils = ERPSignatoryApprovalUtils(request)
 
     def utils(self):
-        try:
-            information = {}
-            company_id = self.request.query_params.get('company_id')
-            information['version_type'] = dict(BudgetVersion.VERSION_TYPE_CHOICES)
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            if company_id:
-                company = CompanyModelSnapShot.objects.get(id=company_id)
-                information['cost_center'] = list(CostCenter.objects.filter(company__id=company_id)
-                                                  .values('id','cost_center_name'))
-                information['departments'] = list(EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id)
-                                                  .values('employee_department_id','employee_department_name').distinct())
-            return information
-        except Exception:
-            raise
-
+        """MetadataBuilder contract: ``?static=true`` / ``?cost_center=true`` / ``?departments=true`` (``company_id``)."""
+        builder = MetadataBuilder(self.request)
+        if builder.wants('static'):
+            builder.add_choices('version_type', BudgetVersion.VERSION_TYPE_CHOICES)
+            builder.add_companies(self.user_companies)
+        if builder.wants('cost_center'):
+            builder.add_list('cost_center',
+                             CostCenter.objects.filter(company__id=builder.require_company()).order_by('cost_center_name'),
+                             ['id', 'cost_center_name'], ['cost_center_name'])
+        if builder.wants('departments'):
+            builder.add_departments('departments')
+        return builder.build()
 
     def _get(self, version_id):
         version = (BudgetVersion.objects.select_related('budget__company', 'budget__base_currency')
@@ -584,57 +581,80 @@ class BudgetVersionUtils(_BaseBudgetUtils):
 class BudgetLineUtils(_BaseBudgetUtils):
 
     def utils(self):
-        try:
-            information = {}
-            schedule_id = self.request.query_params.get('project_schedule_id')
-            project_code = self.request.query_params.get('project')
-            boq_budgeting_header_id = self.request.query_params.get('boq_budgeting_header_id')
-            information['cost_nature'] = dict(COST_NATURE_CHOICES)
-            information['cost_type'] = dict(COST_TYPE_CHOICES)
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            if project_code:
-                company = Project.objects.get(project_code=project_code).project_type.company
-                information['scope_item'] = list(ScopeItem.objects.filter(scope_baseline__project__project_code=project_code)
-                                                 .values('id','code','name'))
-                information['boq_budget_lines'] = list(BOQBudgetingLine.objects.filter(boq_budgeting_header__boq_header_line__boq_header__project__project_code=project_code)
-                                                        .values('id','boq_item_type','boq_item__sku','boq_item__name'))
-                information['project_schedule'] = list(ProjectSchedule.objects.filter(project__project_code=project_code)
-                                                        .values('id','title'))
-                config = CompanyAccountingConfig.objects.filter(company=company).first()
-                information['cost_center'] = list(CostCenter.objects.filter(company=company)
-                                                  .values('id','cost_center_name'))
-                information['budget_categories'] = list(BudgetCategory.objects.filter(company=company)
-                                                        .values('id','code','name'))
-                information['departments'] = list(EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id)
-                                                  .values('employee_department_id','employee_department_name'))
-                information['boq_budgeting_header'] = list(BOQBudgetingHeader.objects.filter(boq_header_line__boq_header__project__project_type__company=company)
-                                                           .values('id','title','status'))
-                if config:
-                    if config.coa_type == 'SINGLE':
-                        information['accounts'] = list(Account.objects.filter(company=company,coa_entity_type='').values('id','code','name'))
-                    else:
-                        information['accounts'] = list(Account.objects.filter(company=company).values('id','code','name'))
-                else:
-                    information['accounts'] = [{'id':'-1','code':'N/A','name':'No Accounting Configuration Set'}]
-                information['tax_codes'] = list(TaxCode.objects.filter(company=company)
-                                                .exclude(tax_type__in=SALES_TAX_TYPES)
-                                                .values('id','code','name'))
-                information['uom'] = list(UnitOfMeasure.objects.filter(company=company)
-                                          .values('id','symbol','name'))
-                information['currency'] = list(Currency.objects.filter(company=company)
-                                               .values('id','code','name'))
-            
-            if boq_budgeting_header_id:
-                information['boq_budgeting_versions'] = list(BOQBudgetVersion.objects.filter(budget_header__id=boq_budgeting_header_id) #version_status add
-                                                            .values('id','version_no','version_status'))
+        """
+        MetadataBuilder contract: ``?static=true`` -> choices and ``companies``; one
+        flag per paged block. ``scope_item``, ``boq_budget_lines`` and
+        ``project_schedule`` are the project's (``?project=<code>``); ``cost_center``,
+        ``budget_categories``, ``departments``, ``boq_budgeting_header``, ``accounts``,
+        ``tax_codes``, ``uom`` and ``currency`` are its company's.
+        ``boq_budgeting_versions`` needs ``boq_budgeting_header_id`` and
+        ``schedule_task`` needs ``project_schedule_id``.
+        """
+        builder = MetadataBuilder(self.request)
+        if builder.wants('static'):
+            builder.add_choices('cost_nature', COST_NATURE_CHOICES)
+            builder.add_choices('cost_type', COST_TYPE_CHOICES)
+            builder.add_companies(self.user_companies)
 
-            if schedule_id:
-                information['schedule_task'] = list(ScheduleTask.objects.filter(schedule__id=schedule_id)
-                                                    .values('id','task_name'))
-            
-            return information
-        except Exception:
-            raise
+        project_keys = ('scope_item', 'boq_budget_lines', 'project_schedule')
+        company_keys = ('cost_center', 'budget_categories', 'departments', 'boq_budgeting_header',
+                        'accounts', 'tax_codes', 'uom', 'currency')
+        if any(builder.wants(k) for k in project_keys + company_keys):
+            builder.required_param('project', 'Project')
+            company_id = builder.require_project_company('project')
+            project_code = builder.project_code
+        if builder.wants('scope_item'):
+            builder.add_list('scope_item',
+                             ScopeItem.objects.filter(scope_baseline__project__project_code=project_code).order_by('code'),
+                             ['id', 'code', 'name'], ['code', 'name'])
+        if builder.wants('boq_budget_lines'):
+            builder.add_list('boq_budget_lines',
+                             BOQBudgetingLine.objects.filter(
+                                 boq_budgeting_header__boq_header_line__boq_header__project__project_code=project_code)
+                             .order_by('boq_item__name'),
+                             ['id', 'boq_item_type', 'boq_item__sku', 'boq_item__name'], ['boq_item__sku', 'boq_item__name'])
+        if builder.wants('project_schedule'):
+            builder.add_list('project_schedule',
+                             ProjectSchedule.objects.filter(project__project_code=project_code).order_by('title'),
+                             ['id', 'title'], ['title'])
+        if builder.wants('cost_center'):
+            builder.add_list('cost_center', CostCenter.objects.filter(company__id=company_id).order_by('cost_center_name'),
+                             ['id', 'cost_center_name'], ['cost_center_name'])
+        if builder.wants('budget_categories'):
+            builder.add_list('budget_categories', BudgetCategory.objects.filter(company__id=company_id).order_by('code'),
+                             ['id', 'code', 'name'], ['code', 'name'])
+        if builder.wants('departments'):
+            builder.add_departments('departments')
+        if builder.wants('boq_budgeting_header'):
+            builder.add_list('boq_budgeting_header',
+                             BOQBudgetingHeader.objects.filter(
+                                 boq_header_line__boq_header__project__project_type__company__id=company_id)
+                             .order_by('title'),
+                             ['id', 'title', 'status'], ['title'])
+        if builder.wants('accounts'):
+            builder.add_posting_accounts('accounts')
+        if builder.wants('tax_codes'):
+            builder.add_tax_code('tax_codes', queryset=TaxCode.objects.filter(company__id=company_id)
+                                 .exclude(tax_type__in=SALES_TAX_TYPES))
+        if builder.wants('uom'):
+            builder.add_list('uom', UnitOfMeasure.objects.filter(company__id=company_id).order_by('name'),
+                             ['id', 'symbol', 'name'], ['symbol', 'name'])
+        if builder.wants('currency'):
+            builder.add_list('currency', Currency.objects.filter(company__id=company_id).order_by('code'),
+                             ['id', 'code', 'name'], ['code', 'name'])
+        if builder.wants('boq_budgeting_versions'):
+            builder.add_list('boq_budgeting_versions',
+                             BOQBudgetVersion.objects.filter(
+                                 budget_header__id=builder.required_param('boq_budgeting_header_id', 'BOQ budgeting header'))
+                             .order_by('-version_no'),
+                             ['id', 'version_no', 'version_status'])
+        if builder.wants('schedule_task'):
+            builder.add_list('schedule_task',
+                             ScheduleTask.objects.filter(
+                                 schedule__id=builder.required_param('project_schedule_id', 'Project schedule'))
+                             .order_by('wbs_code', 'task_name'),
+                             ['id', 'task_name'], ['task_name', 'wbs_code'])
+        return builder.build()
 
     def _get_version(self, version_id, *, require_draft=False):
         version = (BudgetVersion.objects.select_related('budget__company', 'budget__base_currency')
@@ -749,30 +769,24 @@ class BudgetLineUtils(_BaseBudgetUtils):
 class BudgetCategoryUtils(_BaseBudgetUtils):
 
     def utils(self):
-        try:
-            information = {}
-            project_code = self.request.query_params.get('project')
-            information['cost_nature'] = dict(COST_NATURE_CHOICES)
-            information['center_type'] = {
-                'cost':'Cost',
-                'profit':'Profit',
-            }
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            if project_code:
-                company = Project.objects.get(project_code=project_code).project_type.company
-                config = CompanyAccountingConfig.objects.filter(company=company).first()
-                information['budget_categories'] = list(BudgetCategory.objects.filter(company=company)
-                                                        .values('id','code','name'))
-                if config:
-                    if config.coa_type == 'SINGLE':
-                        information['accounts'] = list(Account.objects.filter(company=company,coa_entity_type='').values('id','code','name'))
-                    else:
-                        information['accounts'] = list(Account.objects.filter(company=company).values('id','code','name'))
-                else:
-                    information['accounts'] = [{'id':'-1','code':'N/A','name':'No Accounting Configuration Set'}]
-            return information
-        except Exception:
-            raise
+        """
+        MetadataBuilder contract: ``?static=true`` -> choices and ``companies``;
+        ``?budget_categories=true`` / ``?accounts=true`` -> the company of ``?project=<code>``, paged.
+        """
+        builder = MetadataBuilder(self.request)
+        if builder.wants('static'):
+            builder.add_choices('cost_nature', COST_NATURE_CHOICES)
+            builder.add_value('center_type', {'cost': 'Cost', 'profit': 'Profit'})
+            builder.add_companies(self.user_companies)
+        if builder.wants('budget_categories') or builder.wants('accounts'):
+            builder.required_param('project', 'Project')
+            company_id = builder.require_project_company('project')
+        if builder.wants('budget_categories'):
+            builder.add_list('budget_categories', BudgetCategory.objects.filter(company__id=company_id).order_by('code'),
+                             ['id', 'code', 'name'], ['code', 'name'])
+        if builder.wants('accounts'):
+            builder.add_posting_accounts('accounts')
+        return builder.build()
 
     def _company(self, company_id):
         self._require_company(company_id)
@@ -1112,21 +1126,24 @@ class BudgetActualsUtils(_BaseBudgetUtils):
 class CashflowUtils(_BaseBudgetUtils):
 
     def utils(self):
-        try:
-            information = {}
-            company_id = self.request.query_params.get('company_id')
-            budget_id = self.request.query_params.get('budget')
-            information['periods'] = ['week', 'month', 'quarter']
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            if company_id:
-                information['budgets'] = list(ProjectBudget.objects.filter(company__id=company_id)
-                                              .values('id','code','title'))
-            if budget_id:
-                information['versions'] = list(BudgetVersion.objects.filter(budget__id=budget_id)
-                                               .values('id','version_no','status'))
-            return information
-        except Exception:
-            raise
+        """
+        MetadataBuilder contract: ``?static=true`` -> ``periods`` and ``companies``;
+        ``?budgets=true`` (``company_id``) and ``?versions=true`` (``budget``) -> paged blocks.
+        """
+        builder = MetadataBuilder(self.request)
+        if builder.wants('static'):
+            builder.add_value('periods', ['week', 'month', 'quarter'])
+            builder.add_companies(self.user_companies)
+        if builder.wants('budgets'):
+            builder.add_list('budgets',
+                             ProjectBudget.objects.filter(company__id=builder.require_company()).order_by('code'),
+                             ['id', 'code', 'title'], ['code', 'title'])
+        if builder.wants('versions'):
+            builder.add_list('versions',
+                             BudgetVersion.objects.filter(budget__id=builder.required_param('budget', 'Budget'))
+                             .order_by('-version_no'),
+                             ['id', 'version_no', 'status'])
+        return builder.build()
 
     def _get_budget(self, budget_id):
         budget = (ProjectBudget.objects.select_related('linked_schedule', 'base_currency')
@@ -1249,23 +1266,22 @@ class RollingForecastUtils(_BaseBudgetUtils):
         return budget
     
     def utils(self):
-        try:
-            information = {}
-            company_id = self.request.query_params.get('company_id')
-            information['methods'] = {
+        """MetadataBuilder contract: ``?static=true`` -> ``methods`` and ``companies``; ``?budgets=true`` (``company_id``)."""
+        builder = MetadataBuilder(self.request)
+        if builder.wants('static'):
+            builder.add_value('methods', {
                 'percent_complete': 'Percent Complete',
                 'units_complete': 'Units Complete',
                 'cost_to_finish': 'Cost to Finish',
                 'evm_cpi': 'EVM CPI',
-                'evm_manual':'EVM Manual'
-            }
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            if company_id:
-                information['budgets'] = list(ProjectBudget.objects.filter(company__id=company_id)
-                                              .values('id','code','title'))
-            return information
-        except Exception:
-            raise
+                'evm_manual': 'EVM Manual',
+            })
+            builder.add_companies(self.user_companies)
+        if builder.wants('budgets'):
+            builder.add_list('budgets',
+                             ProjectBudget.objects.filter(company__id=builder.require_company()).order_by('code'),
+                             ['id', 'code', 'title'], ['code', 'title'])
+        return builder.build()
 
     def fetch(self):
         budget_id = self.request.query_params.get('budget')

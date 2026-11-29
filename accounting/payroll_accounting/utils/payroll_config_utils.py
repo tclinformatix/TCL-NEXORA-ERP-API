@@ -16,6 +16,7 @@ from rest_framework.exceptions import ValidationError as DRFValidationError
 from audit.mixins import AuditLogMixin
 from system_manager.utils.system_manager_utils import SystemManager
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from system_manager.utils.metadata_builder import MetadataBuilder
 
 from accounting.models import Account, CompanyAccountingConfig, Journal
 from accounting.bank_management.models import BankAccount
@@ -65,67 +66,48 @@ class PayrollAccountingConfigUtils:
     # ------------------------------------------------------------------ reads
 
     def utility_information(self):
-        """Dropdown data for the configuration screen. Pass ?company_id= to scope it."""
-        try:
-            information = {}
-            company_id = self.request.query_params.get('company_id')
-
-            information['companies'] = CompanyModelSnapshotListSerializer(
-                self.user_companies, many=True
-            ).data
-            if company_id:
-                company_accounting_config = CompanyAccountingConfig.objects.filter(
-                    company__id=company_id
-                ).first()
-                if company_accounting_config:
-                    if company_accounting_config.coa_type == 'SINGLE':
-                        information['accounts'] = list(
-                            Account.objects.filter(company__id=company_id, coa_entity_type='')
-                            .values('id', 'code', 'name', 'account_type')
-                        )
-                    else:
-                        information['accounts'] = list(
-                            Account.objects.filter(company__id=company_id)
-                            .values('id', 'code', 'name', 'account_type')
-                        )
-                else:
-                    information['accounts'] = [
-                        {'id': '-1', 'code': 'N/A', 'name': 'No Accounting Configuration Set',
-                         'account_type': ''}
-                    ]
-                information['journal'] = list(
-                    Journal.objects.filter(company__id=company_id)
-                    .values('id', 'code', 'name', 'category')
-                )
-                information['bank_accounts'] = list(
-                    BankAccount.objects.filter(company__id=company_id, is_active=True)
-                    .values('id', 'account_number', 'account_name', 'bank__name')
-                )
-                information['cost_centers'] = list(
-                    CostCenter.objects.filter(company__id=company_id, is_active=True)
-                    .values('id', 'cost_center_name', 'cost_center_location__reference_id')
-                )
-                # Locations are offered so an admin can spot the ambiguous ones. The
-                # cost_center_count is the whole point: a location with more than one active
-                # center resolves to the first by id unless one of them is marked
-                # CostCenter.is_payroll_default — see build_cost_center_map.
-                company = CompanyModelSnapShot.objects.filter(id=company_id).first()
-                if company:
-                    locations = []
-                    for location in LocationModelSnapshot.objects.filter(
-                        company_reference_id=company.reference_id, health='active'
-                    ):
-                        locations.append({
-                            'reference_id': location.reference_id,
-                            'location_name': location.location_name,
-                            'cost_center_count': CostCenter.objects.filter(
-                                cost_center_location=location, is_active=True
-                            ).count(),
-                        })
-                    information['locations'] = locations
-            return information
-        except Exception:
-            raise
+        """
+        Dropdown data for the configuration screen, on the MetadataBuilder contract:
+        ``?static=true`` -> ``companies``; ``?accounts=true`` / ``?journal=true`` /
+        ``?bank_accounts=true`` / ``?cost_centers=true`` / ``?locations=true`` -> one
+        paged block each, scoped to ``company_id``.
+        """
+        builder = MetadataBuilder(self.request)
+        if builder.wants('static'):
+            builder.add_companies(self.user_companies)
+        if builder.wants('accounts'):
+            builder.add_posting_accounts('accounts', extra_values=['account_type'])
+        if builder.wants('journal'):
+            builder.add_list('journal', Journal.objects.filter(company__id=builder.require_company()).order_by('code'),
+                             ['id', 'code', 'name', 'category'], ['code', 'name'])
+        if builder.wants('bank_accounts'):
+            builder.add_list('bank_accounts',
+                             BankAccount.objects.filter(company__id=builder.require_company(), is_active=True)
+                             .order_by('account_name'),
+                             ['id', 'account_number', 'account_name', 'bank__name'],
+                             ['account_number', 'account_name', 'bank__name'])
+        if builder.wants('cost_centers'):
+            builder.add_list('cost_centers',
+                             CostCenter.objects.filter(company__id=builder.require_company(), is_active=True)
+                             .order_by('cost_center_name'),
+                             ['id', 'cost_center_name', 'cost_center_location__reference_id'], ['cost_center_name'])
+        if builder.wants('locations'):
+            # Locations are offered so an admin can spot the ambiguous ones. The
+            # cost_center_count is the whole point: a location with more than one active
+            # center resolves to the first by id unless one of them is marked
+            # CostCenter.is_payroll_default — see build_cost_center_map.
+            company = CompanyModelSnapShot.objects.filter(id=builder.require_company()).first()
+            locations = (LocationModelSnapshot.objects.filter(company_reference_id=company.reference_id, health='active')
+                         .order_by('location_name') if company else LocationModelSnapshot.objects.none())
+            builder.add_page('locations', locations,
+                             lambda objs: [{
+                                 'reference_id': location.reference_id,
+                                 'location_name': location.location_name,
+                                 'cost_center_count': CostCenter.objects.filter(
+                                     cost_center_location=location, is_active=True).count(),
+                             } for location in objs],
+                             ['location_name'])
+        return builder.build()
 
     def get_config(self):
         """Get the payroll accounting config for a company. Pass ?company_id=<id>."""

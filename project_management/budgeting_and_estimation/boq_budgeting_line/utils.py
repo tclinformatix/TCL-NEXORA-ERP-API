@@ -12,6 +12,7 @@ from django.db import DatabaseError
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 from django.utils.timezone import localtime
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from system_manager.utils.metadata_builder import MetadataBuilder
 from system_manager.utils.pagination_utils import Pagination
 from collections import defaultdict
 from decimal import Decimal, InvalidOperation
@@ -45,146 +46,78 @@ class BOQBudgetingLineUtils:
         return UserAccessServiceUtils(self.request)
     
     def utility_informations(self):
-        try:
-            informations = {}
-            company_id = self.request.query_params.get('company_id')
-            item_category_pk = self.request.query_params.get('item_category_pk')
-            item_subcategory_pk = self.request.query_params.get('item_subcategory_pk')
-
-            project_code = self.request.query_params.get('project_code')
-            boq_header_pk = self.request.query_params.get('boq_header_pk')
-            boq_header_line_item_pk = self.request.query_params.get('boq_header_line_item_pk')
-            boq_budgeting_header_pk = self.request.query_params.get('boq_budgeting_header_pk')
-
-            informations['boq_item_types'] = dict(BOQBudgetingLine.BOQ_ITEM_TYPE)
-            
-            if company_id:
-                informations['item_category'] = self._get_item_category(company_id)
-                informations['projects'] = self._get_projects(company_id)
-                informations['units'] = self._get_unit(company_id)
-
-                if item_category_pk:
-                    informations['item_sub_category'] = self._get_item_sub_category(company_id,item_category_pk)
-                    if item_subcategory_pk:
-                        informations['items'] = self._get_item(company_id,item_subcategory_pk)
-
-                if project_code:
-                    informations['boq_headers'] = self._get_boq_headers(company_id,project_code)
-                    if boq_header_pk:
-                        informations['boq_header_line_items'] = self._get_boq_header_lines(boq_header_pk)
-                        if boq_header_line_item_pk:
-                            informations['boq_budgeting_headers'] = self._get_boq_budgeting_header(boq_header_line_item_pk)
-                            if boq_budgeting_header_pk:
-                                informations['boq_budgeting_versions'] = self._get_boq_budgeting_versions(boq_budgeting_header_pk)
-
-            informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-
-            return informations
-
-        except Exception as e:
-            logger.error(f"Error getting Utility Informations from BOQ Budgeting Line Utils: {str(e)}",exc_info=True)
-            raise
-
-    def _get_boq_budgeting_versions(self,boq_budgeting_header_pk):
-        try:
-            data = []
-            boq_budgeting_versions = BOQBudgetVersion.objects.filter(budget_header__pk=boq_budgeting_header_pk,
-                                                                     budget_header__boq_header_line__boq_header__project__project_location__in=self.user_locations).order_by('-version_no')
-            for item in boq_budgeting_versions:
-                data.append({
-                    'boq_budget_version_pk':item.pk,
-                    'version_no':item.version_no
-                })
-            return data
-        except Exception:
-            raise
-    
-    def _get_boq_budgeting_header(self,boq_header_line_item_pk):
-        try:
-            data = []
-            boq_header_budgeting_header = BOQBudgetingHeader.objects.filter(boq_header_line__pk=boq_header_line_item_pk,
-                                                                            boq_header_line__boq_header__project__project_location__in=self.user_locations).order_by('-created_at')
-            for item in boq_header_budgeting_header:
-                data.append({
-                    'boq_budgeting_header_pk':item.pk,
-                    'title':item.title
-                })
-            return data
-        except Exception:
-            raise
-
-    def _get_boq_header_lines(self,boq_header_pk):
-        try:
-            data = []
-            boq_header_lines = BOQHeaderLineItem.objects.filter(boq_header__pk=boq_header_pk,
-                                                                boq_header__project__project_location__in=self.user_locations).order_by('-created_at')
-            for item in boq_header_lines:
-                data.append({
-                    'boq_header_line_item_pk':item.pk,
-                    'boq_header_line_item_code':item.code
-                })
-            return data
-        except Exception:
-            raise
-
-    def _get_projects(self,company_id):
-        try:
-            projects = Project.objects.filter(project_type__company__id=company_id,
-                                              project_location__in=self.user_locations).order_by('-created_at')
-            data = []
-            for item in projects:
-                data.append({
-                    'project_code':item.project_code,
-                    'project_name':item.project_name
-                })
-            return data
-        except Exception:
-            raise
-
-    def _get_boq_headers(self,company_id,project_code):
-        try:
-            boq_headers = BOQHeader.objects.filter(project__project_type__company__id=company_id,
-                                                   project__project_code=project_code,
-                                                   project__project_location__in=self.user_locations).order_by('-created_at')
-            data = []
-            for item in boq_headers:
-                data.append({
-                    'boq_header_pk':item.pk,
-                    'boq_header_code':item.code,
-                    'title':item.title
-                })
-            return data
-        except Exception:
-            raise
-
-    def _get_item_category(self,company_id):
-        try:
-            items_category = ItemCategory.objects.filter(company__id=company_id,is_active=True)
-            return ItemCategoryListSerializer(items_category,many=True).data
-        except Exception:
-            raise
-
-    def _get_item_sub_category(self,company_id,item_category_pk):
-        try:
-            items_subcategory = ItemSubCategory.objects.filter(category__pk=item_category_pk,category__company__id=company_id)
-            return ItemSubCategoryListSerializer(items_subcategory,many=True).data
-        except Exception:
-            raise
-
-    def _get_item(self,company_id,item_sub_category_pk):
-        try:
-            items = Item.objects.filter(company__id=company_id,sub_category__id=item_sub_category_pk,
-                                        is_active=True)
-            return ItemListSerializer(items,many=True).data
-        except Exception:
-            raise
-    
-    def _get_unit(self,company_id):
-        try:
-            units = UnitOfMeasure.objects.filter(company__id=company_id)
-            return UnitOfMeasureListSerializer(units,many=True).data
-        except Exception:
-            raise
+        """
+        MetadataBuilder contract: ``?static=true`` -> ``boq_item_types`` and
+        ``companies``; one flag per paged block, all with ``company_id``:
+        ``item_category``, ``projects``, ``units``, ``item_sub_category``
+        (``item_category_pk``), ``items`` (``item_subcategory_pk``), ``boq_headers``
+        (``project_code``), ``boq_header_line_items`` (``boq_header_pk``),
+        ``boq_budgeting_headers`` (``boq_header_line_item_pk``) and
+        ``boq_budgeting_versions`` (``boq_budgeting_header_pk``).
+        """
+        builder = MetadataBuilder(self.request, user_locations=self.user_locations)
+        locations = self.user_locations
+        if builder.wants('static'):
+            builder.add_choices('boq_item_types', BOQBudgetingLine.BOQ_ITEM_TYPE)
+            builder.add_companies(self.user_companies)
+        if builder.wants('item_category'):
+            builder.add_page('item_category',
+                             ItemCategory.objects.filter(company__id=builder.require_company(), is_active=True).order_by('name'),
+                             lambda objs: ItemCategoryListSerializer(objs, many=True).data, ['code', 'name'])
+        if builder.wants('projects'):
+            builder.add_list('projects',
+                             Project.objects.filter(project_type__company__id=builder.require_company(),
+                                                    project_location__in=locations).order_by('-created_at'),
+                             ['project_code', 'project_name'], ['project_code', 'project_name'])
+        if builder.wants('units'):
+            builder.add_page('units', UnitOfMeasure.objects.filter(company__id=builder.require_company()).order_by('name'),
+                             lambda objs: UnitOfMeasureListSerializer(objs, many=True).data, ['symbol', 'name'])
+        if builder.wants('item_sub_category'):
+            builder.add_page('item_sub_category',
+                             ItemSubCategory.objects.filter(
+                                 category__pk=builder.required_param('item_category_pk', 'Item category'),
+                                 category__company__id=builder.require_company()).order_by('name'),
+                             lambda objs: ItemSubCategoryListSerializer(objs, many=True).data, ['code', 'name'])
+        if builder.wants('items'):
+            builder.add_page('items',
+                             Item.objects.filter(company__id=builder.require_company(), is_active=True,
+                                                 sub_category__id=builder.required_param('item_subcategory_pk', 'Item sub category'))
+                             .order_by('name'),
+                             lambda objs: ItemListSerializer(objs, many=True).data, ['sku', 'name'])
+        if builder.wants('boq_headers'):
+            builder.add_page('boq_headers',
+                             BOQHeader.objects.filter(project__project_type__company__id=builder.require_company(),
+                                                      project__project_code=builder.require_project(),
+                                                      project__project_location__in=locations).order_by('-created_at'),
+                             lambda objs: [{'boq_header_pk': h.pk, 'boq_header_code': h.code, 'title': h.title}
+                                           for h in objs],
+                             ['code', 'title'])
+        if builder.wants('boq_header_line_items'):
+            builder.require_company()
+            builder.add_page('boq_header_line_items',
+                             BOQHeaderLineItem.objects.filter(
+                                 boq_header__pk=builder.required_param('boq_header_pk', 'BOQ header'),
+                                 boq_header__project__project_location__in=locations).order_by('-created_at'),
+                             lambda objs: [{'boq_header_line_item_pk': l.pk, 'boq_header_line_item_code': l.code}
+                                           for l in objs],
+                             ['code', 'item_name'])
+        if builder.wants('boq_budgeting_headers'):
+            builder.require_company()
+            builder.add_page('boq_budgeting_headers',
+                             BOQBudgetingHeader.objects.filter(
+                                 boq_header_line__pk=builder.required_param('boq_header_line_item_pk', 'BOQ header line item'),
+                                 boq_header_line__boq_header__project__project_location__in=locations).order_by('-created_at'),
+                             lambda objs: [{'boq_budgeting_header_pk': h.pk, 'title': h.title} for h in objs],
+                             ['title'])
+        if builder.wants('boq_budgeting_versions'):
+            builder.require_company()
+            builder.add_page('boq_budgeting_versions',
+                             BOQBudgetVersion.objects.filter(
+                                 budget_header__pk=builder.required_param('boq_budgeting_header_pk', 'BOQ budgeting header'),
+                                 budget_header__boq_header_line__boq_header__project__project_location__in=locations)
+                             .order_by('-version_no'),
+                             lambda objs: [{'boq_budget_version_pk': v.pk, 'version_no': v.version_no} for v in objs])
+        return builder.build()
 
     def _get_user_company(self):
         """Get the user's company from request"""

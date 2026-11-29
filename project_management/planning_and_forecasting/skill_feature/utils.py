@@ -1,3 +1,4 @@
+from system_manager.utils.metadata_builder import MetadataBuilder
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Q
@@ -26,12 +27,11 @@ class SkillUtils(_BaseResourceUtils):
         return obj
     
     def utils(self):
-        try:
-            information = {}
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            return information
-        except Exception:
-            raise
+        """MetadataBuilder contract: ``?static=true`` -> ``companies``."""
+        builder = MetadataBuilder(self.request)
+        if builder.wants('static'):
+            builder.add_companies(self.user_companies)
+        return builder.build()
 
     def fetch(self):
         company_id = self.request.query_params.get('company_id')

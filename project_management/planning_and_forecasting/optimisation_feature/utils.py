@@ -1,3 +1,4 @@
+from system_manager.utils.metadata_builder import MetadataBuilder
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -38,31 +39,30 @@ class RecommendationUtils(_BaseResourceUtils):
         return AllocationUtils(self.request)
     
     def utils(self):
-        try:
-            information = {}
-            company_id = self.request.query_params.get('company_id')
-            information['status'] = dict(ResourceRecommendation.STATUS_CHOICES)
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            if company_id:
-                # The task's own name, not its schedule's title. A "Task"
-                # picker built from `schedule__title` labelled every task in a
-                # schedule identically -- thirteen tasks came back reading
-                # "Baseline Programme", "Baseline Programme", ... with nothing
-                # to tell them apart. The schedule stays alongside as context.
-                information['schedule_task'] = [
-                    {'id': t['id'],
-                     'task_name': t['task_name'],
-                     'schedule__title': t['schedule__title'],
-                     'label': f"{t['task_name']} — {t['schedule__title']}"
-                              if t['schedule__title'] else t['task_name']}
-                    for t in ScheduleTask.objects.filter(
-                        schedule__project__project_type__company__id=company_id
-                    ).order_by('schedule__title', 'wbs_code')
-                    .values('id', 'task_name', 'schedule__title')
-                ]
-            return information
-        except Exception:
-            raise
+        """MetadataBuilder contract: ``?static=true`` / ``?schedule_task=true`` (``company_id``)."""
+        builder = MetadataBuilder(self.request)
+        if builder.wants('static'):
+            builder.add_choices('status', ResourceRecommendation.STATUS_CHOICES)
+            builder.add_companies(self.user_companies)
+        if builder.wants('schedule_task'):
+            # The task's own name, not its schedule's title. A "Task"
+            # picker built from `schedule__title` labelled every task in a
+            # schedule identically -- thirteen tasks came back reading
+            # "Baseline Programme", "Baseline Programme", ... with nothing
+            # to tell them apart. The schedule stays alongside as context.
+            builder.add_page('schedule_task',
+                             ScheduleTask.objects.filter(
+                                 schedule__project__project_type__company__id=builder.require_company())
+                             .select_related('schedule').order_by('schedule__title', 'wbs_code'),
+                             lambda tasks: [{
+                                 'id': t.id,
+                                 'task_name': t.task_name,
+                                 'schedule__title': t.schedule.title if t.schedule_id else None,
+                                 'label': (f"{t.task_name} — {t.schedule.title}"
+                                           if t.schedule_id and t.schedule.title else t.task_name),
+                             } for t in tasks],
+                             ['task_name', 'schedule__title', 'wbs_code'])
+        return builder.build()
 
     def _get(self, rec_id):
         rec = (ResourceRecommendation.objects

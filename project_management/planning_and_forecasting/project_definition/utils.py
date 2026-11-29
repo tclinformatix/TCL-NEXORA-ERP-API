@@ -529,21 +529,25 @@ class PlanningTemplateUtils(_BasePlanningUtils):
 class PlanningProfileUtils(_BasePlanningUtils):
 
     def utility_information(self):
-        try:
-            information = {}
-            project_code = self.request.query_params.get('project')
-            information['priority_levels'] = dict(ProjectPlanningProfile.PRIORITY_CHOICES)
-            information['health_statuses'] = dict(ProjectPlanningProfile.HEALTH_CHOICES)
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            if project_code:
-                company = Project.objects.get(project_code=project_code).project_type.company
-                information['programs'] = list(Program.objects.filter(company=company).values('id','code','name'))
-                information['business_units'] = list(BusinessUnit.objects.filter(company=company).values('id','code','name'))
-                information['categories'] = list(ProjectCategory.objects.filter(company=company).values('id','code','name'))
-                information['strategic_goals'] = list(StrategicGoal.objects.filter(company=company).values('id','title'))
-            return information
-        except Exception:
-            raise
+        """
+        MetadataBuilder contract: ``?static=true`` -> choices and ``companies``;
+        ``programs`` / ``business_units`` / ``categories`` / ``strategic_goals`` -> the
+        company of ``?project=<code>`` (or ``company_id``), paged.
+        """
+        builder = MetadataBuilder(self.request)
+        if builder.wants('static'):
+            builder.add_choices('priority_levels', ProjectPlanningProfile.PRIORITY_CHOICES)
+            builder.add_choices('health_statuses', ProjectPlanningProfile.HEALTH_CHOICES)
+            builder.add_companies(self.user_companies)
+        for key, model in (('programs', Program), ('business_units', BusinessUnit), ('categories', ProjectCategory)):
+            if builder.wants(key):
+                builder.add_list(key, model.objects.filter(company__id=builder.require_project_company()).order_by('name'),
+                                 ['id', 'code', 'name'], ['code', 'name'])
+        if builder.wants('strategic_goals'):
+            builder.add_list('strategic_goals',
+                             StrategicGoal.objects.filter(company__id=builder.require_project_company()).order_by('title'),
+                             ['id', 'title'], ['title'])
+        return builder.build()
 
     def _get_project(self, project_code):
         try:

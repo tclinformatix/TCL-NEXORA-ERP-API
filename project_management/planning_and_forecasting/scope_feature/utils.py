@@ -9,6 +9,7 @@ from snapshot.models import CompanyModelSnapShot
 from sync_consumer.utils import HRMServiceClient
 from system_manager.utils.pagination_utils import Pagination
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from system_manager.utils.metadata_builder import MetadataBuilder
 from system_manager.utils.system_manager_utils import SystemManager
 from system_manager.signatory_layer.models import (
     ERPSignatoryEngine, ERPSignatoryApproval, NOTIFICATION_APPROVAL_LINK_DICT,
@@ -45,40 +46,39 @@ class ScopeUtils:
         return UserAccessServiceUtils(self.request)
     
     def utils(self):
-        try:
-            information = {}
-            project_code = self.request.query_params.get('project')
-            information['deliverables'] = dict(Deliverable.DELIVERABLE_TYPE_CHOICES)
-            information['baseline_status'] = dict(ScopeBaseline.STATUS_CHOICES)
-            information['change_request_status'] = dict(ScopeChangeRequest.STATUS_CHOICES)
+        """
+        MetadataBuilder contract: ``?static=true`` -> choices and ``companies``;
+        ``?parent_scope_items=true&project=<code>`` -> that project's scope items, paged.
+        """
+        builder = MetadataBuilder(self.request)
+        if builder.wants('static'):
+            builder.add_choices('deliverables', Deliverable.DELIVERABLE_TYPE_CHOICES)
+            builder.add_choices('baseline_status', ScopeBaseline.STATUS_CHOICES)
+            builder.add_choices('change_request_status', ScopeChangeRequest.STATUS_CHOICES)
             # Two different things used to share the `scope_items` key: the
             # inclusion CHOICES, then -- whenever `?project=` was supplied --
             # a list of existing item records that silently replaced them. The
             # Inclusion dropdown consequently rendered "[object Object]".
-            information['scope_items'] = dict(ScopeItem.INCLUSION_CHOICES)
-            information['scope_item_inclusions'] = dict(ScopeItem.INCLUSION_CHOICES)
-            information['scope_change_requests'] = dict(ScopeChangeRequest.CHANGE_TYPE_CHOICES)
-            information['scope_change_line_actions'] = dict(ScopeChangeLine.ACTION_CHOICES)
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_company).data
-            information['parent_scope_items'] = []
-            if project_code:
-                project = (Project.objects.select_related('project_type__company')
-                           .filter(project_code=project_code).first())
-                if project:
-                    # Scoped to THIS project and to the caller, not to the whole
-                    # company: asking for one project's parents returned every
-                    # other project's scope items, across locations the caller
-                    # may not hold.
-                    self._check_project_access(project)
-                    information['parent_scope_items'] = list(
-                        ScopeItem.objects
-                        .filter(scope_baseline__project=project)
-                        .order_by('code')
-                        .values('id', 'code', 'name'))
-
-            return information
-        except Exception:
-            raise
+            builder.add_choices('scope_items', ScopeItem.INCLUSION_CHOICES)
+            builder.add_choices('scope_item_inclusions', ScopeItem.INCLUSION_CHOICES)
+            builder.add_choices('scope_change_requests', ScopeChangeRequest.CHANGE_TYPE_CHOICES)
+            builder.add_choices('scope_change_line_actions', ScopeChangeLine.ACTION_CHOICES)
+            builder.add_value('companies', CompanyModelSnapshotListSerializer(self.user_company).data)
+        if builder.wants('parent_scope_items'):
+            project_code = builder.required_param('project', 'Project')
+            project = (Project.objects.select_related('project_type__company')
+                       .filter(project_code=project_code).first())
+            if project is None:
+                raise ValidationError("Project not found.")
+            # Scoped to THIS project and to the caller, not to the whole
+            # company: asking for one project's parents returned every
+            # other project's scope items, across locations the caller
+            # may not hold.
+            self._check_project_access(project)
+            builder.add_list('parent_scope_items',
+                             ScopeItem.objects.filter(scope_baseline__project=project).order_by('code'),
+                             ['id', 'code', 'name'], ['code', 'name'])
+        return builder.build()
 
     # ---------------- helpers ----------------
     def _project_company(self, project):

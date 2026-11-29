@@ -19,6 +19,8 @@ from accounting.bank_reconciliation.utils.reconciliation_service import Reconcil
 from accounting.bank_reconciliation.utils.statement_export import export_statement
 from accounting.bank_management.utils.request_context import get_acting_employee
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from system_manager.utils.metadata_builder import MetadataBuilder
+from accounting.bank_management.views.bank_master_viewset import utils_response
 from snapshot.serializers import CompanyModelSnapshotListSerializer
 from django.db.models import Q
 from django.db.models import F
@@ -54,23 +56,15 @@ class ReconciliationViewSet(viewsets.ViewSet):
     @require_hrm_permission('bank-reconciliation', 'view')
     @action(detail=False, methods=['GET'], url_path='utils')
     def utility_information(self,request):
-        try:
-            information = {}
-            company_id = self.request.query_params.get('company_id')
-            
-            information['bank_statement_status'] = dict(StatementStatus.choices)
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            if company_id:
-                information['bank_accounts'] = list(
-                    BankAccount.objects.filter(bank__company__id=company_id)
-                    .order_by('-created_at')
-                    .annotate(bank_name=F('bank__name'))
-                    .values('id', 'branch_name', 'account_name', 'account_number', 'bank_name')
-                )
-
-            return Response(information,status=STATUS.HTTP_200_OK)
-        except Exception:
-            raise
+        def build():
+            builder = MetadataBuilder(request)
+            if builder.wants('static'):
+                builder.add_choices('bank_statement_status', StatementStatus.choices)
+                builder.add_companies(self.user_companies)
+            if builder.wants('bank_accounts'):
+                builder.add_bank_accounts_with_bank()
+            return builder.build()
+        return utils_response(build)
 
     # ── statements ──────────────────────────────────────────────────────────
     @require_hrm_permission('bank-reconciliation', 'import')

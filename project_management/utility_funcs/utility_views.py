@@ -1,3 +1,4 @@
+from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import viewsets,status
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -43,6 +44,8 @@ class ProjectManagementUtilityViewset(viewsets.ViewSet):
         try:
             informations=self.project_type_utils.utility_informations()
             return Response(data=informations,status=status.HTTP_200_OK)
+        except DjangoValidationError as e:
+            return Response({'error': e.messages[0] if getattr(e, 'messages', None) else str(e)}, status=400)
         except Exception as e:
             message=flatten_error(e)
             logger.error(f"Error fetching project type utility informations: {message}",exc_info=True)
@@ -53,6 +56,8 @@ class ProjectManagementUtilityViewset(viewsets.ViewSet):
         try:
             informations=self.project_utils.utility_informations()
             return Response(data=informations,status=status.HTTP_200_OK)
+        except DjangoValidationError as e:
+            return Response({'error': e.messages[0] if getattr(e, 'messages', None) else str(e)}, status=400)
         except Exception as e:
             message=flatten_error(e)
             logger.error(f"Error fetching project utility informations: {message}",exc_info=True)
@@ -73,6 +78,8 @@ class ProjectManagementUtilityViewset(viewsets.ViewSet):
         try:
             informations=self.boq_header_utils.utility_informations()
             return Response(data=informations,status=status.HTTP_200_OK)
+        except DjangoValidationError as e:
+            return Response({'error': e.messages[0] if getattr(e, 'messages', None) else str(e)}, status=400)
         except Exception as e:
             message=flatten_error(e)
             logger.error(f"Error fetching boq header utility informations: {message}",exc_info=True)
@@ -83,6 +90,8 @@ class ProjectManagementUtilityViewset(viewsets.ViewSet):
         try:
             informations=self.boq_header_line_items_utils.utility_informations()
             return Response(data=informations,status=status.HTTP_200_OK)
+        except DjangoValidationError as e:
+            return Response({'error': e.messages[0] if getattr(e, 'messages', None) else str(e)}, status=400)
         except Exception as e:
             message=flatten_error(e)
             logger.error(f"Error fetching boq header line item utility informations: {message}",exc_info=True)
@@ -93,6 +102,8 @@ class ProjectManagementUtilityViewset(viewsets.ViewSet):
         try:
             informations=self.boq_budgeting_header_utils.utility_informations()
             return Response(data=informations,status=status.HTTP_200_OK)
+        except DjangoValidationError as e:
+            return Response({'error': e.messages[0] if getattr(e, 'messages', None) else str(e)}, status=400)
         except Exception as e:
             message=flatten_error(e)
             logger.error(f"Error fetching boq budgeting header utility informations: {message}",exc_info=True)
@@ -103,6 +114,8 @@ class ProjectManagementUtilityViewset(viewsets.ViewSet):
         try:
             informations=self.boq_budgeting_line_utils.utility_informations()
             return Response(data=informations,status=status.HTTP_200_OK)
+        except DjangoValidationError as e:
+            return Response({'error': e.messages[0] if getattr(e, 'messages', None) else str(e)}, status=400)
         except Exception as e:
             message=flatten_error(e)
             logger.error(f"Error fetching boq budgeting line utility informations: {message}",exc_info=True)

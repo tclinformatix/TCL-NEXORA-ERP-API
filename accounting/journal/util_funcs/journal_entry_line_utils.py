@@ -1,3 +1,4 @@
+from system_manager.utils.metadata_builder import MetadataBuilder
 from audit.mixins import AuditLogMixin
 from django.core.exceptions import ValidationError
 from ...models import (JournalEntry,JournalLine,Account)
@@ -13,6 +14,7 @@ from cost_center.models import CostCenter
 from accounting.subsidiary_ledger_management.models import (SubsidiaryEntity,AccountSubLedgerPolicy,
                                                             SubLedgerStrictness)
 from ...serializers import AccountListSerializer
+from snapshot.serializers import CompanyModelSnapshotSerializer
 from cost_center.serializers.cost_center_serializers import CostCenterListSerializer
 from ...models import Account,CompanyAccountingConfig
 from openpyxl import load_workbook
@@ -49,67 +51,37 @@ class JournalEntryLineUtils:
         return JournalEntryUtils(self.request)
     
     def utility_informations(self):
-        """Helper functions to fetch utility informations"""
-        try:
-            informations = {}
-            account_search = self.request.query_params.get('account_search',None)
-            cost_center_search = self.request.query_params.get('cost_center_search',None)
+        """
+        MetadataBuilder contract: ``?accounts=true`` / ``?cost_centers=true``, each a
+        paged block searched with ``<key>_search`` (the older ``account_search`` /
+        ``cost_center_search`` still work). A multi-entity chart lists the accounts of
+        ``coa_entity_id``.
+        """
+        builder = MetadataBuilder(self.request)
+        if builder.wants('static'):
+            builder.add_serializer('companies', self.user_companies, CompanyModelSnapshotSerializer)
+        if builder.wants('accounts'):
+            company_id = builder.require_company()
+            SystemManager._check_user_company_permission(self.user_companies, company_id)
+            config = CompanyAccountingConfig.objects.filter(company__id=company_id).first()
+            if config is None:
+                accounts = Account.objects.none()
+            elif config.coa_type == 'SINGLE':
+                accounts = Account.objects.filter(company__id=company_id, coa_entity_id='')
+            else:
+                accounts = Account.objects.filter(company__id=company_id, coa_entity_id=builder.param('coa_entity_id'))
+            builder.add_page('accounts', accounts.select_related('parent').order_by('code'),
+                             lambda objs: AccountListSerializer(objs, many=True).data,
+                             ['code', 'name'], search_param='account_search')
+        if builder.wants('cost_centers'):
+            company_id = builder.require_company()
+            SystemManager._check_user_company_permission(self.user_companies, company_id)
+            builder.add_page('cost_centers',
+                             CostCenter.objects.filter(cost_center_type__company__id=company_id).order_by('cost_center_name'),
+                             lambda objs: CostCenterListSerializer(objs, many=True).data,
+                             ['cost_center_name', 'short_name'], search_param='cost_center_search')
+        return builder.build()
 
-            informations['accounts'] = self._get_company_accounts(account_search)
-            informations['cost_centers'] = self._get_company_cost_centers(cost_center_search)
-            return informations
-        except Exception as e:
-            logger.error(f"Error getting Utility Informations from JournalUtils: {str(e)}",exc_info=True)
-            raise
-
-    def _get_company_accounts(self,account_search):
-        try:
-            company_uuid = self.request.query_params.get('company_id')
-            if not company_uuid:
-                raise ValidationError("Company ID is required")
-            accounts = []
-            if account_search:
-                try:
-                    company = CompanyModelSnapShot.objects.get(id=company_uuid)
-                    company_accounting_configuration = CompanyAccountingConfig.objects.get(company=company)
-                except CompanyModelSnapShot.DoesNotExist:
-                    logger.error(f"Error getting company with this uuid: {company_uuid}",exc_info=True)
-                    raise
-                if company_accounting_configuration.coa_type == 'SINGLE':
-                    accounts = Account.objects.select_related('parent').filter(company=company,coa_entity_id='').filter(
-                        Q(code__icontains=account_search)|
-                        Q(name__icontains=account_search)
-                    )
-                else:
-                    coa_entity_id = self.request.query_params.get('coa_entity_id')
-                    accounts = Account.objects.select_related('parent').filter(company=company,coa_entity_id=coa_entity_id).filter(
-                        Q(code__icontains=account_search)|
-                        Q(name__icontains=account_search)
-                    )
-            return AccountListSerializer(accounts,many=True).data
-        except Exception:
-            raise
-
-    def _get_company_cost_centers(self,cost_center_search):
-        try:
-            company_uuid = self.request.query_params.get('company_id')
-            if not company_uuid:
-                raise ValidationError("Company ID is required")
-            cost_centers = []
-            if cost_center_search:
-                try:
-                    company = CompanyModelSnapShot.objects.get(id=company_uuid)
-                except CompanyModelSnapShot.DoesNotExist:
-                    logger.error(f"Error getting company with this uuid: {company_uuid}",exc_info=True)
-                    raise
-                cost_centers = CostCenter.objects.filter(cost_center_type__company = company).filter(
-                    Q(cost_center_name__icontains=cost_center_search)|
-                    Q(short_name__icontains=cost_center_search)
-                )
-            return CostCenterListSerializer(cost_centers,many=True).data
-        except Exception:
-            raise
-    
     def _get_company_name(self):
         try:
             company_id = self.request.user.company_reference_id

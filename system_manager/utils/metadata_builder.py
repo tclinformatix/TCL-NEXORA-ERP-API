@@ -54,13 +54,23 @@ class MetadataBuilder:
         params[f"{key}_page"] = page + 1
         return f"{self.request.build_absolute_uri(self.request.path)}?{params.urlencode()}"
 
+    def search_for(self, key, legacy=None):
+        """
+        The search text for ``key``: ``<key>_search``, else the endpoint's older
+        bespoke param (``legacy``) so callers still sending that keep working.
+        """
+        search = self.request.query_params.get(f"{key}_search")
+        if search is None and legacy:
+            search = self.request.query_params.get(legacy)
+        return search
+
     def add_rows(self, key, rows, search_fields=None, search_param=None, limit=20):
         """
         Same envelope and paging as ``add_queryset`` for a list computed in Python
         (rows that can't be expressed as one queryset, e.g. per-item stock figures).
         """
         rows = list(rows)
-        search = self.request.query_params.get(search_param or f"{key}_search")
+        search = self.search_for(key, search_param)
         if search and search_fields:
             words = search.lower().split()
             rows = [
@@ -94,8 +104,7 @@ class MetadataBuilder:
         (e.g. ``lambda objs: SomeSerializer(objs, many=True).data``) so an endpoint can
         page through rows without changing the shape it always returned.
         """
-        queryset = self._apply_search(
-            queryset, self.request.query_params.get(search_param or f"{key}_search"), search_fields)
+        queryset = self._apply_search(queryset, self.search_for(key, search_param), search_fields)
         page = self._page_number(key)
         count = queryset.count()
         offset = (page - 1) * limit
@@ -111,7 +120,7 @@ class MetadataBuilder:
             key=key,
             queryset=queryset,
             values=values,
-            search=self.request.query_params.get(search_param or f"{key}_search"),
+            search=self.search_for(key, search_param),
             search_fields=search_fields,
             limit=limit,
         )
@@ -160,7 +169,9 @@ class MetadataBuilder:
         }
 
     def require_company(self):
-        self.company_id = self.request.query_params.get("company_id")
+        # ``company_id`` wins; otherwise the company already resolved for this
+        # request (``require_project_company``), so shared helpers work for both.
+        self.company_id = self.request.query_params.get("company_id") or self.company_id
         if not self.company_id:
             raise ValidationError("Company ID is required.")
         return self.company_id
@@ -170,7 +181,84 @@ class MetadataBuilder:
         if not self.project_code:
             raise ValidationError("Project Code is required.")
         return self.project_code
-    
+
+    def require_project_company(self, param="project"):
+        """
+        The company a list is scoped to, for pages that pass the project instead of
+        ``company_id`` (most planning screens send ``?project=<code>``). The project
+        must sit in one of the user's locations; ``company_id`` is the fallback.
+        """
+        from project_management.models import Project
+        project_code = self.request.query_params.get(param)
+        if not project_code:
+            return self.require_company()
+        project = (Project.objects.select_related("project_type")
+                   .filter(project_code=project_code, project_location__in=self.user_locations)
+                   .first())
+        if project is None:
+            raise ValidationError("Project not found.")
+        self.project_code = project_code
+        self.company_id = str(project.project_type.company_id)
+        return self.company_id
+
+    def required_param(self, name, label=None):
+        """A parent id a dependent list can't be built without (400 when absent)."""
+        value = self.request.query_params.get(name)
+        if not value:
+            raise ValidationError(f"{label or name} is required.")
+        return value
+
+    def add_departments(self, key="departments"):
+        """Distinct departments of the company's employees, from the HRM snapshot."""
+        self.require_company()
+        company = CompanyModelSnapShot.objects.get(pk=self.company_id)
+        queryset = (EmployeeModelSnapshot.objects
+                    .filter(company_reference_id=company.reference_id)
+                    .values("employee_department_id", "employee_department_name")
+                    .distinct()
+                    .order_by("employee_department_name", "employee_department_id"))
+        self.add_list(
+            key=key,
+            queryset=queryset,
+            values=["employee_department_id", "employee_department_name"],
+            search_fields=["employee_department_name"],
+        )
+
+    def add_posting_accounts(self, key="accounts", extra_values=None):
+        """
+        The company's accounts for a posting picker: a single chart keeps only the
+        company-wide accounts (``coa_entity_type=''``). With no accounting
+        configuration the page holds one placeholder row, as these screens always showed.
+        """
+        from accounting.models import Account, CompanyAccountingConfig
+        self.require_company()
+        config = CompanyAccountingConfig.objects.filter(company__id=self.company_id).first()
+        values = ["id", "code", "name", *(extra_values or [])]
+        if config is None:
+            placeholder = {"id": "-1", "code": "N/A", "name": "No Accounting Configuration Set"}
+            placeholder.update({field: "" for field in (extra_values or [])})
+            self.add_rows(key, [placeholder])
+            return
+        queryset = Account.objects.filter(company__id=self.company_id)
+        if config.coa_type == "SINGLE":
+            queryset = queryset.filter(coa_entity_type="")
+        self.add_list(key=key, queryset=queryset.order_by("code"), values=values,
+                      search_fields=["code", "name"])
+
+    def add_bank_accounts_with_bank(self, key="bank_accounts"):
+        """Bank accounts of the company's banks, each carrying its bank's name."""
+        from accounting.bank_management.models import BankAccount
+        from django.db.models import F
+        self.require_company()
+        self.add_list(
+            key=key,
+            queryset=(BankAccount.objects.filter(bank__company__id=self.company_id)
+                      .annotate(bank_name=F("bank__name"))
+                      .order_by("-created_at")),
+            values=["id", "branch_name", "account_name", "account_number", "bank_name"],
+            search_fields=["account_name", "account_number", "branch_name", "bank__name"],
+        )
+
     def add_currency(self,key="currency"):
         from accounting.models import Currency
         self.require_company()
@@ -213,7 +301,7 @@ class MetadataBuilder:
             key=key,
             queryset=queryset.order_by("employee_full_name"),
             values=["employee_id", "employee_full_name"],
-            search=self.request.query_params.get("employee_search"),
+            search=self.search_for(key, "employee_search"),
             search_fields=["employee_id", "employee_full_name"],
             limit=20,
         )

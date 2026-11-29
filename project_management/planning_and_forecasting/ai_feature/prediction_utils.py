@@ -1,3 +1,4 @@
+from system_manager.utils.metadata_builder import MetadataBuilder
 """
 Phase 10 · Chunk 4 — Prediction generation service.
 
@@ -139,13 +140,12 @@ class PredictionUtils(_BaseAIUtils):
         return qs
     
     def utils(self):
-        try:
-            information = {}
-            information['target_choices'] = dict(TARGET_CHOICES)
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            return information
-        except Exception:
-            raise
+        """MetadataBuilder contract: ``?static=true`` -> choices and ``companies``."""
+        builder = MetadataBuilder(self.request)
+        if builder.wants('static'):
+            builder.add_choices('target_choices', TARGET_CHOICES)
+            builder.add_companies(self.user_companies)
+        return builder.build()
 
     def predictions(self):
         """Trend list: ``?target=&scope=&scope_level=&status=&as_of=`` (paginated)."""

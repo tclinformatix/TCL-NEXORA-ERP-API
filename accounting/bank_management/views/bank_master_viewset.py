@@ -1,3 +1,4 @@
+from django.core.exceptions import ValidationError as DjangoValidationError
 import logging
 
 from rest_framework import viewsets, status as STATUS
@@ -20,6 +21,7 @@ from accounting.bank_management.serializers.bank_serializers import (
     BankAccountStatusHistorySerializer, TreasuryAccountingConfigSerializer,
 )
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from system_manager.utils.metadata_builder import MetadataBuilder
 from accounting.bank_management.utils.bank_account_service import BankAccountService
 from accounting.bank_management.utils.request_context import get_acting_employee
 from accounting.bank_management.utils.history_service import BankHistoryService
@@ -37,11 +39,31 @@ BRANCH_ORDERING = ('-is_active', 'bank__name', 'branch_name', 'branch_code', '-c
 ACCOUNT_ORDERING = ('-is_active', 'bank__name', 'account_name', 'account_number', '-created_at')
 
 
-def bank_options(company_id):
-    """The `banks` dropdown source, shared by all three utils endpoints."""
-    return list(Bank.objects.filter(company__id=company_id)
-                .order_by('name', 'short_name')
-                .values('id', 'name'))
+def bank_utils(request, user_companies, statuses=None, status_key='status'):
+    """
+    The utils payload shared by the bank, branch and account screens, on the
+    MetadataBuilder contract: ``?static=true`` -> status choices and companies,
+    ``?banks=true`` -> the company's banks, paged.
+    """
+    builder = MetadataBuilder(request)
+    if builder.wants('static'):
+        if statuses is not None:
+            builder.add_choices(status_key, statuses)
+        builder.add_companies(user_companies)
+    if builder.wants('banks'):
+        builder.add_list('banks',
+                         Bank.objects.filter(company__id=builder.require_company()).order_by('name', 'short_name'),
+                         ['id', 'name'], ['name', 'short_name'])
+    return builder.build()
+
+
+def utils_response(build):
+    """Run a utils builder; a missing ``company_id`` (or other bad param) is a 400."""
+    try:
+        return Response(build(), status=STATUS.HTTP_200_OK)
+    except DjangoValidationError as e:
+        return Response({'error': e.messages[0] if getattr(e, 'messages', None) else str(e)},
+                        status=STATUS.HTTP_400_BAD_REQUEST)
 
 
 def normalised_status(params, choices):
@@ -77,15 +99,7 @@ class BankViewSet(viewsets.ViewSet):
     @require_hrm_permission('bank-management', 'view')
     @action(detail=False, methods=['GET'], url_path='utils')
     def utils(self,request):
-        information = {}
-        company_id = request.query_params.get('company_id')
-
-        information['status'] = dict(BankStatus.choices)
-        information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-        if company_id:
-            information['banks'] = bank_options(company_id)
-
-        return Response(information,status=STATUS.HTTP_200_OK)
+        return utils_response(lambda: bank_utils(request, self.user_companies, statuses=BankStatus.choices))
 
     @require_hrm_permission('bank-management', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch')
@@ -226,13 +240,7 @@ class BankBranchViewSet(viewsets.ViewSet):
     @require_hrm_permission('bank-management', 'view')
     @action(detail=False, methods=['GET'], url_path='utils')
     def utils(self,request):
-        information = {}
-        company_id = request.query_params.get('company_id')
-        information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-        if company_id:
-            information['banks'] = bank_options(company_id)
-
-        return Response(information,status=STATUS.HTTP_200_OK)
+        return utils_response(lambda: bank_utils(request, self.user_companies))
 
     @require_hrm_permission('bank-management', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch')
@@ -339,14 +347,7 @@ class BankAccountViewSet(viewsets.ViewSet):
     @require_hrm_permission('bank-accounts', 'view')
     @action(detail=False, methods=['GET'], url_path='utils')
     def utils(self,request):
-        information = {}
-        company_id = request.query_params.get('company_id')
-        information['status'] = dict(BankAccountStatus.choices)
-        information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-        if company_id:
-            information['banks'] = bank_options(company_id)
-
-        return Response(information,status=STATUS.HTTP_200_OK)
+        return utils_response(lambda: bank_utils(request, self.user_companies, statuses=BankAccountStatus.choices))
 
     @require_hrm_permission('bank-accounts', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch')

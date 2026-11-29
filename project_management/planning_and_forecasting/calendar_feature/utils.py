@@ -7,6 +7,7 @@ from snapshot.models import CompanyModelSnapShot
 from audit.mixins import AuditLogMixin
 from system_manager.utils.pagination_utils import Pagination
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from system_manager.utils.metadata_builder import MetadataBuilder
 from system_manager.utils.system_manager_utils import SystemManager
 
 from ..models import Calendar, CalendarWorkday, CalendarHoliday, CalendarShift
@@ -36,13 +37,12 @@ class CalendarUtils:
         return UserAccessServiceUtils(self.request)
     
     def utility_information(self):
-        try:
-            information = {}
-            information['calender_type'] = dict(Calendar.CALENDAR_TYPE_CHOICES)
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            return information
-        except Exception:
-            raise
+        """MetadataBuilder contract: ``?static=true`` -> choices and ``companies``."""
+        builder = MetadataBuilder(self.request)
+        if builder.wants('static'):
+            builder.add_choices('calender_type', Calendar.CALENDAR_TYPE_CHOICES)
+            builder.add_companies(self.user_companies)
+        return builder.build()
 
     # ---------------- queries ----------------
     def _get_calendar(self, calendar_id):

@@ -1,3 +1,4 @@
+from django.core.exceptions import ValidationError as DjangoValidationError
 from ..configuration.utility_funcs.accounting_config_funcs import CompanyAccountingConfigUtils
 from rest_framework import viewsets,status
 from rest_framework.decorators import action
@@ -46,6 +47,8 @@ class AccountingUtilityViewset(viewsets.ViewSet):
         try:
             informations=self.accounting_config_utils.utility_informations()
             return Response(data=informations,status=status.HTTP_200_OK)
+        except DjangoValidationError as e:
+            return Response({'error': e.messages[0] if getattr(e, 'messages', None) else str(e)}, status=400)
         except PermissionDenied as e:
             return Response({'error':flatten_error(e)},status=status.HTTP_403_FORBIDDEN)
         except Exception as e:
@@ -59,6 +62,8 @@ class AccountingUtilityViewset(viewsets.ViewSet):
         try:
             informations=self.accounting_config_utils.cost_center_utility_information()
             return Response(data=informations,status=status.HTTP_200_OK)
+        except DjangoValidationError as e:
+            return Response({'error': e.messages[0] if getattr(e, 'messages', None) else str(e)}, status=400)
         except Exception as e:
             message = flatten_error(e)
             logger.error(f"Error fetching accounting config cost center utility informations: {message}",exc_info=True)
@@ -70,6 +75,8 @@ class AccountingUtilityViewset(viewsets.ViewSet):
         try:
             informations=self.account_utils.utility_informations()
             return Response(data=informations,status=status.HTTP_200_OK)
+        except DjangoValidationError as e:
+            return Response({'error': e.messages[0] if getattr(e, 'messages', None) else str(e)}, status=400)
         except Exception as e:
             message = flatten_error(e)
             logger.error(f"Error fetching account utility informations: {message}",exc_info=True)
@@ -81,6 +88,8 @@ class AccountingUtilityViewset(viewsets.ViewSet):
         try:
             informations=self.journal_utils.utility_informations()
             return Response(data=informations,status=status.HTTP_200_OK)
+        except DjangoValidationError as e:
+            return Response({'error': e.messages[0] if getattr(e, 'messages', None) else str(e)}, status=400)
         except Exception as e:
             message = flatten_error(e)
             logger.error(f"Error fetching journal utility informations: {message}",exc_info=True)
@@ -92,6 +101,8 @@ class AccountingUtilityViewset(viewsets.ViewSet):
         try:
             informations=self.journal_entry_utils.utility_informations()
             return Response(data=informations,status=status.HTTP_200_OK)
+        except DjangoValidationError as e:
+            return Response({'error': e.messages[0] if getattr(e, 'messages', None) else str(e)}, status=400)
         except Exception as e:
             message = flatten_error(e)
             logger.error(f"Error fetching journal entry utility informations: {message}",exc_info=True)
@@ -103,6 +114,8 @@ class AccountingUtilityViewset(viewsets.ViewSet):
         try:
             informations=self.journal_entry_line_utils.utility_informations()
             return Response(data=informations,status=status.HTTP_200_OK)
+        except DjangoValidationError as e:
+            return Response({'error': e.messages[0] if getattr(e, 'messages', None) else str(e)}, status=400)
         except Exception as e:
             message = flatten_error(e)
             logger.error(f"Error fetching journal entry line utility informations: {message}",exc_info=True)
@@ -113,6 +126,8 @@ class AccountingUtilityViewset(viewsets.ViewSet):
         try:
             informations=self.coa_entity_utils.utils()
             return Response(data=informations,status=status.HTTP_200_OK)
+        except DjangoValidationError as e:
+            return Response({'error': e.messages[0] if getattr(e, 'messages', None) else str(e)}, status=400)
         except Exception as e:
             message = flatten_error(e)
             logger.error(f"Error fetching coa entity utility informations: {message}",exc_info=True)

@@ -1,3 +1,4 @@
+from system_manager.utils.metadata_builder import MetadataBuilder
 from django.db import DatabaseError, IntegrityError, transaction
 from django.db.models import Exists, OuterRef, Q
 from rest_framework.exceptions import ValidationError as DRFValidationError
@@ -35,21 +36,21 @@ class AccountUtils:
         self.user_access_service_utils = UserAccessServiceUtils(request)
 
     def utility_informations(self):
-        """Helper functions to fetch utility informations"""
-        informations = {}
-        try:
-            company_id = self.request.query_params.get('company_id')
-            all_companies = self.user_access_service_utils.get_user_company()[1]
-            all_account_types = list(map(lambda x: x[1], Account.ACCOUNT_TYPES))
-            informations['companies'] = CompanyModelSnapshotSerializer(all_companies,many=True).data
-            informations['account_types'] = all_account_types
-            if company_id:
-                informations['accouting_configuration_info'] = self.get_accounting_configs(company_id)
-                informations['account_count_per_company'] = self.get_account_counts_per_company(company_id)
-            return informations
-        except Exception as e:
-            logger.error(f"Error getting Utility Informations from AccountUtils: {str(e)}",exc_info=True)
-            raise
+        """
+        MetadataBuilder contract: ``?static=true`` -> ``companies`` and ``account_types``;
+        ``?accouting_configuration_info=true`` / ``?account_count_per_company=true``
+        return that company's figures (``company_id`` required).
+        """
+        builder = MetadataBuilder(self.request)
+        if builder.wants('static'):
+            builder.add_serializer('companies', self.user_access_service_utils.get_user_company()[1],
+                                   CompanyModelSnapshotSerializer)
+            builder.add_value('account_types', [label for _, label in Account.ACCOUNT_TYPES])
+        if builder.wants('accouting_configuration_info'):
+            builder.add_value('accouting_configuration_info', self.get_accounting_configs(builder.require_company()))
+        if builder.wants('account_count_per_company'):
+            builder.add_value('account_count_per_company', self.get_account_counts_per_company(builder.require_company()))
+        return builder.build()
 
     def get_account_counts_per_company(self,company_id):
         """Returns a dictionary of number of accounts each company has"""

@@ -1,3 +1,4 @@
+from system_manager.utils.metadata_builder import MetadataBuilder
 from rest_framework.exceptions import PermissionDenied
 from django.db import DatabaseError, IntegrityError, transaction
 from django.forms import ValidationError as DjangoValidationError
@@ -8,7 +9,7 @@ from accounting.models import Account, CompanyAccountingConfig,Currency, FxRate,
 from cost_center.models import CostCenter
 from audit.mixins import AuditLogMixin
 from snapshot.serializers import CompanyModelSnapshotSerializer,CompanyModelSnapshotListSerializer
-from ...serializers import (CompanyAccountingConfigSerializer,CompanyAccountingConfigCreateUpdateSerializer,
+from ...serializers import (CompanyAccountingConfigSerializer,CompanyAccountingConfigCreateUpdateSerializer,FiscalYearSerializer,
                             )
 from accounting.subsidiary_ledger_management.models import (AccountSubLedgerPolicy,SubsidiaryEntity)
 from accounting.tax_management.models import TaxCode
@@ -33,55 +34,61 @@ class CompanyAccountingConfigUtils:
         self.user_access_service_utils = UserAccessServiceUtils(request)
 
     def utility_informations(self):
-        """Helper functions to fetch utility informations"""
-        informations = {}
-        try:
-            company_id = self.request.query_params.get('company_id')
-            all_companies = self.user_access_service_utils.get_user_company()[1]
-            informations['entity_types'] = CompanyAccountingConfig.COA_ENTITY_TYPE_CHOICES
-            informations['companies'] = CompanyModelSnapshotSerializer(all_companies,many=True).data
-            if company_id:
-                # The counts below are per company: only for a company the user may see.
-                if str(company_id) not in {str(c.id) for c in (all_companies or [])}:
-                    raise PermissionDenied("You do not have access to this company.")
-                fiscal_years_data = self.fiscal_year_utils.get_all_fiscal_years(company_id)
-                informations['fiscal_years'] = fiscal_years_data
-                informations['statistics'] = {
-                    'account_count':Account.objects.filter(company__id=company_id).count(),
-                    'currency_count': Currency.objects.filter(company__id=company_id).count(),
-                    'fxrate_count': FxRate.objects.filter(company__id=company_id).count(),
-                    'fiscal_year_count':FiscalYear.objects.filter(company__id=company_id).count(),
-                    'fiscal_period_count':FiscalPeriod.objects.filter(fiscal_year__company__id=company_id).count(),
-                    'journal_counts': Journal.objects.filter(company__id=company_id).count(),
-                    'cost_center_counts':CostCenter.objects.filter(cost_center_type__company__id=company_id).count(),
-                    'sub_ledger_policies_count':AccountSubLedgerPolicy.objects.filter(company__id=company_id).count(),
-                    'sub_ledger_entities_count': SubsidiaryEntity.objects.filter(company__id=company_id).count(),
-                    'tax_codes_count':TaxCode.objects.filter(company__id=company_id).count()
-                }
-            return informations
-        except Exception as e:
-            logger.error(f"Error getting Utility Informations from CompanyAccountingConfigUtils: {str(e)}",exc_info=True)
-            raise
+        """
+        MetadataBuilder contract: ``?static=true`` -> ``entity_types`` and ``companies``;
+        ``?fiscal_years=true`` -> the company's fiscal years, paged; ``?statistics=true``
+        -> the company's record counts. Both need a ``company_id`` the user may see.
+        """
+        builder = MetadataBuilder(self.request)
+        all_companies = self.user_access_service_utils.get_user_company()[1]
+        if builder.wants('static'):
+            builder.add_value('entity_types', CompanyAccountingConfig.COA_ENTITY_TYPE_CHOICES)
+            builder.add_serializer('companies', all_companies, CompanyModelSnapshotSerializer)
+        if builder.wants('fiscal_years') or builder.wants('statistics'):
+            company_id = builder.require_company()
+            # The figures below are per company: only for a company the user may see.
+            if str(company_id) not in {str(c.id) for c in (all_companies or [])}:
+                raise PermissionDenied("You do not have access to this company.")
+        if builder.wants('fiscal_years'):
+            builder.add_page('fiscal_years',
+                             FiscalYear.objects.filter(company__id=company_id).select_related('company')
+                             .order_by('-start_date'),
+                             lambda objs: FiscalYearSerializer(objs, many=True, context={'request': self.request}).data)
+        if builder.wants('statistics'):
+            builder.add_value('statistics', {
+                'account_count': Account.objects.filter(company__id=company_id).count(),
+                'currency_count': Currency.objects.filter(company__id=company_id).count(),
+                'fxrate_count': FxRate.objects.filter(company__id=company_id).count(),
+                'fiscal_year_count': FiscalYear.objects.filter(company__id=company_id).count(),
+                'fiscal_period_count': FiscalPeriod.objects.filter(fiscal_year__company__id=company_id).count(),
+                'journal_counts': Journal.objects.filter(company__id=company_id).count(),
+                'cost_center_counts': CostCenter.objects.filter(cost_center_type__company__id=company_id).count(),
+                'sub_ledger_policies_count': AccountSubLedgerPolicy.objects.filter(company__id=company_id).count(),
+                'sub_ledger_entities_count': SubsidiaryEntity.objects.filter(company__id=company_id).count(),
+                'tax_codes_count': TaxCode.objects.filter(company__id=company_id).count(),
+            })
+        return builder.build()
 
     def cost_center_utility_information(self):
-        try:
-            informations = {}
-            company_id = self.request.query_params.get('company_id')
-            all_companies = self.user_access_service_utils.get_user_company()[1]
-            informations['companies'] = CompanyModelSnapshotListSerializer(all_companies,many=True).data
-            if company_id:
-                company = CompanyModelSnapShot.objects.get(pk=company_id)
-                informations['employees'] = list(EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id)
-                                                 .values('employee_id','employee_full_name'))
-                informations['projects'] = list(Project.objects.filter(project_type__company__id=company_id)
-                                                .values('project_code','project_name'))
-                informations['locations'] = list(LocationModelSnapshot.objects.filter(company_reference_id=company.reference_id)
-                                                 .values('id','location_name'))
-            return informations
-        except Exception as e:
-            logger.error(f"Error getting Utility Informations from CompanyAccountingConfigUtils for cost center: {str(e)}",exc_info=True)
-            raise
-    
+        """MetadataBuilder contract: ``?static=true`` / ``?employees=true`` / ``?projects=true`` / ``?locations=true``."""
+        builder = MetadataBuilder(self.request)
+        if builder.wants('static'):
+            builder.add_companies(self.user_access_service_utils.get_user_company()[1])
+        if builder.wants('employees'):
+            builder.add_employees(key='employees', location_scoped=False, active_only=False)
+        if builder.wants('projects'):
+            builder.add_list('projects',
+                             Project.objects.filter(project_type__company__id=builder.require_company())
+                             .order_by('project_name'),
+                             ['project_code', 'project_name'], ['project_code', 'project_name'])
+        if builder.wants('locations'):
+            company = CompanyModelSnapShot.objects.get(pk=builder.require_company())
+            builder.add_list('locations',
+                             LocationModelSnapshot.objects.filter(company_reference_id=company.reference_id)
+                             .order_by('location_name'),
+                             ['id', 'location_name'], ['location_name'])
+        return builder.build()
+
     def _get_user_tracking_data(self):
         """Helper method to get user tracking information"""
         user = self.request.user

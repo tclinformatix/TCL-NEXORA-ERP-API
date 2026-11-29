@@ -8,6 +8,7 @@ from audit.mixins import AuditLogMixin
 from audit.models import CRUDLog
 from audit.utils import _format_field_name, _format_change_display
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from system_manager.utils.metadata_builder import MetadataBuilder
 from snapshot.serializers import CompanyModelSnapshotListSerializer
 from django.utils import timezone
 from ..models import DailyRequisitionSummaryHeader, DailyRequisitionSummaryLineItem, SummaryStatus
@@ -41,32 +42,22 @@ class DailyRequisitionSummaryHeaderUtils:
         return UserAccessServiceUtils(self.request)
     
     def utility_informations(self):
-        try:
-            informations = {}
-            company_id = self.request.query_params.get('company_id')
-
-            informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            if company_id:
-                informations['dates'] = self._get_dates(company_id)
-                informations['project'] = self._get_project(company_id)
-
-            return informations
-        except Exception:
-            raise
-
-    def _get_dates(self,company_id):
-        try:
-            summary_header_dates = list(DailyRequisitionSummaryHeader.objects.with_line_items().filter(project__project_type__company__id=company_id).values('date'))
-            return summary_header_dates
-        except Exception:
-            raise
-
-    def _get_project(self,company_id):
-        try:
-            projects = list(Project.objects.filter(project_type__company__id=company_id).values('project_code','project_name'))
-            return projects
-        except Exception:
-            raise
+        """MetadataBuilder contract: ``?static=true`` / ``?dates=true`` / ``?project=true``."""
+        builder = MetadataBuilder(self.request, user_locations=self.user_locations)
+        if builder.wants('static'):
+            builder.add_companies(self.user_companies)
+        if builder.wants('dates'):
+            builder.add_list('dates',
+                             DailyRequisitionSummaryHeader.objects.with_line_items()
+                             .filter(project__project_type__company__id=builder.require_company())
+                             .values('date').distinct().order_by('-date'),
+                             ['date'])
+        if builder.wants('project'):
+            builder.add_list('project',
+                             Project.objects.filter(project_type__company__id=builder.require_company())
+                             .order_by('project_name'),
+                             ['project_code', 'project_name'], ['project_code', 'project_name'])
+        return builder.build()
 
     def list_headers(self):
         try:
