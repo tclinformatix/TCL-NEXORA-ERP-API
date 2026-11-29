@@ -1,3 +1,4 @@
+from system_manager.utils.metadata_builder import MetadataBuilder
 from django.db import DatabaseError, IntegrityError, transaction
 from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework.exceptions import ValidationError as DRFValidationError
@@ -44,24 +45,24 @@ class ProcurementAccountingConfigUtils:
         )
     
     def utility_information(self):
-        try:
-            information = {}
-            company_id = self.request.query_params.get('company_id')
-
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            if company_id:
-                company_accounting_config = CompanyAccountingConfig.objects.filter(company__id=company_id).first()
-                if company_accounting_config:
-                    if company_accounting_config.coa_type == 'SINGLE':
-                        information['accounts'] = list(Account.objects.filter(company__id=company_id,coa_entity_type='').values('id','code','name'))
-                    else:
-                        information['accounts'] = list(Account.objects.filter(company__id=company_id).values('id','code','name'))
-                else:
-                    information['accounts'] = [{'id':'-1','code':'N/A','name':'No Accounting Configuration Set'}]
-                information['journal'] = list(Journal.objects.filter(company__id=company_id).values('id','code','name'))
-            return information
-        except Exception:
-            raise
+        """MetadataBuilder contract: ``?static=true`` / ``?accounts=true`` / ``?journal=true``."""
+        builder = MetadataBuilder(self.request)
+        if builder.wants('static'):
+            builder.add_companies(self.user_companies)
+        if builder.wants('accounts'):
+            company_id = builder.require_company()
+            config = CompanyAccountingConfig.objects.filter(company__id=company_id).first()
+            if config:
+                accounts = Account.objects.filter(company__id=company_id)
+                if config.coa_type == 'SINGLE':
+                    accounts = accounts.filter(coa_entity_type='')
+                builder.add_list('accounts', accounts.order_by('code'), ['id', 'code', 'name'], ['code', 'name'])
+            else:
+                builder.add_rows('accounts', [{'id': '-1', 'code': 'N/A', 'name': 'No Accounting Configuration Set'}])
+        if builder.wants('journal'):
+            builder.add_list('journal', Journal.objects.filter(company__id=builder.require_company()).order_by('code'),
+                             ['id', 'code', 'name'], ['code', 'name'])
+        return builder.build()
 
     def get_config(self):
         """Get config for a company using ?company_id= query param"""

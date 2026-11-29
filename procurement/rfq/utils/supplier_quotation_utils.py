@@ -1,3 +1,4 @@
+from system_manager.utils.metadata_builder import MetadataBuilder
 import logging
 from decimal import Decimal, ROUND_HALF_UP
 from django.db import transaction, DatabaseError
@@ -42,51 +43,30 @@ class SupplierQuotationUtils:
         return UserAccessServiceUtils(self.request)
     
     def utility_information(self):
-        try:
-            information = {}
-            company_id = self.request.query_params.get('company_id')
-
-            information['status'] = dict(SupplierQuotationStatus.choices)
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            if company_id:
-                information['terms_and_conditions'] = self._get_terms_and_condition(company_id)
-                information['currencies'] = self._get_currencies(company_id)
-                information['rfqs'] = self._get_rfq(company_id)
-                information['suppliers'] = self._get_suppliers(company_id)
-    
-            return information
-        except Exception:
-            raise
-
-    def _get_rfq(self,company_id):
-        try:
-            rfqs = list(RequestForQuotation.objects.filter(raised_requisition_for_po__requisition_no__project__project_type__company__id=company_id,
-                                                           raised_requisition_for_po__requisition_no__project__project_location__in=self.user_locations,
-                                                           status__in=['DRAFT','PUBLISHED']).order_by('-created_at').values('id','rfq_no'))
-            return rfqs
-        except Exception:
-            raise
-    
-    def _get_suppliers(self,company_id):
-        try:
-            suppliers = list(Supplier.objects.filter(company__id=company_id).values('id','supplier_name'))
-            return suppliers
-        except Exception:
-            raise
-
-    def _get_currencies(self,company_id):
-        try:
-            currencies = list(Currency.objects.filter(company__id=company_id).values('id','code','symbol'))
-            return currencies
-        except Exception:
-            raise
-
-    def _get_terms_and_condition(self,company_id):
-        try:
-            terms_and_conditions = list(TermsandConditions.objects.filter(company__id=company_id).order_by('-created_at').values('id','title'))
-            return terms_and_conditions
-        except Exception:
-            raise
+        """MetadataBuilder contract: ``?static=true`` plus one flag per list
+        (``terms_and_conditions``, ``currencies``, ``rfqs``, ``suppliers``)."""
+        builder = MetadataBuilder(self.request, user_locations=self.user_locations)
+        if builder.wants('static'):
+            builder.add_choices('status', SupplierQuotationStatus.choices)
+            builder.add_companies(self.user_companies)
+        if builder.wants('terms_and_conditions'):
+            builder.add_list('terms_and_conditions',
+                             TermsandConditions.objects.filter(company__id=builder.require_company()).order_by('-created_at'),
+                             ['id', 'title'], ['title'])
+        if builder.wants('currencies'):
+            builder.add_list('currencies', Currency.objects.filter(company__id=builder.require_company()).order_by('code'),
+                             ['id', 'code', 'symbol'], ['code', 'name'])
+        if builder.wants('rfqs'):
+            builder.add_list('rfqs',
+                             RequestForQuotation.objects.filter(
+                                 raised_requisition_for_po__requisition_no__project__project_type__company__id=builder.require_company(),
+                                 raised_requisition_for_po__requisition_no__project__project_location__in=self.user_locations,
+                                 status__in=['DRAFT', 'PUBLISHED']).order_by('-created_at'),
+                             ['id', 'rfq_no'], ['rfq_no'])
+        if builder.wants('suppliers'):
+            builder.add_list('suppliers', Supplier.objects.filter(company__id=builder.require_company()).order_by('supplier_name'),
+                             ['id', 'supplier_name'], ['supplier_name', 'vendor_code'])
+        return builder.build()
 
     def _get_employee_snapshot(self):
         try:

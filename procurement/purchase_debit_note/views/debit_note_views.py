@@ -1,3 +1,4 @@
+from django.core.exceptions import ValidationError as DjangoValidationError
 import logging
 
 from rest_framework import viewsets, status as STATUS
@@ -49,6 +50,8 @@ class ProcurementDebitNoteViewSet(viewsets.ViewSet):
         try:
             data = self.utils.utility_information()
             return Response(data,status=STATUS.HTTP_200_OK)
+        except DjangoValidationError as e:
+            return Response({'error': e.messages[0] if getattr(e, 'messages', None) else str(e)}, status=400)
         except Exception:
             return Response({'error':"Error while fetching utility information for debit note"},status=STATUS.HTTP_400_BAD_REQUEST)
 

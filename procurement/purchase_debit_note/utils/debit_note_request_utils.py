@@ -1,3 +1,4 @@
+from system_manager.utils.metadata_builder import MetadataBuilder
 """
 Debit Note Request Utils
 ========================
@@ -41,20 +42,21 @@ class DebitNoteRequestUtils:
         return UserAccessServiceUtils(self.request)
 
     def utility_information(self):
-        try:
-            information = {}
-            company_id = self.request.query_params.get('company_id')
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            information['debit_note_reason_type'] = dict(DebitNoteReasonType.choices)
-            information['debit_note_status'] = dict(DebitNoteStatus.choices)
-            if company_id:
-                from inventory_management.manage_material_recieve.utils.grn_creation_service import GRNCreationService
-                information['grn'] = list(GoodsReceiptNote.objects.filter(GRNCreationService.company_po_grns_q(company_id))
-                                          .values('id', 'grn_no', 'challan_no'))
-                information['suppliers'] = list(Supplier.objects.filter(company__id=company_id).values('id','supplier_name'))
-            return information
-        except Exception:
-            raise
+        """MetadataBuilder contract: ``?static=true`` / ``?grn=true`` / ``?suppliers=true``."""
+        builder = MetadataBuilder(self.request)
+        if builder.wants('static'):
+            builder.add_companies(self.user_companies)
+            builder.add_choices('debit_note_reason_type', DebitNoteReasonType.choices)
+            builder.add_choices('debit_note_status', DebitNoteStatus.choices)
+        if builder.wants('grn'):
+            from inventory_management.manage_material_recieve.utils.grn_creation_service import GRNCreationService
+            builder.add_list('grn',
+                             GoodsReceiptNote.objects.filter(GRNCreationService.company_po_grns_q(builder.require_company())).order_by('-created_at'),
+                             ['id', 'grn_no', 'challan_no'], ['grn_no', 'challan_no'])
+        if builder.wants('suppliers'):
+            builder.add_list('suppliers', Supplier.objects.filter(company__id=builder.require_company()).order_by('supplier_name'),
+                             ['id', 'supplier_name'], ['supplier_name', 'vendor_code'])
+        return builder.build()
 
     def _get_employee(self):
         try:

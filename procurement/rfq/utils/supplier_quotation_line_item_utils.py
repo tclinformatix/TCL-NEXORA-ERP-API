@@ -1,3 +1,4 @@
+from system_manager.utils.metadata_builder import MetadataBuilder
 import logging
 from decimal import Decimal
 from django.db import transaction, DatabaseError
@@ -36,19 +37,16 @@ class SupplierQuotationLineItemUtils:
         return UserAccessServiceUtils(self.request)
     
     def utility_information(self):
-        try:
-            information = {}
-            company_id = self.request.query_params.get('company_id')
-            rfq_id = self.request.query_params.get('rfq_id')
-            supplier_quotation_id = self.request.query_params.get('supplier_quotation_id')
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            if company_id:
-                if rfq_id and supplier_quotation_id:
-                    information['rfq_lines'] = self._get_rfq_specific_lines(company_id,rfq_id,supplier_quotation_id)
-
-            return information
-        except Exception:
-            raise
+        """MetadataBuilder contract: ``?static=true`` /
+        ``?rfq_lines=true&rfq_id=<id>&supplier_quotation_id=<id>`` (the quotation's lines, whole)."""
+        builder = MetadataBuilder(self.request)
+        if builder.wants('static'):
+            builder.add_companies(self.user_companies)
+        rfq_id = builder.param('rfq_id')
+        supplier_quotation_id = builder.param('supplier_quotation_id')
+        if builder.wants('rfq_lines') and rfq_id and supplier_quotation_id:
+            builder.add_value('rfq_lines', self._get_rfq_specific_lines(builder.require_company(), rfq_id, supplier_quotation_id))
+        return builder.build()
 
     def _get_rfq_specific_lines(self,company_id,rfq_id,supplier_quotation_id):
         try:

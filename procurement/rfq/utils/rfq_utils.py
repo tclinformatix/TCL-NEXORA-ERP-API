@@ -1,4 +1,5 @@
-﻿import logging
+from system_manager.utils.metadata_builder import MetadataBuilder
+import logging
 from django.db import transaction
 from django.db.models import Q, Count
 from django.utils import timezone
@@ -50,21 +51,35 @@ class RFQUtils:
         return UserAccessServiceUtils(self.request)
     
     def utility_information(self):
-        try:
-            information = {}
-            company_id = self.request.query_params.get('company_id')
-
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            information['status'] = dict(RFQStatus.choices)
-            if company_id:
-                information['suppliers'] = self._get_suppliers(company_id)
-                information['raised_requisitions_for_po'] = self._get_raised_requisitions_for_po(company_id)
-                information['purchase_orders'] = self._get_po(company_id) 
-                information['terms_and_conditions'] = self._get_terms_and_conditions(company_id)
-
-            return information
-        except Exception:
-            raise
+        """MetadataBuilder contract: ``?static=true`` plus one flag per list
+        (``suppliers``, ``raised_requisitions_for_po``, ``purchase_orders``, ``terms_and_conditions``)."""
+        builder = MetadataBuilder(self.request, user_locations=self.user_locations)
+        if builder.wants('static'):
+            builder.add_companies(self.user_companies)
+            builder.add_choices('status', RFQStatus.choices)
+        if builder.wants('suppliers'):
+            builder.add_list('suppliers',
+                             Supplier.objects.filter(company__id=builder.require_company()).order_by('supplier_name'),
+                             ['id', 'supplier_name'], ['supplier_name', 'vendor_code'])
+        if builder.wants('raised_requisitions_for_po'):
+            builder.add_page('raised_requisitions_for_po',
+                             RequisitionRaisedForPO.objects.select_related('requisition_no').filter(
+                                 requisition_no__project__project_type__company__id=builder.require_company(),
+                                 requisition_no__project__project_location__in=self.user_locations,
+                                 status__in=['RFQ', 'PO_CREATED', 'PO_APPROVED']).order_by('-created_at'),
+                             lambda objs: [{'id': r.pk, 'raised_no': r.raise_no,
+                                            'requisition_no': r.requisition_no.requisition_no} for r in objs],
+                             ['raise_no', 'requisition_no__requisition_no'])
+        if builder.wants('purchase_orders'):
+            builder.add_list('purchase_orders',
+                             PurchaseOrder.objects.filter(company__id=builder.require_company(),
+                                                          status=PurchaseOrderStatusChoices.PENDING_APPROVAL).order_by('-created_at'),
+                             ['id', 'po_no'], ['po_no'])
+        if builder.wants('terms_and_conditions'):
+            builder.add_list('terms_and_conditions',
+                             TermsandConditions.objects.filter(company__id=builder.require_company()).order_by('-created_at'),
+                             ['id', 'title'], ['title'])
+        return builder.build()
 
     def capable_vendors(self, company_id, raised_for_po_id=None, po_id=None, rfq_id=None):
         """Which vendors can deliver the items of this RFQ source?
@@ -118,49 +133,6 @@ class RFQUtils:
             return [req_item or po_item for req_item, po_item in rows if (req_item or po_item)]
 
         return []
-
-    def _get_raised_requisitions_for_po(self,company_id):
-        try:
-            data = []
-            raised_rquisitions_for_po = RequisitionRaisedForPO.objects.select_related('requisition_no').filter(requisition_no__project__project_type__company__id=company_id,
-                                                                                                               requisition_no__project__project_location__in=self.user_locations,
-                                                                                                               status__in=['RFQ','PO_CREATED','PO_APPROVED']).order_by('-created_at')
-            for item in raised_rquisitions_for_po:
-                data.append({
-                    'id':item.pk,
-                    'raised_no':item.raise_no
-                })
-            return data
-        except Exception:
-            raise
-
-    def _get_po(self,company_id):
-        try:
-            data = []
-            pos = PurchaseOrder.objects.filter(company__id=company_id,
-                                               status=PurchaseOrderStatusChoices.PENDING_APPROVAL).order_by('-created_at')
-            for item in pos:
-                data.append({
-                    'id':item.id,
-                    'po_no':item.po_no
-                })
-            return data
-        except Exception:
-            raise
-
-    def _get_suppliers(self,company_id):
-        try:
-            suppliers = list(Supplier.objects.filter(company__id=company_id).order_by('-created_at').values('id','supplier_name'))
-            return suppliers
-        except Exception:
-            raise
-
-    def _get_terms_and_conditions(self,company_id):
-        try:
-            terms_and_conditions = list(TermsandConditions.objects.filter(company__id=company_id).order_by('-created_at').values('id','title'))
-            return terms_and_conditions
-        except Exception:
-            raise
 
     def _get_employee_snapshot(self):
         try:

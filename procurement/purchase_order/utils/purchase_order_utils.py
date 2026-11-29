@@ -1,4 +1,4 @@
-﻿import logging
+import logging
 from decimal import Decimal, ROUND_HALF_UP
 from django.db import transaction
 from django.utils import timezone
@@ -30,6 +30,7 @@ from snapshot.serializers import CompanyModelSnapshotListSerializer,EmployeeMode
 from sync_consumer.utils import HRMServiceClient
 from system_manager.utils.system_manager_utils import SystemManager
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from system_manager.utils.metadata_builder import MetadataBuilder
 from audit.models import CRUDLog
 from django.utils.timezone import localtime
 from audit.utils import _format_field_name,_format_change_display
@@ -56,6 +57,8 @@ NOTIFICATION_LINK_DICT = {
 }
 
 logger = logging.getLogger(__name__)
+
+PO_CREATION_TYPES = {'direct': 'Direct', 'from_raised_po': 'From Raised PO', 'from_requisition': 'From Requisition'}
 
 _THREE = Decimal('0.001')
 _ZERO = Decimal('0')
@@ -417,60 +420,84 @@ class PurchaseOrderUtils:
         return UserAccessServiceUtils(self.request)
     
     def utility_informations(self):
-        try:
-            informations = {}
-            company_id = self.request.query_params.get('company_id')
-            po_creation_type = self.request.query_params.get('po_creation_type',None)
-            raised_for_po = self.request.query_params.get('raised_for_po_id')
-            requisition_pk = self.request.query_params.get('requisition_pk')
+        """
+        MetadataBuilder contract: ``?static=true`` for choices and companies, and
+        ``?<key>=true`` for one paginated block (``<key>_page`` / ``<key>_search``).
+        ``requisition_lines`` is the chosen source document's lines, so it is
+        returned whole once ``po_creation_type`` and its id are given.
+        """
+        builder = MetadataBuilder(self.request, user_locations=self.user_locations)
+        if builder.wants('static'):
+            builder.add_choices('po_creation_type', PO_CREATION_TYPES)
+            builder.add_choices('purchase_order_status', PurchaseOrderStatusChoices.choices)
+            builder.add_companies(self.user_companies)
+        if builder.wants('terms_and_conditions'):
+            builder.add_list('terms_and_conditions',
+                             TermsandConditions.objects.filter(company__id=builder.require_company()).order_by('-created_at'),
+                             ['id', 'title', 'terms_and_conditions'], ['title'])
+        if builder.wants('suppliers'):
+            builder.add_list('suppliers',
+                             Supplier.objects.filter(company__id=builder.require_company()).order_by('supplier_name'),
+                             ['id', 'supplier_name', 'country'], ['supplier_name', 'vendor_code'])
+        if builder.wants('employees'):
+            builder.add_page('employees', self._employee_queryset(builder.require_company()),
+                             lambda objs: EmployeeModelSnapshotListSerializer(objs, many=True).data,
+                             ['employee_id', 'employee_full_name'])
+        if builder.wants('currencies'):
+            builder.add_page('currencies',
+                             Currency.objects.filter(company__id=builder.require_company()).order_by('code'),
+                             lambda objs: CurrencyListSerializer(objs, many=True).data, ['code', 'name'])
+        if builder.wants('raised_for_po'):
+            builder.add_page('raised_for_po', self._raised_for_po_queryset(builder.require_company()),
+                             lambda objs: [{'id': r.pk, 'raised_no': r.raise_no,
+                                            'requisition_no': r.requisition_no.requisition_no} for r in objs],
+                             ['raise_no', 'requisition_no__requisition_no'])
+        if builder.wants('requisitions'):
+            builder.add_list('requisitions',
+                             Requisition.objects.filter(project__project_type__company__id=builder.require_company(),
+                                                        project__project_location__in=self.user_locations,
+                                                        requisition_status__in=['SUBMITTED', 'APPROVED']).order_by('-created_at'),
+                             ['id', 'requisition_no'], ['requisition_no'])
+        if builder.wants('rfq'):
+            builder.add_list('rfq',
+                             RequestForQuotation.objects.filter(
+                                 raised_requisition_for_po__requisition_no__project__project_type__company__id=builder.require_company(),
+                                 status__in=['DRAFT', 'PUBLISHED']).order_by('-created_at'),
+                             ['id', 'rfq_no'], ['rfq_no'])
+        if builder.wants('items'):
+            builder.add_item()
+        if builder.wants('uom'):
+            builder.add_unit_of_measure()
+        if builder.wants('requisition_lines'):
+            po_creation_type = builder.param('po_creation_type')
+            requisition_pk = builder.param('requisition_pk')
+            raised_for_po = builder.param('raised_for_po_id')
+            if po_creation_type == 'from_requisition' and requisition_pk:
+                builder.add_value('requisition_lines', self._get_requisition_lines(requisition_pk))
+            elif po_creation_type == 'from_raised_po' and raised_for_po:
+                builder.add_value('requisition_lines', self._get_requisition_lines_from_raised_for_po(raised_for_po))
+        return builder.build()
 
-            informations['po_creation_type'] = {'direct':'Direct','from_raised_po':'From Raised PO','from_requisition':'From Requisition'}
-            informations['purchase_order_status'] = dict(PurchaseOrderStatusChoices.choices)
-            informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies, many=True).data
+    def _employee_queryset(self, company_id):
+        company = CompanyModelSnapShot.objects.get(id=company_id)
+        return EmployeeModelSnapshot.objects.filter(
+            company_reference_id=company.reference_id,
+            employee_status='Active',
+            working_location_id__in=self.fetch_user_location_ids(),
+        ).order_by('employee_full_name')
 
-            if company_id:
-                informations['terms_and_conditions'] = self._get_terms_and_condition(company_id)
-                informations['suppliers'] = self._get_suppliers(company_id)
-                informations['employees'] = self._get_employees(company_id)
-                informations['currencies'] = self._get_currency(company_id)
-                informations['raised_for_po'] = self._get_requisition_raised_for_po(company_id)
-                informations['rfq'] = self._get_rfqs(company_id)
-                if po_creation_type:
-                    if po_creation_type == 'from_requisition':
-                        if requisition_pk:
-                            informations['requisition_lines'] = self._get_requisition_lines(requisition_pk)
-                    elif po_creation_type == 'from_raised_po':
-                        if raised_for_po:
-                            informations['requisition_lines'] = self._get_requisition_lines_from_raised_for_po(raised_for_po)
-                    else:
-                        informations['items'] = self._get_items(company_id)
-                        informations['uom'] = self._get_uom(company_id)
-
-            return informations
-        except Exception as e:
-            logger.error(f"Error getting utility informations: {str(e)}", exc_info=True)
-            raise
-
-    def _get_rfqs(self,company_id):
-        try:
-            rfqs = list(RequestForQuotation.objects.filter(raised_requisition_for_po__requisition_no__project__project_type__company__id=company_id,
-                                                           status__in=['DRAFT','PUBLISHED'])
-                        .values('id','rfq_no'))
-            return rfqs
-        except Exception:
-            raise
+    def _raised_for_po_queryset(self, company_id):
+        # RFQ raises stay out of this list: their POs come through the RFQ / CS flow.
+        queryset = RequisitionRaisedForPO.objects.select_related('requisition_no').filter(
+            requisition_no__project__project_type__company__id=company_id,
+            requisition_no__project__project_location__in=self.user_locations,
+            status__in=['PENDING', 'PO_CREATED', 'PO_APPROVED'])
+        return raises_with_open_lines(queryset).order_by('-created_at')
 
     def _get_po_supplier_detail(self,raised_for_po):
         try:
             po = PurchaseOrder.objects.get(source_rfq__id=raised_for_po)
             return PODetailSerializer(po,many=True).data
-        except Exception:
-            raise
-
-    def _get_terms_and_condition(self,company_id):
-        try:
-            terms_and_condition = list(TermsandConditions.objects.filter(company__id=company_id).order_by('-created_at').values('id','title','terms_and_conditions'))
-            return terms_and_condition
         except Exception:
             raise
 
@@ -558,47 +585,8 @@ class PurchaseOrderUtils:
         except Exception:
             raise
 
-    def _get_suppliers(self,company_id):
-        try:
-            suppliers = list(Supplier.objects.filter(company__id=company_id).order_by('-created_at').values('id','supplier_name','country'))
-            return suppliers
-        except Exception:
-            raise
-
     def fetch_user_location_ids(self):
         return [loc.reference_id for loc in self.user_locations]
-
-    def _get_employees(self,company_id):
-        try:
-            company = CompanyModelSnapShot.objects.get(id=company_id)
-            employees = EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id,
-                                                             employee_status='Active',
-                                                             working_location_id__in=self.fetch_user_location_ids())
-            return EmployeeModelSnapshotListSerializer(employees,many=True).data
-        except Exception:
-            raise
-
-    def _get_currency(self,company_id):
-        try:
-            currencies = Currency.objects.filter(company__id=company_id).order_by('-created_at')
-            return CurrencyListSerializer(currencies,many=True).data
-        except Exception:
-            raise
-
-    def _get_items(self,company_id):
-        try:
-            items = list(Item.objects.filter(company__id=company_id).values('id','sku','name'))
-            return items
-        except Exception:
-            raise
-
-    def _get_uom(self,company_id):
-        try:
-            uoms = list(UnitOfMeasure.objects.filter(company__id=company_id).values('id','name','symbol'))
-            return uoms
-        except Exception:
-            raise
-
 
     def fetch_pos(self, params):
         """Return filtered queryset of PurchaseOrders."""

@@ -1,3 +1,4 @@
+from system_manager.utils.metadata_builder import MetadataBuilder
 import logging
 from django.core.exceptions import ValidationError
 from django.db import transaction, DatabaseError
@@ -33,15 +34,14 @@ class TermsandConditionsUtils:
         return UserAccessServiceUtils(self.request)
 
     def utility_informations(self):
-        try:
-            information = {}
-            company_id = self.request.query_params.get('company_id')
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies, many=True).data,
-            if company_id:
-                information['suppliers'] = list(Supplier.objects.filter(company__id=company_id).values('id','supplier_name'))
-            return information
-        except Exception:
-            raise
+        """MetadataBuilder contract: ``?static=true`` / ``?suppliers=true``."""
+        builder = MetadataBuilder(self.request)
+        if builder.wants('static'):
+            builder.add_companies(self.user_companies)
+        if builder.wants('suppliers'):
+            builder.add_list('suppliers', Supplier.objects.filter(company__id=builder.require_company()).order_by('supplier_name'),
+                             ['id', 'supplier_name'], ['supplier_name', 'vendor_code'])
+        return builder.build()
 
     def list_terms(self):
         try:

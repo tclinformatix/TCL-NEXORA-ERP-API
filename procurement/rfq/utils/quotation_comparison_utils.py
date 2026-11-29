@@ -1,3 +1,4 @@
+from system_manager.utils.metadata_builder import MetadataBuilder
 import logging
 from collections import defaultdict
 from decimal import Decimal, ROUND_HALF_UP
@@ -62,45 +63,31 @@ class QuotationComparisonUtils:
         return UserAccessServiceUtils(self.request)
     
     def utility_information(self):
-        try:
-            information = {}
-            company_id = self.request.query_params.get('company_id')
-            rfq_id = self.request.query_params.get('rfq_id')
-            information['status'] = dict(QuotationComparisonStatus.choices)
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            if company_id:
-                information['request_for_quotations'] = self._get_rfqs(company_id)
-                if rfq_id:
-                    information['supplier_quotations'] = self._get_supplier_quotations(company_id,rfq_id)
-
-            return information
-        except Exception:
-            raise
-
-    def _get_rfqs(self,company_id):
-        try:
-            rfqs = list(RequestForQuotation.objects.filter(raised_requisition_for_po__requisition_no__project__project_type__company__id=company_id,
-                                                           raised_requisition_for_po__requisition_no__project__project_location__in=self.user_locations,
-                                                           status=RFQStatus.PUBLISHED).order_by('-created_at').values('id','rfq_no'))
-            return rfqs
-        except Exception:
-            raise
-
-    def _get_supplier_quotations(self,company_id,rfq_id):
-        try:
-            data = []
-            sq = SupplierQuotation.objects.select_related('supplier').filter(rfq__id=rfq_id,rfq__raised_requisition_for_po__requisition_no__project__project_type__company__id=company_id,
-                                                    rfq__raised_requisition_for_po__requisition_no__project__project_location__in=self.user_locations,
-                                                    quotation_status=SupplierQuotationStatus.SUBMITTED).order_by('-created_at')
-            for item in sq:
-                data.append({
-                    'id':item.pk,
-                    'quotation_no':item.quotation_no,
-                    'supplier_name':item.supplier.supplier_name
-                })
-            return data
-        except Exception:
-            raise
+        """MetadataBuilder contract: ``?static=true`` / ``?request_for_quotations=true`` /
+        ``?supplier_quotations=true&rfq_id=<id>``."""
+        builder = MetadataBuilder(self.request, user_locations=self.user_locations)
+        if builder.wants('static'):
+            builder.add_choices('status', QuotationComparisonStatus.choices)
+            builder.add_companies(self.user_companies)
+        if builder.wants('request_for_quotations'):
+            builder.add_list('request_for_quotations',
+                             RequestForQuotation.objects.filter(
+                                 raised_requisition_for_po__requisition_no__project__project_type__company__id=builder.require_company(),
+                                 raised_requisition_for_po__requisition_no__project__project_location__in=self.user_locations,
+                                 status=RFQStatus.PUBLISHED).order_by('-created_at'),
+                             ['id', 'rfq_no'], ['rfq_no'])
+        rfq_id = builder.param('rfq_id')
+        if builder.wants('supplier_quotations') and rfq_id:
+            builder.add_page('supplier_quotations',
+                             SupplierQuotation.objects.select_related('supplier').filter(
+                                 rfq__id=rfq_id,
+                                 rfq__raised_requisition_for_po__requisition_no__project__project_type__company__id=builder.require_company(),
+                                 rfq__raised_requisition_for_po__requisition_no__project__project_location__in=self.user_locations,
+                                 quotation_status=SupplierQuotationStatus.SUBMITTED).order_by('-created_at'),
+                             lambda objs: [{'id': q.pk, 'quotation_no': q.quotation_no,
+                                            'supplier_name': q.supplier.supplier_name} for q in objs],
+                             ['quotation_no', 'supplier__supplier_name'])
+        return builder.build()
 
     def _get_employee_snapshot(self):
         try:
