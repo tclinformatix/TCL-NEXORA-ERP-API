@@ -1,3 +1,4 @@
+from system_manager.utils.metadata_builder import MetadataBuilder
 import logging
 from django.core.exceptions import ValidationError
 from django.db import transaction, DatabaseError
@@ -43,24 +44,41 @@ class AssetWorkLogUtils:
         return UserAccessServiceUtils(self.request)
 
     def utility_information(self):
-        try:
-            information = {}
-            company_id = self.request.query_params.get('company_id')
-            asset_id = self.request.query_params.get('asset_id')
-
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies, many=True).data
-            if company_id:
-                information['assets']       = self._get_assets(company_id)
-                information['projects']     = self._get_projects(company_id)
-                information['cost_centers'] = self._get_cost_centers(company_id)
-                information['operators']    = self._get_operators(company_id)
-                if asset_id:
-                    information['asset_meter_reading'] = self._get_asset_meter_reading(company_id,asset_id)
-                    information['asset_fuel_log'] = self._get_asset_fuel_logs(company_id,asset_id)
-            return information
-
-        except Exception:
-            raise
+        builder = MetadataBuilder(self.request, user_locations=self.user_locations)
+        asset_id = builder.param('asset_id')
+        if builder.wants('static'):
+            builder.add_companies(self.user_companies)
+        if builder.wants('assets'):
+            builder.add_page('assets', Asset.objects.filter(
+                company__id=builder.require_company(), requires_fuel_log=True, requires_meter_log=True, requires_work_log=True,
+                current_location__in=self.user_locations).order_by('-created_at'),
+                lambda objs: AssetListSerializer(objs, many=True).data, ['asset_code', 'name'])
+        if builder.wants('projects'):
+            builder.add_page('projects', Project.objects.filter(project_type__company__id=builder.require_company(),
+                                project_location__in=self.user_locations).order_by('-created_at'),
+                             lambda objs: ProjectListSerializer(objs, many=True).data,
+                             ['project_code', 'project_name'], search_param='project_search')
+        if builder.wants('cost_centers'):
+            builder.add_page('cost_centers', CostCenter.objects.filter(
+                cost_center_type__company__id=builder.require_company(),
+                cost_center_project__project_location__in=self.user_locations).order_by('cost_center_name'),
+                lambda objs: CostCenterListSerializer(objs, many=True).data, ['cost_center_name'],
+                search_param='cost_center_search')
+        if builder.wants('operators'):
+            builder.add_page('operators', EmployeeModelSnapshot.objects.filter(
+            company_reference_id=CompanyModelSnapShot.objects.get(id=builder.require_company()).reference_id,
+            employee_status='Active',
+            working_location_id__in=[loc.reference_id for loc in self.user_locations],
+        ).order_by('employee_full_name'),
+                             lambda objs: EmployeeModelSnapshotListSerializer(objs, many=True).data, ['employee_id', 'employee_full_name'],
+                             search_param='employee_search')
+        if asset_id:
+            # The chosen asset's own history (document data), not a picker: unpaginated.
+            if builder.wants('asset_meter_reading'):
+                builder.add_value('asset_meter_reading', self._get_asset_meter_reading(builder.require_company(), asset_id))
+            if builder.wants('asset_fuel_log'):
+                builder.add_value('asset_fuel_log', self._get_asset_fuel_logs(builder.require_company(), asset_id))
+        return builder.build()
 
     def _get_asset_meter_reading(self,company_id,asset_id):
         try:

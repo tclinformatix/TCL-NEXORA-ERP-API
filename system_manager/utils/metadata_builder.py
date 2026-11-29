@@ -75,6 +75,36 @@ class MetadataBuilder:
             "results": rows[offset:offset + limit],
         }
 
+    @staticmethod
+    def _apply_search(queryset, search, search_fields):
+        """Every word of ``search`` must match one of ``search_fields`` (icontains)."""
+        if not (search and search_fields):
+            return queryset
+        combined = Q()
+        for word in search.split():
+            word_q = Q()
+            for field in search_fields:
+                word_q |= Q(**{f"{field}__icontains": word})
+            combined &= word_q
+        return queryset.filter(combined)
+
+    def add_page(self, key, queryset, to_rows, search_fields=None, search_param=None, limit=20):
+        """
+        Paginated block like ``add_queryset``, but each page is shaped by ``to_rows``
+        (e.g. ``lambda objs: SomeSerializer(objs, many=True).data``) so an endpoint can
+        page through rows without changing the shape it always returned.
+        """
+        queryset = self._apply_search(
+            queryset, self.request.query_params.get(search_param or f"{key}_search"), search_fields)
+        page = self._page_number(key)
+        count = queryset.count()
+        offset = (page - 1) * limit
+        self.data[key] = {
+            "count": count,
+            "next": self._next_url(key, page) if offset + limit < count else None,
+            "results": list(to_rows(list(queryset[offset:offset + limit]))),
+        }
+
     def add_list(self, key, queryset, values, search_fields=None, search_param=None, limit=20):
         """Paginated ``add_queryset`` whose search param defaults to ``<key>_search``."""
         self.add_queryset(
@@ -104,14 +134,7 @@ class MetadataBuilder:
         search_fields=None,
         limit=20,
     ):
-        if search and search_fields:
-            combined = Q()
-            for word in search.split():
-                word_q = Q()
-                for field in search_fields:
-                    word_q |= Q(**{f"{field}__icontains": word})
-                combined &= word_q
-            queryset = queryset.filter(combined)
+        queryset = self._apply_search(queryset, search, search_fields)
 
         page_param = f"{key}_page"
         try:

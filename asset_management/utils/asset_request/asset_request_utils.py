@@ -1,3 +1,4 @@
+from system_manager.utils.metadata_builder import MetadataBuilder
 from ...models import (AssetRequest,AssetRequestStatus, AssetAssignment,
                        AssetAssignmentStatus,
                        AssetSubCategory,AssetCategory,
@@ -62,57 +63,70 @@ class AssetRequestUtils:
         return UserAccessServiceUtils(self.request)
     
     def utility_informations_my_asset_request(self):
-        try:
-            informations = {}
-
-            company_id = self.request.query_params.get('company_id')
-            category_id = self.request.query_params.get('category_id')
-
-            informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data 
-            informations['request_type'] = dict(AssetRequest.REQUEST_TYPE_CHOICES) 
-            informations['duration_type'] = dict(AssetRequest.DURATION_CHOICES) 
-            informations['status'] = dict(AssetRequestStatus.choices) 
-
-            if company_id:
-                informations['projects'] = self._get_projects(company_id) 
-                informations['categories'] = self._get_categories(company_id) 
-
-                if category_id:
-                    informations['sub_categories'] = self._get_sub_categories(company_id,category_id) 
-
-            return informations
-
-        except Exception as e:
-            logger.error(f"Error getting Utility Informations for My Asset Request Utils: {str(e)}",exc_info=True)
-            raise
+        builder = MetadataBuilder(self.request, user_locations=self.user_locations)
+        category_id = builder.param('category_id')
+        if builder.wants('static'):
+            builder.add_companies(self.user_companies)
+            builder.add_choices('request_type', AssetRequest.REQUEST_TYPE_CHOICES)
+            builder.add_choices('duration_type', AssetRequest.DURATION_CHOICES)
+            builder.add_choices('status', AssetRequestStatus.choices)
+        if builder.wants('projects'):
+            builder.add_page('projects', Project.objects.filter(project_type__company__id=builder.require_company(),
+                                project_location__in=self.user_locations).order_by('-created_at'),
+                             lambda objs: [{'project_code': p.project_code, 'project_name': p.project_name} for p in objs],
+                             ['project_code', 'project_name'], search_param='project_search')
+        if builder.wants('categories'):
+            builder.add_page('categories', AssetCategory.objects.filter(company__id=builder.require_company()).order_by('-created_at'),
+                             lambda objs: [{'id': c.pk, 'name': c.name} for c in objs], ['name', 'code_prefix'])
+        if builder.wants('sub_categories') and category_id:
+            builder.add_page('sub_categories', AssetSubCategory.objects.filter(category__id=category_id, category__company__id=builder.require_company()).select_related('category').order_by('-created_at'),
+                             lambda objs: [{'id': s.pk, 'sub_category_name': s.name, 'category_name': s.category.name}
+                                           for s in objs], ['name'])
+        return builder.build()
 
     def utility_informations_asset_request(self):
-        try:
-            informations = {}
-            company_id = self.request.query_params.get('company_id')
-            category_id = self.request.query_params.get('category_id')
-            sub_category_id = self.request.query_params.get('sub_category_id')
-            informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            informations['status'] = dict(AssetRequestStatus.choices) 
-
-            if company_id:
-                informations['projects'] = self._get_projects(company_id)
-                informations['categories'] = self._get_categories(company_id)
-                informations['assets'] = self._get_available_assets_for_assign(company_id)
-                informations['locations'] = self._get_locations_for_assign(company_id)
-                informations['employees'] = self._get_employees_for_assign(company_id)
-
-                if category_id:
-                    informations['sub_categories'] = self._get_sub_categories(company_id,category_id) 
-
-                    if sub_category_id:
-                        informations['assets'] = self._get_available_assets_for_assign(company_id,sub_category_id)
-
-            return informations
-
-        except Exception as e:
-            logger.error(f"Error getting Utility Informations for Asset Request Utils: {str(e)}",exc_info=True)
-            raise
+        builder = MetadataBuilder(self.request, user_locations=self.user_locations)
+        category_id = builder.param('category_id')
+        sub_category_id = builder.param('sub_category_id')
+        if builder.wants('static'):
+            builder.add_companies(self.user_companies)
+            builder.add_choices('status', AssetRequestStatus.choices)
+        if builder.wants('projects'):
+            builder.add_page('projects', Project.objects.filter(project_type__company__id=builder.require_company(),
+                                project_location__in=self.user_locations).order_by('-created_at'),
+                             lambda objs: [{'project_code': p.project_code, 'project_name': p.project_name} for p in objs],
+                             ['project_code', 'project_name'], search_param='project_search')
+        if builder.wants('categories'):
+            builder.add_page('categories', AssetCategory.objects.filter(company__id=builder.require_company()).order_by('-created_at'),
+                             lambda objs: [{'id': c.pk, 'name': c.name} for c in objs], ['name', 'code_prefix'])
+        if builder.wants('sub_categories') and category_id:
+            builder.add_page('sub_categories', AssetSubCategory.objects.filter(category__id=category_id, category__company__id=builder.require_company()).select_related('category').order_by('-created_at'),
+                             lambda objs: [{'id': s.pk, 'sub_category_name': s.name, 'category_name': s.category.name}
+                                           for s in objs], ['name'])
+        if builder.wants('assets'):
+            assets = Asset.objects.filter(company__id=builder.require_company(),
+                                          status__in=[AssetStatus.ACTIVE, AssetStatus.IDLE],
+                                          current_location__in=self.user_locations).order_by('-created_at')
+            if category_id and sub_category_id:
+                assets = assets.filter(sub_category__id=sub_category_id)
+            builder.add_page('assets', assets,
+                             lambda objs: [{'asset_pk': a.pk, 'asset_code': a.asset_code, 'asset_name': a.name} for a in objs],
+                             ['asset_code', 'name'])
+        if builder.wants('locations'):
+            builder.add_page('locations', LocationModelSnapshot.objects.filter(
+            company_reference_id=CompanyModelSnapShot.objects.get(id=builder.require_company()).reference_id,
+            reference_id__in=[loc.reference_id for loc in self.user_locations],
+        ).order_by('location_name'),
+                             lambda objs: LocationModelSnapshotListSerializer(objs, many=True).data, ['location_name'])
+        if builder.wants('employees'):
+            builder.add_page('employees', EmployeeModelSnapshot.objects.filter(
+            company_reference_id=CompanyModelSnapShot.objects.get(id=builder.require_company()).reference_id,
+            employee_status='Active',
+            working_location_id__in=[loc.reference_id for loc in self.user_locations],
+        ).order_by('employee_full_name'),
+                             lambda objs: EmployeeModelSnapshotListSerializer(objs, many=True).data, ['employee_id', 'employee_full_name'],
+                             search_param='employee_search')
+        return builder.build()
 
     def _get_available_assets_for_assign(self, company_id,sub_category_id=None):
         try:

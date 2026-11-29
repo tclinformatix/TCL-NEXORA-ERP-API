@@ -1,3 +1,4 @@
+from system_manager.utils.metadata_builder import MetadataBuilder
 import logging
 from django.core.exceptions import ValidationError
 from django.db import transaction
@@ -95,27 +96,39 @@ class AssetUtils:
             raise ValidationError(f"Project not found with project code: {project_code}")
         
     def utility_informations(self):
-        try:
-            informations = {}
-            company_id = self.request.query_params.get('company_id')
-            category_id = self.request.query_params.get('category_id')
-
-            informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            informations['land_area_units'] = dict(LandAreaUnit.choices)
-            informations['asset_status'] = dict(AssetStatus.choices)
-            informations['meter_type'] = dict(MeterType.choices)
-            if company_id:
-                informations['asset_categories'] = self._get_asset_categories(company_id)
-                informations['locations'] = self._get_locations(company_id)
-                informations['projects'] = self._get_projects(company_id)
-                informations['employees'] = self._get_employee(company_id)
-                if category_id:
-                    informations['asset_sub_categories'] = self._get_asset_sub_categories(company_id,category_id)
-            
-            return informations
-        except Exception as e:
-            logger.error(f"Error getting Utility Informations from Asset Utils: {str(e)}",exc_info=True)
-            raise
+        builder = MetadataBuilder(self.request, user_locations=self.user_locations)
+        category_id = builder.param('category_id')
+        if builder.wants('static'):
+            builder.add_companies(self.user_companies)
+            builder.add_choices('land_area_units', LandAreaUnit.choices)
+            builder.add_choices('asset_status', AssetStatus.choices)
+            builder.add_choices('meter_type', MeterType.choices)
+        if builder.wants('asset_categories'):
+            builder.add_page('asset_categories', AssetCategory.objects.filter(company__id=builder.require_company()).order_by('-created_at'),
+                             lambda objs: AssetCategoryListSerializer(objs, many=True).data, ['name', 'code_prefix'])
+        if builder.wants('locations'):
+            builder.add_page('locations', LocationModelSnapshot.objects.filter(
+            company_reference_id=CompanyModelSnapShot.objects.get(id=builder.require_company()).reference_id,
+            reference_id__in=[loc.reference_id for loc in self.user_locations],
+        ).order_by('location_name'),
+                             lambda objs: LocationModelSnapshotListSerializer(objs, many=True).data, ['location_name'])
+        if builder.wants('projects'):
+            builder.add_page('projects', Project.objects.filter(project_type__company__id=builder.require_company(),
+                                project_location__in=self.user_locations).order_by('-created_at'),
+                             lambda objs: [{'code': p.project_code, 'name': p.project_name} for p in objs],
+                             ['project_code', 'project_name'], search_param='project_search')
+        if builder.wants('employees'):
+            builder.add_page('employees', EmployeeModelSnapshot.objects.filter(
+            company_reference_id=CompanyModelSnapShot.objects.get(id=builder.require_company()).reference_id,
+            employee_status='Active',
+            working_location_id__in=[loc.reference_id for loc in self.user_locations],
+        ).order_by('employee_full_name'),
+                             lambda objs: EmployeeModelSnapshotListSerializer(objs, many=True).data, ['employee_id', 'employee_full_name'],
+                             search_param='employee_search')
+        if builder.wants('asset_sub_categories') and category_id:
+            builder.add_page('asset_sub_categories', AssetSubCategory.objects.filter(category__id=category_id, category__company__id=builder.require_company()).order_by('-created_at'),
+                             lambda objs: AssetSubCategoryDetailSerializer(objs, many=True).data, ['name'])
+        return builder.build()
 
     def _get_employee(self,company_id):
         try:

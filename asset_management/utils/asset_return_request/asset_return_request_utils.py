@@ -1,3 +1,4 @@
+from system_manager.utils.metadata_builder import MetadataBuilder
 import logging
 from django.core.exceptions import ValidationError
 from django.db import transaction
@@ -48,23 +49,27 @@ class AssetReturnRequestUtils:
         return UserAccessServiceUtils(self.request)
     
     def utility_information(self):
-        try:
-            informations = {}
-            company_id = self.request.query_params.get('company_id')
-            category_id = self.request.query_params.get('category_id')
-            sub_category_id = self.request.query_params.get('sub_category_id')
-            
-            if company_id:
-                informations['categories'] = self._get_asset_categories(company_id)
-                if category_id:
-                    informations['sub_categories'] = self._get_asset_sub_categories(company_id,category_id)
-                    if sub_category_id:
-                        informations['assignments'] = self._get_assignments(company_id,category_id,sub_category_id)
-            informations['status'] = dict(ReturnRequestStatus.choices)
-            informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            return informations
-        except Exception:
-            raise
+        builder = MetadataBuilder(self.request)
+        category_id = builder.param('category_id')
+        sub_category_id = builder.param('sub_category_id')
+        if builder.wants('static'):
+            builder.add_choices('status', ReturnRequestStatus.choices)
+            builder.add_companies(self.user_companies)
+        if builder.wants('categories'):
+            builder.add_page('categories', AssetCategory.objects.filter(company__id=builder.require_company()).order_by('-created_at'),
+                             lambda objs: AssetCategoryListSerializer(objs, many=True).data, ['name', 'code_prefix'])
+        if builder.wants('sub_categories') and category_id:
+            builder.add_page('sub_categories', AssetSubCategory.objects.filter(category__id=category_id, category__company__id=builder.require_company()).order_by('-created_at'),
+                             lambda objs: AssetSubCategoryListSerializer(objs, many=True).data, ['name'])
+        if builder.wants('assignments') and category_id and sub_category_id:
+            builder.add_page('assignments', AssetAssignment.objects.filter(
+                asset__company__id=builder.require_company(),
+                operator__employee_id=self.request.user.employee_id,
+                status=AssetAssignmentStatus.ASSIGNED,
+                asset__category__id=category_id,
+                asset__sub_category__id=sub_category_id).order_by('-created_at'),
+                lambda objs: AssetAssignmentListSerializer(objs, many=True).data, ['asset__asset_code', 'asset__name'])
+        return builder.build()
 
     def _get_assignments(self,company_id,categroy_id,sub_category_id):
         try:

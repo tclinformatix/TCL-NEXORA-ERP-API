@@ -1,3 +1,4 @@
+from system_manager.utils.metadata_builder import MetadataBuilder
 import logging
 from django.core.exceptions import ValidationError
 from django.db import transaction
@@ -33,20 +34,26 @@ class AssetSubCategoryApprovalLevelUtils:
         self.user_companies = UserAccessServiceUtils(self.request).get_user_company()[1]
 
     def utils(self):
-        try:
-            informations = {}
-            company_id = self.request.query_params.get("company_id")
-            category_id = self.request.query_params.get("category_id")
-
-            informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            if company_id:
-                informations['employees'] = self._get_employees(company_id)
-                informations['categories'] = self._get_categories(company_id)
-                if category_id:
-                    informations['sub_categories'] = self._get_sub_categories(company_id,category_id)
-            return informations
-        except Exception:
-            raise
+        builder = MetadataBuilder(self.request)
+        category_id = builder.param('category_id')
+        if builder.wants('static'):
+            builder.add_companies(self.user_companies)
+        if builder.wants('employees'):
+            # Approvers: any employee of the company (not only active / in the user's locations).
+            builder.add_page('employees', EmployeeModelSnapshot.objects.filter(
+                company_reference_id=CompanyModelSnapShot.objects.get(id=builder.require_company()).reference_id,
+            ).order_by('employee_full_name'),
+                lambda objs: EmployeeModelSnapshotListSerializer(objs, many=True).data,
+                ['employee_id', 'employee_full_name'], search_param='employee_search')
+        if builder.wants('categories'):
+            builder.add_page('categories', AssetCategory.objects.filter(
+                company__id=builder.require_company()).order_by('-created_at'),
+                lambda objs: [{'pk': c.pk, 'name': c.name} for c in objs], ['name', 'code_prefix'])
+        if builder.wants('sub_categories') and category_id:
+            builder.add_page('sub_categories', AssetSubCategory.objects.filter(
+                category__id=category_id, category__company__id=builder.require_company()).order_by('name'),
+                lambda objs: [{'pk': s.pk, 'name': s.name} for s in objs], ['name'])
+        return builder.build()
 
     def _get_employees(self,company_id):
         try:

@@ -1,3 +1,4 @@
+from system_manager.utils.metadata_builder import MetadataBuilder
 import logging
 from django.core.exceptions import ValidationError
 from django.db import transaction, DatabaseError
@@ -38,20 +39,21 @@ class AssetFuelLogUtils:
         return UserAccessServiceUtils(self.request)
 
     def utility_information(self):
-        try:
-            information = {}
-            company_id = self.request.query_params.get('company_id')
-
-            information['fuel_type'] = dict(FuelTypes.choices)
-            information['fuel_unit'] = dict(FuelUnits.choices)
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies, many=True).data
-            if company_id:
-                information['assets'] = self._get_asset(company_id)
-                information['suppliers'] = self._get_suppliers(company_id)
-            return information
-
-        except Exception:
-            raise
+        builder = MetadataBuilder(self.request, user_locations=self.user_locations)
+        if builder.wants('static'):
+            builder.add_choices('fuel_type', FuelTypes.choices)
+            builder.add_choices('fuel_unit', FuelUnits.choices)
+            builder.add_companies(self.user_companies)
+        if builder.wants('assets'):
+            builder.add_page('assets', Asset.objects.filter(
+                company__id=builder.require_company(), requires_fuel_log=True,
+                current_location__in=self.user_locations).order_by('-created_at'),
+                lambda objs: AssetListSerializer(objs, many=True).data, ['asset_code', 'name'])
+        if builder.wants('suppliers'):
+            builder.add_page('suppliers', Supplier.objects.filter(
+                company__id=builder.require_company()).order_by('supplier_name'),
+                lambda objs: SupplierListSerializer(objs, many=True).data, ['supplier_name'])
+        return builder.build()
 
     def _get_asset(self,company_id):
         try:

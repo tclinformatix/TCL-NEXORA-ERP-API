@@ -1,3 +1,4 @@
+from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import viewsets,status
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -70,6 +71,8 @@ class AssetManagementUtilityViewset(viewsets.ViewSet):
         try:
             informations=self.asset_category_utils.utility_informations()
             return Response(data=informations,status=status.HTTP_200_OK)
+        except DjangoValidationError as e:
+            return Response({'error': e.messages[0] if getattr(e, 'messages', None) else str(e)}, status=400)
         except Exception as e:
             message=flatten_error(e)
             logger.error(f"Error fetching asset category utility informations: {message}",exc_info=True)
@@ -81,6 +84,8 @@ class AssetManagementUtilityViewset(viewsets.ViewSet):
         try:
             informations=self.asset_sub_category_utils.utility_informations()
             return Response(data=informations,status=status.HTTP_200_OK)
+        except DjangoValidationError as e:
+            return Response({'error': e.messages[0] if getattr(e, 'messages', None) else str(e)}, status=400)
         except Exception as e:
             message=flatten_error(e)
             logger.error(f"Error fetching asset sub-category utility informations: {message}",exc_info=True)
@@ -92,6 +97,8 @@ class AssetManagementUtilityViewset(viewsets.ViewSet):
         try:
             informations=self.asset_utils.utility_informations()
             return Response(data=informations,status=status.HTTP_200_OK)
+        except DjangoValidationError as e:
+            return Response({'error': e.messages[0] if getattr(e, 'messages', None) else str(e)}, status=400)
         except Exception as e:
             message=flatten_error(e)
             logger.error(f"Error fetching asset utility informations: {message}",exc_info=True)
@@ -103,6 +110,8 @@ class AssetManagementUtilityViewset(viewsets.ViewSet):
         try:
             informations=self.asset_request_utils.utility_informations_my_asset_request()
             return Response(data=informations,status=status.HTTP_200_OK)
+        except DjangoValidationError as e:
+            return Response({'error': e.messages[0] if getattr(e, 'messages', None) else str(e)}, status=400)
         except Exception as e:
             message=flatten_error(e)
             logger.error(f"Error fetching asset request utility informations: {message}",exc_info=True)
@@ -114,6 +123,8 @@ class AssetManagementUtilityViewset(viewsets.ViewSet):
         try:
             informations=self.asset_request_utils.utility_informations_asset_request()
             return Response(data=informations,status=status.HTTP_200_OK)
+        except DjangoValidationError as e:
+            return Response({'error': e.messages[0] if getattr(e, 'messages', None) else str(e)}, status=400)
         except Exception as e:
             message=flatten_error(e)
             logger.error(f"Error fetching asset request utility informations: {message}",exc_info=True)
@@ -125,6 +136,8 @@ class AssetManagementUtilityViewset(viewsets.ViewSet):
         try:
             informations=self.asset_sub_category_approval_level_utils.utils()
             return Response(data=informations,status=status.HTTP_200_OK)
+        except DjangoValidationError as e:
+            return Response({'error': e.messages[0] if getattr(e, 'messages', None) else str(e)}, status=400)
         except Exception as e:
             message=flatten_error(e)
             logger.error(f"Error fetching asset sub category approval level utility informations: {message}",exc_info=True)
@@ -136,6 +149,8 @@ class AssetManagementUtilityViewset(viewsets.ViewSet):
         try:
             informations=self.asset_assignment_utils.utility_informations()
             return Response(data=informations,status=status.HTTP_200_OK)
+        except DjangoValidationError as e:
+            return Response({'error': e.messages[0] if getattr(e, 'messages', None) else str(e)}, status=400)
         except Exception as e:
             message=flatten_error(e)
             logger.error(f"Error fetching asset assignment utility informations: {message}",exc_info=True)
@@ -147,6 +162,8 @@ class AssetManagementUtilityViewset(viewsets.ViewSet):
         try:
             informations=self.asset_return_request_utils.utility_information()
             return Response(data=informations,status=status.HTTP_200_OK)
+        except DjangoValidationError as e:
+            return Response({'error': e.messages[0] if getattr(e, 'messages', None) else str(e)}, status=400)
         except Exception as e:
             message=flatten_error(e)
             logger.error(f"Error fetching my asset return request utility informations: {message}",exc_info=True)
@@ -158,6 +175,8 @@ class AssetManagementUtilityViewset(viewsets.ViewSet):
         try:
             informations=self.asset_return_request_utils.utility_information()
             return Response(data=informations,status=status.HTTP_200_OK)
+        except DjangoValidationError as e:
+            return Response({'error': e.messages[0] if getattr(e, 'messages', None) else str(e)}, status=400)
         except Exception as e:
             message=flatten_error(e)
             logger.error(f"Error fetching asset return request utility informations: {message}",exc_info=True)
@@ -169,6 +188,8 @@ class AssetManagementUtilityViewset(viewsets.ViewSet):
         try:
             informations=self.asset_meter_log_utils.utility_information()
             return Response(data=informations,status=status.HTTP_200_OK)
+        except DjangoValidationError as e:
+            return Response({'error': e.messages[0] if getattr(e, 'messages', None) else str(e)}, status=400)
         except Exception as e:
             message=flatten_error(e)
             logger.error(f"Error fetching asset meter log utility informations: {message}",exc_info=True)
@@ -180,6 +201,8 @@ class AssetManagementUtilityViewset(viewsets.ViewSet):
         try:
             informations=self.asset_fuel_log_utils.utility_information()
             return Response(data=informations,status=status.HTTP_200_OK)
+        except DjangoValidationError as e:
+            return Response({'error': e.messages[0] if getattr(e, 'messages', None) else str(e)}, status=400)
         except Exception as e:
             message=flatten_error(e)
             logger.error(f"Error fetching asset fuel log utility informations: {message}",exc_info=True)
@@ -191,6 +214,8 @@ class AssetManagementUtilityViewset(viewsets.ViewSet):
         try:
             informations=self.asset_work_log_utils.utility_information()
             return Response(data=informations,status=status.HTTP_200_OK)
+        except DjangoValidationError as e:
+            return Response({'error': e.messages[0] if getattr(e, 'messages', None) else str(e)}, status=400)
         except Exception as e:
             message=flatten_error(e)
             logger.error(f"Error fetching asset work log utility informations: {message}",exc_info=True)
@@ -202,6 +227,8 @@ class AssetManagementUtilityViewset(viewsets.ViewSet):
         try:
             informations=self.asset_maintainance_plan_utils.utility_information()
             return Response(data=informations,status=status.HTTP_200_OK)
+        except DjangoValidationError as e:
+            return Response({'error': e.messages[0] if getattr(e, 'messages', None) else str(e)}, status=400)
         except Exception as e:
             message=flatten_error(e)
             logger.error(f"Error fetching asset maintainance plan utility informations: {message}",exc_info=True)

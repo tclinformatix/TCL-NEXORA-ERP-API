@@ -1,3 +1,4 @@
+from system_manager.utils.metadata_builder import MetadataBuilder
 from django.db import transaction
 from django.core.exceptions import ValidationError
 from django.utils import timezone
@@ -42,24 +43,45 @@ class AssetAssignmentUtils:
         self.user_location,self.user_locations = UserAccessServiceUtils(self.request).get_user_location()
 
     def utility_informations(self):
-        try:
-            informations = {}
-            company_id = self.request.query_params.get('company_id')
-
-            informations['status'] = dict(AssetAssignmentStatus.choices)
-            informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            if company_id:
-                informations['assets']= self._get_assets(company_id)
-                informations['locations'] = self._get_locations(company_id)
-                informations['projects'] = self._get_projects(company_id)
-                informations['employees'] = self._get_employee_list(company_id)
-                informations['approved_asset_request'] = self._get_approved_asset_requests(company_id)
-
-            return informations
-
-        except Exception as e:
-            logger.error(f"Error getting Utility Informations from Asset Request Utils: {str(e)}",exc_info=True)
-            raise
+        builder = MetadataBuilder(self.request, user_locations=self.user_locations)
+        if builder.wants('static'):
+            builder.add_choices('status', AssetAssignmentStatus.choices)
+            builder.add_companies(self.user_companies)
+        if builder.wants('assets'):
+            builder.add_page('assets', Asset.objects.filter(
+                company__id=builder.require_company(), status__in=[AssetStatus.ACTIVE, AssetStatus.IDLE],
+                current_location__in=self.user_locations).order_by('-created_at'),
+                lambda objs: [{'asset_pk': a.pk, 'asset_code': a.asset_code, 'asset_name': a.name} for a in objs],
+                ['asset_code', 'name'])
+        if builder.wants('locations'):
+            builder.add_page('locations', LocationModelSnapshot.objects.filter(
+            company_reference_id=CompanyModelSnapShot.objects.get(id=builder.require_company()).reference_id,
+            reference_id__in=[loc.reference_id for loc in self.user_locations],
+        ).order_by('location_name'),
+                             lambda objs: LocationModelSnapshotListSerializer(objs, many=True).data, ['location_name'])
+        if builder.wants('projects'):
+            builder.add_page('projects', Project.objects.filter(project_type__company__id=builder.require_company(),
+                                project_location__in=self.user_locations).order_by('-created_at'),
+                             lambda objs: [{'project_code': p.project_code, 'project_name': p.project_name} for p in objs],
+                             ['project_code', 'project_name'], search_param='project_search')
+        if builder.wants('employees'):
+            builder.add_page('employees', EmployeeModelSnapshot.objects.filter(
+            company_reference_id=CompanyModelSnapShot.objects.get(id=builder.require_company()).reference_id,
+            employee_status='Active',
+            working_location_id__in=[loc.reference_id for loc in self.user_locations],
+        ).order_by('employee_full_name'),
+                             lambda objs: EmployeeModelSnapshotListSerializer(objs, many=True).data, ['employee_id', 'employee_full_name'],
+                             search_param='employee_search')
+        if builder.wants('approved_asset_request'):
+            # A request has no asset until it is assigned, so it is scoped by its project's
+            # location (requests without a project are company-wide).
+            builder.add_page('approved_asset_request', AssetRequest.objects.filter(
+                Q(project__project_location__in=self.user_locations) | Q(project__isnull=True),
+                company__id=builder.require_company(), status=AssetRequestStatus.APPROVED,
+            ).order_by('-created_at'),
+                lambda objs: AssetRequestListSerializer(objs, many=True).data,
+                ['requester__employee_full_name', 'sub_category__name'])
+        return builder.build()
 
     def _get_assets(self,company_id):
         try:

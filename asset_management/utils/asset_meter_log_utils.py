@@ -1,3 +1,4 @@
+from system_manager.utils.metadata_builder import MetadataBuilder
 import logging
 from django.core.exceptions import ValidationError
 from django.db import transaction
@@ -37,18 +38,16 @@ class AssetMeterLogUtils:
         return UserAccessServiceUtils(self.request)
     
     def utility_information(self):
-        try:
-            information = {}
-            company_id = self.request.query_params.get('company_id')
-            
-            information['meter_type'] = dict(MeterType.choices)
-            information['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            if company_id:
-                information['assets'] = self._get_asset(company_id)
-            return information
-
-        except Exception:
-            raise
+        builder = MetadataBuilder(self.request, user_locations=self.user_locations)
+        if builder.wants('static'):
+            builder.add_choices('meter_type', MeterType.choices)
+            builder.add_companies(self.user_companies)
+        if builder.wants('assets'):
+            builder.add_page('assets', Asset.objects.filter(
+                company__id=builder.require_company(), requires_meter_log=True,
+                current_location__in=self.user_locations).order_by('-created_at'),
+                lambda objs: AssetListSerializer(objs, many=True).data, ['asset_code', 'name'])
+        return builder.build()
 
     def _get_asset(self,company_id):
         try:

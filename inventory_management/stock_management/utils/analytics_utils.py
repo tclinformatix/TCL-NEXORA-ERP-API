@@ -79,7 +79,8 @@ class InventoryAnalyticsUtils:
         return company_id
     
     def utils(self):
-        builder = MetadataBuilder(self.request)
+        builder = MetadataBuilder(
+            self.request, user_locations=self.user_access_service_utils.get_user_location()[1])
         if builder.wants('static'):
             builder.add_choices('stock_statuses', StockStatus.choices)
             builder.add_companies(self.user_companies)

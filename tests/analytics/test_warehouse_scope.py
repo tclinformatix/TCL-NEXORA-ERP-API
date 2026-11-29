@@ -235,9 +235,9 @@ class SharedEndpointLocationTest(WarehouseScopeBase):
         return request
 
     def test_the_warehouse_dropdown_lists_only_visible_warehouses(self):
-        utils = InventoryAnalyticsUtils(self.request(company_id=str(self.company.pk)))
+        utils = InventoryAnalyticsUtils(self.request(company_id=str(self.company.pk), warehouses='true'))
 
-        listed = {row['id'] for row in utils.utils()['warehouses']}
+        listed = {row['id'] for row in utils.utils()['warehouses']['results']}
 
         self.assertEqual(listed, {self.w1.pk, self.w3.pk, self.w4.pk})
 

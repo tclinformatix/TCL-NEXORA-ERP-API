@@ -1,3 +1,4 @@
+from system_manager.utils.metadata_builder import MetadataBuilder
 import logging
 from django.core.exceptions import ValidationError
 from django.db import transaction
@@ -36,21 +37,16 @@ class AssetSubCategoryUtils:
         return UserAccessServiceUtils(self.request)
     
     def utility_informations(self):
-        try:
-            informations = {}
-            company_id = self.request.query_params.get('company_id')
+        builder = MetadataBuilder(self.request)
+        if builder.wants('static'):
+            builder.add_companies(self.user_companies)
+            builder.add_choices('asset_field_choices', AssetField.choices)
+            builder.add_choices('asset_field_requirement_level', FieldRequirementLevel.choices)
+        if builder.wants('categories'):
+            builder.add_page('categories', AssetCategory.objects.filter(company__id=builder.require_company()).order_by('-created_at'),
+                             lambda objs: AssetCategoryListSerializer(objs, many=True).data, ['name', 'code_prefix'])
+        return builder.build()
 
-            informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            informations['asset_field_choices'] = dict(AssetField.choices)
-            informations['asset_field_requirement_level'] = dict(FieldRequirementLevel.choices)
-            if company_id:
-                informations['categories'] = self._get_categories(company_id)
-            return informations
-
-        except Exception as e:
-            logger.error(f"Error getting Utility Informations from Asset Sub Category Utils: {str(e)}",exc_info=True)
-            raise
-    
     def _get_categories(self,company_id):
         try:
             categories = AssetCategory.objects.filter(company__id=company_id).order_by('-created_at')

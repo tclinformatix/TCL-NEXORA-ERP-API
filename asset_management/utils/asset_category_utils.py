@@ -1,3 +1,4 @@
+from system_manager.utils.metadata_builder import MetadataBuilder
 import logging
 from django.core.exceptions import ValidationError
 from django.db import transaction
@@ -36,20 +37,15 @@ class AssetCategoryUtils:
         return UserAccessServiceUtils(self.request)
     
     def utility_informations(self):
-        try:
-            informations = {}
+        builder = MetadataBuilder(self.request)
+        if builder.wants('static'):
+            builder.add_companies(self.user_companies)
+            builder.add_choices('asset_field_choices', AssetField.choices)
+            builder.add_choices('asset_field_requirement_level', FieldRequirementLevel.choices)
+            builder.add_choices('asset_depreciation_method', DepreciationMethod.choices)
+            builder.add_choices('asset_depreciation_convention', DepreciationConvention.choices)
+        return builder.build()
 
-            informations['companies'] = CompanyModelSnapshotListSerializer(self.user_companies,many=True).data
-            informations['asset_field_choices'] = dict(AssetField.choices)
-            informations['asset_field_requirement_level'] = dict(FieldRequirementLevel.choices)
-            informations['asset_depreciation_method'] = dict(DepreciationMethod.choices)
-            informations['asset_depreciation_convention'] = dict(DepreciationConvention.choices)
-            return informations
-
-        except Exception as e:
-            logger.error(f"Error getting Utility Informations from Asset Category Utils: {str(e)}",exc_info=True)
-            raise
-    
     def list_categories(self):
         company_id = self.request.query_params.get('company_id')
         search = self.request.query_params.get('search')
