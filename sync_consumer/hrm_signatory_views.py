@@ -456,6 +456,59 @@ class HRMSignatoryCheckExistingLayersView(HRMSignatoryBaseView):
             return self._error(e, STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+class HRMSignatoryFinalSignatoriesView(HRMSignatoryBaseView):
+    """
+    GET ?task_type=&company_id=
+
+    {'success': True, 'employee_ids': [str, ...], 'layer_name': str|None} — the
+    signatories of the *last* layer of the company's active engine for
+    ``task_type``: who signs last (the managing director, for salary advances).
+
+    Read-only and task-independent: HRM asks this when it approves a request
+    without running the chain (an emergency advance) and must still name the
+    person whose authority the approval stands on. No engine configured is a
+    normal answer (an empty list), not an error.
+    """
+
+    def get(self, request):
+        try:
+            task_type_key = request.query_params.get('task_type')
+            company_ref = request.query_params.get('company_id')
+            if not task_type_key or not company_ref:
+                raise DjangoValidationError("'task_type' and 'company_id' are required.")
+
+            empty = {'success': True, 'employee_ids': [], 'layer_name': None}
+            company = CompanyModelSnapShot.objects.filter(
+                reference_id=str(company_ref), reference_source='hrm'
+            ).first()
+            if not company:
+                return Response(empty, status=STATUS.HTTP_200_OK)
+
+            engine = ERPSignatoryEngine.objects.filter(
+                company=company,
+                task_content_type=ContentType.objects.get_for_model(HRMTaskSnapshot),
+                task_type__key=task_type_key,
+                location__isnull=True,
+                is_active=True,
+            ).first()
+            layer = engine.layers.order_by('-layer_number', '-pk').first() if engine else None
+            if not layer:
+                return Response(empty, status=STATUS.HTTP_200_OK)
+
+            employee_ids = list(
+                layer.signatories.order_by('employee_id').values_list('employee_id', flat=True)
+            )
+            return Response(
+                {'success': True, 'employee_ids': employee_ids, 'layer_name': layer.name or None},
+                status=STATUS.HTTP_200_OK,
+            )
+        except DjangoValidationError as e:
+            return self._error(e)
+        except Exception as e:
+            logger.error("HRM final-signatories failed: %s", e, exc_info=True)
+            return self._error(e, STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
 def _signatory_details_payload(snapshot, task_type, employee_id, all_false_param):
     """The signatory-details body for one task, shared by the single and bulk reads."""
     fake_request = _FakeRequest(employee_id) if employee_id else _FakeRequest(None)
