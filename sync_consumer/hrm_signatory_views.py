@@ -100,6 +100,14 @@ def _resolve_task(data):
     return content_type, task
 
 
+def _register_task_type(key):
+    """The HRM workflow's task type, created the first time HRM submits one."""
+    task_type, _ = HRMTaskType.objects.get_or_create(
+        key=key, defaults={'label': key.replace('_', ' ').title()},
+    )
+    return task_type
+
+
 def _get_or_create_snapshot(data):
     """
     Create-or-update the HRMTaskSnapshot synchronously from this same
@@ -115,10 +123,7 @@ def _get_or_create_snapshot(data):
     if not task_type_key or hrm_object_id is None:
         raise DjangoValidationError("'task_type' and 'hrm_object_id' are required.")
 
-    task_type, _ = HRMTaskType.objects.get_or_create(
-        key=task_type_key,
-        defaults={'label': task_type_key.replace('_', ' ').title()},
-    )
+    task_type = _register_task_type(task_type_key)
 
     company_ref = data.get('company_id')
     company = None
@@ -184,7 +189,23 @@ class HRMSignatoryBaseView(APIView):
         return Response({'success': False, 'error': message}, status=code)
 
 
-class HRMSignatoryCreateApprovalsView(HRMSignatoryBaseView):
+class _RegistersTaskType:
+    """
+    Register a new workflow's task type before the handler's transaction opens.
+
+    An engine can only be configured for a task type that exists, and the first submission
+    of a new workflow always fails for want of an engine. Registered inside the handler,
+    the task type went with that failure's rollback, so it never reached the engine picker.
+    """
+
+    def initial(self, request, *args, **kwargs):
+        super().initial(request, *args, **kwargs)  # authenticates the caller
+        key = request.data.get('task_type')
+        if key and isinstance(key, str):
+            _register_task_type(key)
+
+
+class HRMSignatoryCreateApprovalsView(_RegistersTaskType, HRMSignatoryBaseView):
     """
     POST {
         task_type, hrm_object_id,
@@ -802,7 +823,7 @@ class HRMSignatoryDeleteApprovalsView(HRMSignatoryBaseView):
             return self._error(e, STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
-class HRMSignatoryImportApprovalsView(HRMSignatoryBaseView):
+class HRMSignatoryImportApprovalsView(_RegistersTaskType, HRMSignatoryBaseView):
     """
     POST {
         task_type, hrm_object_id, company_id, submitter_employee_id?, status?, payload?,

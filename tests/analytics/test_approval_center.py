@@ -733,6 +733,16 @@ class BridgedHRMWorkflowTest(TestCase):
         self.assertNotEqual(path.rsplit('/', 1)[-1], str(self.advance.pk))
         self.assertNotIn(str(self.company.id), query)
 
+    def test_salary_workflows_link_to_the_pages_that_exist(self):
+        for key, page in (
+            ('salary_increment_request', 'employee-salary-increment-management'),
+            ('salary_appraisal', 'hr-salary-appraisal'),
+        ):
+            self._task(key, key, '31', {'employee_name': 'Ana', 'action_type': 'Promotion'})
+            row = self.service().queue(task_type=key)['rows'][0]
+            self.assertEqual(row['deep_link'], f'/salary-appraisal/{page}/31?company=77')
+        self.assertEqual(row['subtitle'], 'Employee: Ana · Promotion')
+
     def test_record_id_is_the_hrm_record_not_the_snapshot(self):
         rows = self.service().queue(task_type='employee_loan')['rows']
 
