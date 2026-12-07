@@ -17,6 +17,8 @@ def main():
         os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'nexora_erp.settings.test')
     elif os.environ.get('PROJECT_ENVIRONMENT')=='true_test':
         os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'nexora_erp.settings.true_test')
+    elif os.environ.get('PROJECT_ENVIRONMENT')=='staging':
+        os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'nexora_erp.settings.staging')
     else:
         os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'nexora_erp.settings.dev')
     
