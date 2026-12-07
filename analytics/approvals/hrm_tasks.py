@@ -33,6 +33,7 @@ drift:
     employee_investment                employee/utils/utils_employee_investment/utils_signatory_handler.py
     leave_encashment                   service_leave_management/utils/utils_encashment/utils_signatory_handler.py
     salary_increment_request           salary_appraisal/utils/utils_signatory_handler.py
+    salary_appraisal                   salary_appraisal/utils/utils_appraisal_signatory_handler.py
 
 Two things about them differ from the ERP-native templates and both matter:
 
@@ -78,7 +79,9 @@ LINKS = {
     'leave_encashment':
         'leave-management/employee-encashment/{id}?company={company_id}',
     'salary_increment_request':
-        'salary-appraisal/salary-increment-management/{id}?company={company_id}',
+        'salary-appraisal/employee-salary-increment-management/{id}?company={company_id}',
+    'salary_appraisal':
+        'salary-appraisal/hr-salary-appraisal/{id}?company={company_id}',
 }
 
 #: Every bridged workflow stays in ERP's `HR` module. The panel's per-page group
@@ -109,6 +112,8 @@ SUBTITLE_FIELDS = {
     'leave_encashment': ('employee_name', 'number_of_days_requested'),
     # HR may be the submitter here too, so the employee comes from the payload.
     'salary_increment_request': ('employee_name', 'increment_percentage', 'effective_from'),
+    # HR is the submitter, so the employee comes from the payload.
+    'salary_appraisal': ('employee_name', 'action_type', 'effective_from'),
 }
 
 #: How a payload key is worded when it reaches the reader.
@@ -132,6 +137,7 @@ FIELD_LABELS = {
     'fiscal_year': 'Fiscal year',
     'number_of_days_requested': 'Days',
     'increment_percentage': 'Increment %',
+    'action_type': None,
     'effective_from': 'Effective',
 }
 

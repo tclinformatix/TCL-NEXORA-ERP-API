@@ -11,6 +11,7 @@ from .hrm_signatory_views import (
     HRMSignatoryHistoryView,
     HRMSignatoryCanActView,
     HRMSignatoryDeleteApprovalsView,
+    HRMSignatoryFinalSignatoriesView,
     HRMSignatoryImportApprovalsView,
     HRMSignatoryResetApprovalsView,
     HRMSignatoryCheckExistingLayersView,
@@ -60,6 +61,7 @@ urlpatterns = [
     path('hrm-signatory/can-employee-action/', HRMSignatoryCanActView.as_view(), name='hrm-signatory-can-act'),
     path('hrm-signatory/employee-tasks/', HRMSignatoryEmployeeTasksView.as_view(), name='hrm-signatory-employee-tasks'),
     path('hrm-signatory/delete-approvals/', HRMSignatoryDeleteApprovalsView.as_view(), name='hrm-signatory-delete-approvals'),
+    path('hrm-signatory/final-signatories/', HRMSignatoryFinalSignatoriesView.as_view(), name='hrm-signatory-final-signatories'),
 
     # Payroll accounting — HRM pays people, ERP records the movement. Writes are idempotent
     # on the HRM object id; the two GETs are HRM's preflight before it lets anyone press pay.
