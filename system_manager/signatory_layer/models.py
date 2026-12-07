@@ -863,6 +863,8 @@ class ERPSignatoryApproval(models.Model):
         can_action, message = self.can_be_actioned_by(employee)
         if not can_action:
             raise ValidationError(f"Not Authorized To Reject Now. {message}")
+
+        ERPSignatoryApproval._refuse_if_hrm_objects(self.task, rejecting=True)
                 
         previous_status = self.status
         self.status = 'Rejected'
@@ -1303,17 +1305,19 @@ class ERPSignatoryApproval(models.Model):
             raise ValidationError(f"Already {main_status}. Cannot {action} Now")
 
     @staticmethod
-    def _refuse_if_hrm_objects(task):
+    def _refuse_if_hrm_objects(task, rejecting=False):
         """
-        Let HRM veto approving one of its tasks. HRM owns the record behind it and can know
+        Let HRM veto approving or rejecting one of its tasks. HRM owns the record behind it and can know
         what ERP cannot — e.g. that a salary advance's period has already been paid out.
         ERP-native tasks are untouched.
         """
-        from hrm_bridge.utils import hrm_approval_refusal, is_hrm_bridge_content_type
+        from hrm_bridge.utils import (
+            hrm_approval_refusal, hrm_rejection_refusal, is_hrm_bridge_content_type,
+        )
 
         if task is None or not is_hrm_bridge_content_type(ContentType.objects.get_for_model(task)):
             return
-        reason = hrm_approval_refusal(task)
+        reason = hrm_rejection_refusal(task) if rejecting else hrm_approval_refusal(task)
         if reason:
             raise ValidationError(reason)
 
@@ -1432,6 +1436,8 @@ class ERPSignatoryApproval(models.Model):
         
         if not last_approval._allows_time_limit() and last_approval.status == 'Rejected':
             raise ValidationError("Already Rejected")
+
+        cls._refuse_if_hrm_objects(task, rejecting=True)
         
         main_status = ERPSignatoryApprovalUtils.get_main_status(content_type,str(task.pk))
         

@@ -16,8 +16,9 @@ HRM_TASK_SNAPSHOT_MODEL = 'hrmtasksnapshot'
 SIGNATORY_CALLBACK_ENDPOINT = 'sync_provider/signatory-callback/'
 
 APPROVAL_PRECHECK_ENDPOINT = 'sync_provider/signatory-approval-precheck/'
+REJECTION_PRECHECK_ENDPOINT = 'sync_provider/signatory-rejection-precheck/'
 
-#: Seconds to wait for HRM's answer before approving anyway. The approver is waiting on it.
+#: Seconds to wait for HRM's answer before going ahead anyway. The approver is waiting on it.
 APPROVAL_PRECHECK_TIMEOUT = 5
 
 #: Attempts to deliver one signatory callback, and the pause before each retry. Kept
@@ -43,15 +44,27 @@ def hrm_approval_refusal(snapshot):
     Fails open: an HRM that cannot be reached returns None and the approval proceeds, as it
     did before this check existed — HRM's own guards on what happens next still apply.
     """
+    return _hrm_refusal(snapshot, APPROVAL_PRECHECK_ENDPOINT, 'approval')
+
+
+def hrm_rejection_refusal(snapshot):
+    """
+    HRM's reason for refusing a rejection of ``snapshot`` right now, or None -- e.g. a salary
+    increment already applied, whose rejection HRM would ignore. Fails open in the same way.
+    """
+    return _hrm_refusal(snapshot, REJECTION_PRECHECK_ENDPOINT, 'rejection')
+
+
+def _hrm_refusal(snapshot, endpoint, decision):
     response = HRMServiceClient().post(
-        APPROVAL_PRECHECK_ENDPOINT,
+        endpoint,
         {'task_type': snapshot.task_type.key, 'hrm_object_id': snapshot.hrm_object_id},
         timeout=APPROVAL_PRECHECK_TIMEOUT,
     )
     if response is None:
         logger.warning(
-            "HRM approval precheck unavailable for %s:%s; approving without it.",
-            snapshot.task_type.key, snapshot.hrm_object_id,
+            "HRM %s precheck unavailable for %s:%s; going ahead without it.",
+            decision, snapshot.task_type.key, snapshot.hrm_object_id,
         )
         return None
     try:
@@ -60,7 +73,7 @@ def hrm_approval_refusal(snapshot):
         return None
     if body.get('allowed', True):
         return None
-    return body.get('reason') or 'HRM refused this approval.'
+    return body.get('reason') or f'HRM refused this {decision}.'
 
 
 def approver_payload(employee):
