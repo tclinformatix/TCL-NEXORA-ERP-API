@@ -304,3 +304,62 @@ class SignatoryDetailsReadTests(HRMBridgeTestCase):
         self.assertEqual(response.data['overall_status'], 'Pending')
         self.assertIsNone(response.data['final_actor'])
         self.assertEqual(response.data['snapshot_status'], 'pending')
+
+
+class FinalSignatoriesReadTests(HRMBridgeTestCase):
+    """HRM asks who signs last for a task type, to name them on an approval made without
+    the chain (an emergency salary advance)."""
+
+    def _get(self, **params):
+        from rest_framework.permissions import AllowAny
+        from rest_framework.test import APIRequestFactory
+
+        from sync_consumer.hrm_signatory_views import HRMSignatoryFinalSignatoriesView
+
+        view = HRMSignatoryFinalSignatoriesView.as_view(
+            authentication_classes=[], permission_classes=[AllowAny],
+        )
+        query = {'task_type': 'employee_loan', 'company_id': 'HB01'}
+        query.update(params)
+        return view(APIRequestFactory().get('/final-signatories/', query))
+
+    def _engine(self, **overrides):
+        from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryLayer
+
+        values = dict(company=self.company, task_content_type=self.content_type,
+                      task_type=self.task_type, is_active=True)
+        values.update(overrides)
+        engine = ERPSignatoryEngine.objects.create(**values)
+        first = ERPSignatoryLayer.objects.create(engine=engine, layer_number=1, name='Manager')
+        first.signatories.add(self.first)
+        last = ERPSignatoryLayer.objects.create(engine=engine, layer_number=2, name='Managing Director')
+        last.signatories.add(self.second)
+        return engine
+
+    def test_returns_the_last_layers_signatories(self):
+        self._engine()
+
+        response = self._get()
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['employee_ids'], ['HB-E2'])
+        self.assertEqual(response.data['layer_name'], 'Managing Director')
+
+    def test_no_engine_is_an_empty_answer(self):
+        response = self._get()
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['employee_ids'], [])
+
+    def test_an_inactive_engine_is_ignored(self):
+        self._engine(is_active=False)
+
+        self.assertEqual(self._get().data['employee_ids'], [])
+
+    def test_an_unknown_company_is_an_empty_answer(self):
+        self._engine()
+
+        self.assertEqual(self._get(company_id='NOPE').data['employee_ids'], [])
+
+    def test_task_type_and_company_are_required(self):
+        self.assertEqual(self._get(company_id='').status_code, 400)

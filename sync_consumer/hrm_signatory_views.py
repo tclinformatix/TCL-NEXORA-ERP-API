@@ -100,6 +100,14 @@ def _resolve_task(data):
     return content_type, task
 
 
+def _register_task_type(key):
+    """The HRM workflow's task type, created the first time HRM submits one."""
+    task_type, _ = HRMTaskType.objects.get_or_create(
+        key=key, defaults={'label': key.replace('_', ' ').title()},
+    )
+    return task_type
+
+
 def _get_or_create_snapshot(data):
     """
     Create-or-update the HRMTaskSnapshot synchronously from this same
@@ -115,10 +123,7 @@ def _get_or_create_snapshot(data):
     if not task_type_key or hrm_object_id is None:
         raise DjangoValidationError("'task_type' and 'hrm_object_id' are required.")
 
-    task_type, _ = HRMTaskType.objects.get_or_create(
-        key=task_type_key,
-        defaults={'label': task_type_key.replace('_', ' ').title()},
-    )
+    task_type = _register_task_type(task_type_key)
 
     company_ref = data.get('company_id')
     company = None
@@ -184,7 +189,23 @@ class HRMSignatoryBaseView(APIView):
         return Response({'success': False, 'error': message}, status=code)
 
 
-class HRMSignatoryCreateApprovalsView(HRMSignatoryBaseView):
+class _RegistersTaskType:
+    """
+    Register a new workflow's task type before the handler's transaction opens.
+
+    An engine can only be configured for a task type that exists, and the first submission
+    of a new workflow always fails for want of an engine. Registered inside the handler,
+    the task type went with that failure's rollback, so it never reached the engine picker.
+    """
+
+    def initial(self, request, *args, **kwargs):
+        super().initial(request, *args, **kwargs)  # authenticates the caller
+        key = request.data.get('task_type')
+        if key and isinstance(key, str):
+            _register_task_type(key)
+
+
+class HRMSignatoryCreateApprovalsView(_RegistersTaskType, HRMSignatoryBaseView):
     """
     POST {
         task_type, hrm_object_id,
@@ -453,6 +474,59 @@ class HRMSignatoryCheckExistingLayersView(HRMSignatoryBaseView):
             return self._error(e)
         except Exception as e:
             logger.error("HRM check-approvals failed: %s", e, exc_info=True)
+            return self._error(e, STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class HRMSignatoryFinalSignatoriesView(HRMSignatoryBaseView):
+    """
+    GET ?task_type=&company_id=
+
+    {'success': True, 'employee_ids': [str, ...], 'layer_name': str|None} — the
+    signatories of the *last* layer of the company's active engine for
+    ``task_type``: who signs last (the managing director, for salary advances).
+
+    Read-only and task-independent: HRM asks this when it approves a request
+    without running the chain (an emergency advance) and must still name the
+    person whose authority the approval stands on. No engine configured is a
+    normal answer (an empty list), not an error.
+    """
+
+    def get(self, request):
+        try:
+            task_type_key = request.query_params.get('task_type')
+            company_ref = request.query_params.get('company_id')
+            if not task_type_key or not company_ref:
+                raise DjangoValidationError("'task_type' and 'company_id' are required.")
+
+            empty = {'success': True, 'employee_ids': [], 'layer_name': None}
+            company = CompanyModelSnapShot.objects.filter(
+                reference_id=str(company_ref), reference_source='hrm'
+            ).first()
+            if not company:
+                return Response(empty, status=STATUS.HTTP_200_OK)
+
+            engine = ERPSignatoryEngine.objects.filter(
+                company=company,
+                task_content_type=ContentType.objects.get_for_model(HRMTaskSnapshot),
+                task_type__key=task_type_key,
+                location__isnull=True,
+                is_active=True,
+            ).first()
+            layer = engine.layers.order_by('-layer_number', '-pk').first() if engine else None
+            if not layer:
+                return Response(empty, status=STATUS.HTTP_200_OK)
+
+            employee_ids = list(
+                layer.signatories.order_by('employee_id').values_list('employee_id', flat=True)
+            )
+            return Response(
+                {'success': True, 'employee_ids': employee_ids, 'layer_name': layer.name or None},
+                status=STATUS.HTTP_200_OK,
+            )
+        except DjangoValidationError as e:
+            return self._error(e)
+        except Exception as e:
+            logger.error("HRM final-signatories failed: %s", e, exc_info=True)
             return self._error(e, STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
@@ -749,7 +823,7 @@ class HRMSignatoryDeleteApprovalsView(HRMSignatoryBaseView):
             return self._error(e, STATUS.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
-class HRMSignatoryImportApprovalsView(HRMSignatoryBaseView):
+class HRMSignatoryImportApprovalsView(_RegistersTaskType, HRMSignatoryBaseView):
     """
     POST {
         task_type, hrm_object_id, company_id, submitter_employee_id?, status?, payload?,
