@@ -94,6 +94,7 @@ class AssetSubCategoryApprovalLevelUtils:
             company_id = self.request.query_params.get('company_id')
             category_id = self.request.query_params.get('category_id')
             sub_category_id = self.request.query_params.get('sub_category_id')
+            search = self.request.query_params.get('search')
 
             if not company_id:
                 raise ValidationError("Company ID is required")
@@ -108,6 +109,9 @@ class AssetSubCategoryApprovalLevelUtils:
             qs = AssetSubCategoryApprovalLevel.objects.filter(
                 sub_category=sub_category
             ).prefetch_related('signatories').order_by('level_number')
+
+            if search:
+                qs = qs.filter(name__icontains=search)
 
             paginator = Pagination()
             page      = paginator.paginate_queryset(qs, self.request)
