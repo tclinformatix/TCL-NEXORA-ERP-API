@@ -190,3 +190,59 @@ class PayrollPostingLeafChoiceTests(_LeafFixture):
                 self.assertRaisesMessage(ValidationError, 'more than one employee'):
             self._pay({'mode': 'PER_EMPLOYEE', 'leaf_assignments': {'D1': same, 'D2': same}})
         issue.assert_not_called()
+
+
+class AdvancePostingLeafChoiceTests(_LeafFixture):
+    """A salary advance cheque, alone or in a batch, is written on its chosen page."""
+
+    ISSUE = 'accounting.payroll_accounting.utils.payment_mechanism.issue_cheque'
+
+    def setUp(self):
+        super().setUp()
+        from accounting.models import Account
+        self.config.employee_advance = Account.objects.create(
+            company=self.company, code='1300', name='Employee Advance', account_type='ASSET',
+            normal_balance='DEBIT', created_by_user_type='SYSTEM',
+            updated_by_user_type='SYSTEM',
+        )
+        self.config.save()
+
+    def _item(self, pk, employee_id, leaf=None):
+        return {
+            'advance_disbursement_id': pk, 'employee_id': employee_id, 'amount': '100',
+            'disbursement_date': TODAY.isoformat(), 'payment_method': 'CHEQUE',
+            'erp_bank_account_id': str(self.bank_account.pk),
+            'cheque': {'cheque_book_id': str(self.cheque_book.pk),
+                       **({'cheque_leaf_id': str(leaf.pk)} if leaf else {})},
+        }
+
+    def _post(self, *items):
+        from accounting.payroll_accounting.utils import employee_advance_posting_service as svc
+        with mock.patch(self.ISSUE) as issue:
+            if len(items) == 1:
+                svc.post_employee_advance_disbursement(company=self.company, payload=items[0])
+            else:
+                svc.post_employee_advance_disbursement_batch(company=self.company, payload={
+                    'disbursement_date': TODAY.isoformat(), 'payment_method': 'CHEQUE',
+                    'erp_bank_account_id': str(self.bank_account.pk),
+                    'cheque': {'cheque_book_id': str(self.cheque_book.pk)},
+                    'items': list(items),
+                })
+        return [call.kwargs['cheque_leaf_id'] for call in issue.call_args_list]
+
+    def test_a_single_advance_gets_its_chosen_page(self):
+        self.assertEqual(self._post(self._item('a1', 'D1', self.leaves[2])),
+                         [str(self.leaves[2].pk)])
+
+    def test_no_choice_takes_the_next_free_page(self):
+        self.assertEqual(self._post(self._item('a1', 'D1')), [None])
+
+    def test_chosen_pages_are_written_before_automatic_ones(self):
+        self.assertEqual(
+            self._post(self._item('a1', 'D1'), self._item('a2', 'D2', self.leaves[0])),
+            [str(self.leaves[0].pk), None])
+
+    def test_one_page_chosen_twice_is_refused(self):
+        with self.assertRaisesMessage(ValidationError, 'more than one item'):
+            self._post(self._item('a1', 'D1', self.leaves[0]),
+                       self._item('a2', 'D2', self.leaves[0]))

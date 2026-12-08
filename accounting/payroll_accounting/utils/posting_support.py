@@ -237,7 +237,8 @@ def post_employee_control_disbursement(
           'erp_cost_center_id':  uuid|None,   # override; else derived from the employee
           'erp_project_id':      uuid|None,   # cheques need a project; else from the cost center
           'cheque': {'cheque_book_id', 'cheque_number', 'cheque_date',
-                     'payee_name', 'is_post_dated'},
+                     'payee_name', 'is_post_dated',
+                     'cheque_leaf_id'},       # the page to write on; None ⇒ next free
         }
 
     Returns ``(JournalEntry, amount)``. The entry is left SUBMITTED — see ``posting_common``.
@@ -395,6 +396,7 @@ def post_employee_control_disbursement(
             subsidiary_entity=subsidiary,
             cheque_book_id=cheque_config.get('cheque_book_id'),
             cheque_number=cheque_number,
+            cheque_leaf_id=cheque_config.get('cheque_leaf_id') or None,
             payee_name=(
                 cheque_config.get('payee_name')
                 or getattr(employee, 'employee_full_name', '') or employee_id
@@ -886,7 +888,8 @@ def post_employee_control_disbursement_batch(
               'reference':   str,
               'payment_method', 'erp_bank_account_id', 'erp_cash_account_id',
               'erp_cost_center_id', 'erp_project_id',
-              'cheque':      {'cheque_number', 'cheque_date', 'payee_name'},
+              'cheque':      {'cheque_number', 'cheque_date', 'payee_name',
+                              'cheque_leaf_id'},   # the page; None ⇒ next free
             }, ...
           ],
         }
@@ -1139,6 +1142,15 @@ def _post_control_batch_group(
             'label': f"{document_label} — {who}",
         })
 
+    chosen_pages = [
+        str(row['item_cheque']['cheque_leaf_id']) for row in prepared
+        if row['funding'].method == CHEQUE and row['item_cheque'].get('cheque_leaf_id')
+    ]
+    if len(chosen_pages) != len(set(chosen_pages)):
+        raise ValidationError(
+            "The same cheque page was chosen for more than one item in this batch. Each "
+            "cheque needs a page of its own.")
+
     total = assert_balanced(lines, f"{document_label} batch of {len(members)} item(s)")
 
     entry = post_entry_lines(
@@ -1178,7 +1190,9 @@ def _post_control_batch_group(
     instruments = {}
     bank_totals = OrderedDict()
 
-    for row in prepared:
+    # Chosen pages first, so a cheque taking the next free page cannot use one that another
+    # member of this batch was given by name.
+    for row in sorted(prepared, key=lambda r: not r['item_cheque'].get('cheque_leaf_id')):
         member, funding = row['member'], row['funding']
         if funding.method == CHEQUE:
             cheque = issue_cheque(
@@ -1194,6 +1208,7 @@ def _post_control_batch_group(
                     or batch_cheque.get('cheque_book_id')
                 ),
                 cheque_number=row['cheque_number'],
+                cheque_leaf_id=row['item_cheque'].get('cheque_leaf_id') or None,
                 payee_name=(
                     row['item_cheque'].get('payee_name')
                     or getattr(row['employee'], 'employee_full_name', '')
