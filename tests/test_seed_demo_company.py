@@ -1,0 +1,57 @@
+"""Staging's seeder: it breaks whenever a model it fills changes, and only staging would show it."""
+from unittest.mock import patch
+
+from django.core.management import call_command
+from django.core.management.base import CommandError
+from django.db.models import Sum
+from django.test import TestCase
+
+from accounting.models import JournalEntry, JournalLine
+from inventory_management.gl_reconciliation.utils.inventory_reconciliation_service import (
+    InventoryReconciliationService,
+)
+from procurement.purchase_order.models import PurchaseOrder
+from production.production_order.models import ProductionOrder
+from sales.sales_invoice.models import SalesInvoice
+from sales.sales_order.models import SalesOrder
+from snapshot.models import CompanyModelSnapShot, EmployeeModelSnapshot
+
+SEEDER = 'system_manager.management.commands.seed_demo_company'
+MODELS = (JournalEntry, PurchaseOrder, ProductionOrder, SalesOrder, SalesInvoice)
+
+
+class SeedDemoCompanyTest(TestCase):
+
+    def seed(self):
+        def without_hrm(name, *args, **kwargs):
+            if name != 'sync_from_hrm':
+                call_command(name, *args, **kwargs)
+
+        with patch(f'{SEEDER}.require_staging'), patch(f'{SEEDER}.call_command', without_hrm):
+            call_command('seed_demo_company', verbosity=0)
+
+    def test_refuses_anything_but_staging(self):
+        with self.assertRaisesMessage(CommandError, 'only runs on staging'):
+            call_command('seed_demo_company')
+
+    def test_seeds_twice_without_duplicates(self):
+        # What sync_from_hrm would bring.
+        company = CompanyModelSnapShot.objects.create(
+            reference_id='MTX', company_name='Meridian Textiles Limited', company_short_name='MTX')
+        for number in range(1000, 1010):
+            EmployeeModelSnapshot.objects.create(
+                employee_id=f'MTX{number}', company_reference_id='MTX', employee_full_name=f'Employee {number}',
+                employee_status='active')
+        self.seed()
+        counts = [model.objects.count() for model in MODELS]
+        self.assertTrue(all(counts), counts)
+
+        posted = JournalLine.objects.filter(entry__status='POSTED').aggregate(debit=Sum('debit'), credit=Sum('credit'))
+        self.assertTrue(posted['debit'])
+        self.assertEqual(posted['debit'], posted['credit'])
+        figures = InventoryReconciliationService().preview(company.pk)['figures']
+        self.assertTrue(figures['is_reconciled'], figures)
+        self.assertEqual(figures['subledger_drift'], 0)
+
+        self.seed()
+        self.assertEqual([model.objects.count() for model in MODELS], counts)
