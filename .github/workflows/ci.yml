@@ -1,0 +1,62 @@
+name: CI
+
+# On every pull request, and before every production deploy (deploy.yml).
+on:
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Checks and tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: nexora
+          POSTGRES_PASSWORD: ci
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7
+        ports: ['6379:6379']
+    env:
+      TZ: Asia/Dhaka
+      # Not secrets: they only ever sign requests inside this job.
+      SECRET_KEY: ci-only-0000000000000000000000000000000000000000000000000000
+      SERVICE_AUTH_SECRET: ci-only
+      PROJECT_ENVIRONMENT: true_test
+      SERVICE_NAME: erp_service
+      ALLOWED_SERVICES: '["hrm"]'
+      REDIS_SERVER_PORT: '6379'
+      TRUE_TEST_DATABASE_ENGINE: django.db.backends.postgresql
+      TRUE_TEST_DATABASE_NAME: erp
+      TRUE_TEST_DATABASE_USER: nexora
+      TRUE_TEST_DATABASE_PASSWORD: ci
+      TRUE_TEST_DATABASE_HOST: 127.0.0.1
+      TRUE_TEST_DATABASE_PORT: '5432'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python manage.py check
+      - name: Every model change has a migration
+        run: python manage.py makemigrations --check --dry-run
+      - name: Tests
+        # The exit code is the next step's to decide: it fails on any test that
+        # is not in tests/baseline_failures.txt.
+        run: python manage.py test $(python tests/run_labels.py) --noinput 2>&1 | tee test.log || true
+      - name: No new failures
+        run: python tests/check_baseline.py test.log
