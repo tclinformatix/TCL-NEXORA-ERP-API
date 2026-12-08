@@ -3,7 +3,7 @@ Masters — Project Types.
 
 Every project type configured for a company and how many projects are
 classified under each — mirrors ``ProjectTypeUtils.fetch_project_types``'s
-filters and company/location scoping exactly.
+filters and company scoping exactly.
 """
 
 from django.db.models import Count, Q
@@ -25,10 +25,9 @@ class ProjectTypeReport(BaseProjectReport):
 
         queryset = ProjectType.objects.filter(
             company__id=company.id,
-            project__project_location__in=self.ctx.user_locations,
         ).select_related('company').annotate(
             project_count=Count('project', distinct=True),
-        ).order_by('-created_at').distinct()
+        ).order_by('-created_at')
 
         if search:
             queryset = queryset.filter(

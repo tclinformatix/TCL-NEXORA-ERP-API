@@ -151,13 +151,16 @@ class MetadataBuilder:
             limit=20
         )
 
-    def add_location(self,key="location"):
+    def add_location(self,key="location",user_locations_only=False):
         from snapshot.models import LocationModelSnapshot
         self.require_company()
         company = CompanyModelSnapShot.objects.get(id=self.company_id)
+        queryset = LocationModelSnapshot.objects.filter(company_reference_id=company.reference_id)
+        if user_locations_only:
+            queryset = queryset.filter(pk__in=[location.pk for location in self.user_locations])
         self.add_queryset(
             key=key,
-            queryset=LocationModelSnapshot.objects.filter(company_reference_id=company.reference_id),
+            queryset=queryset,
             values=["id","location_name"],
             search=self.request.query_params.get("location_search"),
             search_fields=["id","location_name"],

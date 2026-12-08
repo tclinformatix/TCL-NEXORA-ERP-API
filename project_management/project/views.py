@@ -7,6 +7,7 @@ from django.db.models import ProtectedError
 from django.core.exceptions import ValidationError as DjangoValidationError
 
 from system_manager.error_flattener import flatten_error
+from system_manager.utils.query_filters import first_param
 from authentication.permissions import IsAuthenticated
 from authentication.user_handler import UserHandler
 from permission_manager.decorators import require_hrm_permission
@@ -49,8 +50,8 @@ class ProjectViewSet(viewsets.ViewSet):
         try:
             filters = {
                 'project_type': request.query_params.get('project_type'),
-                'location': request.query_params.get('location'),
-                'manager': request.query_params.get('manager'),
+                'location': first_param(request, 'location', 'location_id'),
+                'manager': first_param(request, 'manager', 'manager_id'),
                 'search': request.query_params.get('search'),
             }
             # Remove None values
@@ -138,7 +139,7 @@ class ProjectViewSet(viewsets.ViewSet):
                 {'error': f"Project not found with code: {pk}"},
                 status=STATUS.HTTP_404_NOT_FOUND
             )
-        except ValidationError as e:
+        except (ValidationError, DjangoValidationError) as e:
             msg = _flatten_django_validation_error(e)
             return Response(
                 {'error': f"Error validating project update request. {msg}"},
