@@ -16,6 +16,7 @@ from system_manager.utils.user_access_service_utils import UserAccessServiceUtil
 from system_manager.utils.system_manager_utils import SystemManager
 from system_manager.utils.pagination_utils import Pagination
 from system_manager.utils.metadata_builder import MetadataBuilder
+from system_manager.utils.company_scope import require_project_access
 import logging
 logger = logging.getLogger(__name__)
 
@@ -180,12 +181,10 @@ class ProjectUtils:
     def create_project(self, payload):
         """Create a new project"""
         try:
-            if not self.user_company:
-                raise ValidationError("Permission Denied: No Company Found")
-            SystemManager._check_user_company_permission(self.user_companies,self.user_company.pk)
             serializer = ProjectCreateSerializer(data=payload)
             serializer.is_valid(raise_exception=True)
             instance = serializer.save()
+            require_project_access(self.user_companies, instance)
             
             # Log audit action
             self.audit_logger.log_action(

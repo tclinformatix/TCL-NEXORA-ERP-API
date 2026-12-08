@@ -17,6 +17,7 @@ from procurement.purchase_order.serializers.requisition_raised_for_po_serializer
 from procurement.transaction_log.utils.transaction_log_utils import TransactionLogUtils
 from procurement.transaction_log.models import TransactionType
 from system_manager.utils.system_manager_utils import SystemManager
+from system_manager.utils.company_scope import require_project_access
 from requisition_management.models import Requisition,RequisitionLineItem
 from requisition_management.serializers.line_item_serializers import LineItemListSerializer
 from supplier_management.models import Supplier
@@ -249,7 +250,6 @@ class RequisitionRaisedForPOUtils:
             dict: Serialized RequisitionRaisedForPO detail data
         """
         try:
-            SystemManager._check_user_company_permission(self.user_companies,self.user_company.pk)
             requisition_id = payload.get('requisition_id')
             if not requisition_id:
                 raise ValidationError("Requisition ID is required.")
@@ -269,8 +269,7 @@ class RequisitionRaisedForPOUtils:
             except Requisition.DoesNotExist:
                 raise ValidationError(f"Requisition with ID {requisition_id} not found.")
 
-            if requisition.project.project_type.company != self.user_company:
-                raise ValidationError("Requisition does not belong to your company.")
+            require_project_access(self.user_companies, requisition.project)
 
             if requisition.requisition_status != 'APPROVED':
                 raise ValidationError(

@@ -20,7 +20,8 @@ from rest_framework.response import Response
 from rest_framework import status as STATUS
 
 from authentication.user_handler import UserHandler
-from snapshot.models import EmployeeModelSnapshot, CompanyModelSnapShot
+from snapshot.models import EmployeeModelSnapshot
+from system_manager.utils.company_scope import company_of_warehouse, document_company
 from system_manager.error_flattener import flatten_error
 
 from inventory_management.stock_management.models import WarehouseStockBalance, StockStatus
@@ -68,12 +69,6 @@ class PhysicalCountUtils:
             pass
         return None
 
-    def _get_company(self, employee):
-        if employee and employee.company_reference_id:
-            return CompanyModelSnapShot.objects.filter(
-                reference_id=employee.company_reference_id).first()
-        return None
-    
     def utility_information(self):
         try:
             information = {}
@@ -127,12 +122,9 @@ class PhysicalCountUtils:
         from inventory_management.models import Item
 
         employee = self._get_employee()
-        company = self._get_company(employee)
-        if not company:
-            return Response({'error': 'Could not resolve company for the current user.'},
-                            status=STATUS.HTTP_400_BAD_REQUEST)
         try:
             warehouse = Warehouse.objects.get(pk=payload['warehouse_id'])
+            company = document_company(self.request, company_of_warehouse(warehouse))
             items = [Item.objects.get(pk=ld['item_id']) for ld in payload.get('lines', [])]
             stock_error = unavailable_items_error(warehouse, items)
             if stock_error:

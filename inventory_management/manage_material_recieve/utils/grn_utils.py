@@ -40,6 +40,7 @@ from system_manager.utils.user_access_service_utils import UserAccessServiceUtil
 from django.db import models
 from django.db.models import Q
 from system_manager.utils.system_manager_utils import SystemManager
+from system_manager.utils.company_scope import require_project_access
 from snapshot.serializers import CompanyModelSnapshotListSerializer
 from procurement.purchase_order.models import PurchaseOrder,PurchaseOrderStatusChoices,PurchaseOrderLineItems
 from procurement.purchase_order.serializers.purchase_order_line_item_serializers import POLineItemSerializer
@@ -306,7 +307,6 @@ class GRNUtils:
         """
         from procurement.purchase_order.models import PurchaseOrder
 
-        SystemManager._check_user_company_permission(self.user_companies,self.user_company.id)
         po_id = payload.get('purchase_order_id')
         if not po_id:
             return Response({'error': 'purchase_order_id is required.'}, status=STATUS.HTTP_400_BAD_REQUEST)
@@ -317,6 +317,9 @@ class GRNUtils:
             po = PurchaseOrder.objects.select_related('supplier', 'purchaser').get(pk=po_id)
         except (PurchaseOrder.DoesNotExist, ValueError, TypeError):
             return Response({'error': 'Purchase Order not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
+        owner = GRNCreationService.resolve_po_company(po)
+        if owner is not None:
+            SystemManager._check_user_company_permission(self.user_companies, owner.pk)
 
         try:
             grn, line_errors = self._creation_service().create_po_grn(
@@ -367,8 +370,6 @@ class GRNUtils:
         """
         from requisition_management.models import Requisition
 
-        SystemManager._check_user_company_permission(self.user_companies, self.user_company.id)
-
         requisition_id = payload.get('requisition_id')
         if not requisition_id:
             return Response({'error': 'requisition_id is required.'}, status=STATUS.HTTP_400_BAD_REQUEST)
@@ -377,6 +378,7 @@ class GRNUtils:
             requisition = Requisition.objects.get(pk=requisition_id)
         except (Requisition.DoesNotExist, ValueError, TypeError):
             return Response({'error': 'Requisition not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
+        require_project_access(self.user_companies, requisition.project)
 
         try:
             grn, line_errors = self._creation_service().create_requisition_grn(

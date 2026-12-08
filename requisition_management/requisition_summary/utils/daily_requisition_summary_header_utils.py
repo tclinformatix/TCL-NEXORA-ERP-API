@@ -8,6 +8,7 @@ from audit.mixins import AuditLogMixin
 from audit.models import CRUDLog
 from audit.utils import _format_field_name, _format_change_display
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from system_manager.utils.company_scope import require_project_access
 from snapshot.serializers import CompanyModelSnapshotListSerializer
 from django.utils import timezone
 from ..models import DailyRequisitionSummaryHeader, DailyRequisitionSummaryLineItem, SummaryStatus
@@ -138,10 +139,10 @@ class DailyRequisitionSummaryHeaderUtils:
     @transaction.atomic
     def create_header(self):
         try:
-            SystemManager._check_user_company_permission(self.user_companies, self.user_company.pk)
             serializer = DailyRequisitionSummaryHeaderCreateSerializer(data=self.request.data)
             serializer.is_valid(raise_exception=True)
             instance = serializer.save()
+            require_project_access(self.user_companies, instance.project)
 
             self.audit_logger.log_action(request=self.request, action="CREATE", instance=instance)
             logger.info(

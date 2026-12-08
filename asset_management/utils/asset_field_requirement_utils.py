@@ -36,10 +36,7 @@ class AssetFieldRequirementUtils:
     def _get_user_company(self) -> CompanyModelSnapShot:
         """Get the user's company from request"""
         try:
-            company = self.user_access_service_utils.get_user_company[0]
-            if not company:
-                raise ValidationError("User company not found.")
-            return company
+            return self.user_access_service_utils.get_scoped_company()
         except CompanyModelSnapShot.DoesNotExist:
             raise ValidationError("Active company not found for user.")
         except Exception:
@@ -68,7 +65,7 @@ class AssetFieldRequirementUtils:
 
     def get_requirement(self, pk):
         from ..serializers.asset_field_requirement_serializer import AssetFieldRequirementDetailsSerializer
-        company = self._get_user_company()
+        company_ids = {company.id for company in self.user_companies}
         try:
             instance = AssetFieldRequirement.objects.select_related(
                 "category", "sub_category"
@@ -77,9 +74,9 @@ class AssetFieldRequirementUtils:
             raise ValidationError(f"Field requirement with id {pk} not found.")
 
         # Scope check
-        if instance.category and instance.category.company_id != company.id:
+        if instance.category and instance.category.company_id not in company_ids:
             raise ValidationError(f"Field requirement with id {pk} not found.")
-        if instance.sub_category and instance.sub_category.category.company_id != company.id:
+        if instance.sub_category and instance.sub_category.category.company_id not in company_ids:
             raise ValidationError(f"Field requirement with id {pk} not found.")
 
         return AssetFieldRequirementDetailsSerializer(instance).data

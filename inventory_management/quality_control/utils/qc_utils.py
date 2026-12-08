@@ -127,7 +127,6 @@ class QCUtils:
 
     @transaction.atomic
     def create_from_grn(self, payload):
-        SystemManager._check_user_company_permission(self.user_companies,self.user_company.id)
         employee = self._get_employee()
         grn_id = payload.get('grn_id')
         if not grn_id:
@@ -147,6 +146,10 @@ class QCUtils:
             ).get(pk=grn_id)
         except GoodsReceiptNote.DoesNotExist:
             return Response({'error': 'Goods Receipt Note not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
+        from inventory_management.manage_material_recieve.utils.grn_creation_service import GRNCreationService
+        owner = GRNCreationService.resolve_grn_company(grn)
+        if owner is not None:
+            SystemManager._check_user_company_permission(self.user_companies, owner.pk)
 
         try:
             qc = self._service.create_from_grn(grn, employee)

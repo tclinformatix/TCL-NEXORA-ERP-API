@@ -154,12 +154,9 @@ class RequisitionUtils:
             raise
         
     def _get_user_company(self):
-        """Get the user's company from request"""
+        """The company picked on the page, else the user's own"""
         try:
-            company = self.user_access_service_utils.get_user_company()[0]
-            if not company:
-                raise ValidationError("User company not found.")
-            return company
+            return self.user_access_service_utils.get_scoped_company()
         except CompanyModelSnapShot.DoesNotExist:
             raise ValidationError("Active company not found for user.")
         except Exception:
@@ -187,12 +184,15 @@ class RequisitionUtils:
         except Exception:
             raise
 
-    def _get_base_queryset(self):
-        """Get base queryset filtered by user's company"""
-        company = self._get_user_company()
+    def _get_base_queryset(self, any_company=False):
+        """
+        Requisitions of the company picked on the page; ``any_company`` covers all the user's
+        companies, for a lookup by id that names no company.
+        """
+        companies = self.user_access_service_utils.get_user_company()[1] if any_company else [self._get_user_company()]
         locations = self._get_user_locations()
         return Requisition.objects.filter(
-            project__project_type__company=company,
+            project__project_type__company__in=companies,
             project__project_location__in=locations
         ).select_related(
             'project', 'cost_center',
@@ -246,7 +246,7 @@ class RequisitionUtils:
             dict: Serialized requisition data with budget info
         """
         try:
-            requisition = self._get_base_queryset().get(id=requisition_id)
+            requisition = self._get_base_queryset(any_company=True).get(id=requisition_id)
             
             serializer = RequisitionDetailSerializer(requisition,context={'request':self.request})
             data = serializer.data
@@ -274,7 +274,7 @@ class RequisitionUtils:
             dict: Serialized requisition data
         """
         try:
-            requisition = self._get_base_queryset().get(requisition_no=requisition_no)
+            requisition = self._get_base_queryset(any_company=True).get(requisition_no=requisition_no)
             serializer = RequisitionDetailSerializer(requisition,context={'request':self.request})
             return serializer.data
             

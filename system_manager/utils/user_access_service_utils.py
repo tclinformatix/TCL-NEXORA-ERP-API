@@ -185,7 +185,7 @@ class UserAccessServiceUtils:
         if not company_id:
             data = getattr(self.request, 'data', None)
             if isinstance(data, dict):
-                company_id = data.get('company') or data.get('company_uuid')
+                company_id = data.get('company') or data.get('company_uuid') or data.get('company_id')
 
         user_company, allowed_companies = self.get_user_company()
 

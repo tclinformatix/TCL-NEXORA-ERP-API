@@ -15,6 +15,7 @@ from cost_center.models import CostCenter
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from snapshot.serializers import CompanyModelSnapshotListSerializer
 from system_manager.utils.system_manager_utils import SystemManager
+from system_manager.utils.company_scope import company_of_warehouse
 
 logger = logging.getLogger(__name__)
 
@@ -80,10 +81,12 @@ class WarehouseUtils:
 
     @transaction.atomic
     def create_warehouse(self, payload: dict):
-        SystemManager._check_user_company_permission(self.user_companies,self.user_company.pk)
         serializer = WarehouseCreateSerializer(data=payload)
         serializer.is_valid(raise_exception=True)
         instance = serializer.save()
+        owner = company_of_warehouse(instance)
+        if owner:
+            SystemManager._check_user_company_permission(self.user_companies, owner.pk)
 
         self.audit_logger.log_action(request=self.request, action='CREATE', instance=instance)
         return WarehouseListSerializer(

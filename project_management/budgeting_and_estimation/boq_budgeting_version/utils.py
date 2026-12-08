@@ -45,8 +45,8 @@ class BOQBudgetVersionUtils:
         """Fetch boq budget versions with optional filters"""
         try:
             queryset = BOQBudgetVersion.objects.select_related('budget_header','created_by').all().order_by('-pk')
-            company = self._get_user_company()
-            queryset = queryset.filter(budget_header__boq_header__project__project_type__company=company)
+            companies = self.user_access_service_utils.get_user_company()[1]
+            queryset = queryset.filter(budget_header__boq_header_line__boq_header__project__project_type__company__in=companies)
             if budget_header:
                 queryset = queryset.filter(budget_header=budget_header)
                  

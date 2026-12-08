@@ -11,6 +11,8 @@ from asset_management.models import Asset
 from accounting.asset_management.models import AssetDepreciationBook
 from permission_manager.decorators import require_hrm_permission
 
+from system_manager.utils.company_scope import company_accessible, user_companies
+
 logger = logging.getLogger(__name__)
 
 
@@ -25,24 +27,19 @@ def _flatten(e):
     return str(e)
 
 
-def _get_company(request):
-    from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
-    return UserAccessServiceUtils(request).get_user_company()[0]
-
-
-def _get_asset(asset_id, company):
+def _get_asset(asset_id, companies):
     try:
         return Asset.objects.select_related('category').get(
-            id=asset_id, company=company
+            id=asset_id, company__in=companies
         )
     except Asset.DoesNotExist:
         raise DjangoValidationError(f"Asset {asset_id} not found.")
 
 
-def _get_book(book_id, company):
+def _get_book(book_id, companies):
     try:
         return AssetDepreciationBook.objects.select_related('asset__category', 'asset__company').get(
-            id=book_id, asset__company=company
+            id=book_id, asset__company__in=companies
         )
     except AssetDepreciationBook.DoesNotExist:
         raise DjangoValidationError(f"Depreciation book {book_id} not found.")
@@ -83,9 +80,9 @@ class AssetEventViewSet(viewsets.ViewSet):
                vendor_subsidiary_entity_id?}
         """
         try:
-            company  = _get_company(request)
+            companies  = user_companies(request)
             payload  = request.data.copy()
-            asset    = _get_asset(payload.pop('asset_id'), company)
+            asset    = _get_asset(payload.pop('asset_id'), companies)
             period   = _get_period(payload.pop('period_id'))
             journal  = _get_journal(payload.pop('journal_id'))
 
@@ -105,8 +102,8 @@ class AssetEventViewSet(viewsets.ViewSet):
     @action(detail=True, methods=['GET'], url_path='get-acquisition', permission_classes=[IsAuthenticated])
     def get_acquisition(self, request, pk=None):
         try:
-            company = _get_company(request)
-            asset   = _get_asset(pk, company)
+            companies = user_companies(request)
+            asset   = _get_asset(pk, companies)
             from accounting.asset_management.serializers.event_serializers import AssetAcquisitionSerializer
             if not hasattr(asset, 'accounting_acquisition'):
                 return Response({'detail': 'No acquisition record found.'}, status=STATUS.HTTP_404_NOT_FOUND)
@@ -127,9 +124,9 @@ class AssetEventViewSet(viewsets.ViewSet):
                proceeds?, proceeds_account_id?, notes?, buyer_subsidiary_entity_id?}
         """
         try:
-            company = _get_company(request)
+            companies = user_companies(request)
             payload = request.data.copy()
-            asset   = _get_asset(payload.pop('asset_id'), company)
+            asset   = _get_asset(payload.pop('asset_id'), companies)
             period  = _get_period(payload.pop('period_id'))
             journal = _get_journal(payload.pop('journal_id'))
 
@@ -149,8 +146,8 @@ class AssetEventViewSet(viewsets.ViewSet):
     @action(detail=True, methods=['GET'], url_path='get-disposal', permission_classes=[IsAuthenticated])
     def get_disposal(self, request, pk=None):
         try:
-            company = _get_company(request)
-            asset   = _get_asset(pk, company)
+            companies = user_companies(request)
+            asset   = _get_asset(pk, companies)
             from accounting.asset_management.serializers.event_serializers import AssetDisposalSerializer
             if not hasattr(asset, 'accounting_disposal'):
                 return Response({'detail': 'No disposal record found.'}, status=STATUS.HTTP_404_NOT_FOUND)
@@ -171,10 +168,10 @@ class AssetEventViewSet(viewsets.ViewSet):
                revaluation_date, new_gross_value, reason}
         """
         try:
-            company = _get_company(request)
+            companies = user_companies(request)
             payload = request.data.copy()
-            asset   = _get_asset(payload.pop('asset_id'), company)
-            book    = _get_book(payload.pop('book_id'), company)
+            asset   = _get_asset(payload.pop('asset_id'), companies)
+            book    = _get_book(payload.pop('book_id'), companies)
             period  = _get_period(payload.pop('period_id'))
             journal = _get_journal(payload.pop('journal_id'))
 
@@ -194,8 +191,8 @@ class AssetEventViewSet(viewsets.ViewSet):
     @action(detail=True, methods=['GET'], url_path='get-revaluations', permission_classes=[IsAuthenticated])
     def get_revaluations(self, request, pk=None):
         try:
-            company = _get_company(request)
-            asset   = _get_asset(pk, company)
+            companies = user_companies(request)
+            asset   = _get_asset(pk, companies)
             from accounting.asset_management.serializers.event_serializers import AssetRevaluationSerializer
             return Response(AssetRevaluationSerializer(asset.accounting_revaluations.all(), many=True).data)
         except (ValidationError, DjangoValidationError) as e:
@@ -214,10 +211,10 @@ class AssetEventViewSet(viewsets.ViewSet):
                impairment_date, recoverable_amount, reason}
         """
         try:
-            company = _get_company(request)
+            companies = user_companies(request)
             payload = request.data.copy()
-            asset   = _get_asset(payload.pop('asset_id'), company)
-            book    = _get_book(payload.pop('book_id'), company)
+            asset   = _get_asset(payload.pop('asset_id'), companies)
+            book    = _get_book(payload.pop('book_id'), companies)
             period  = _get_period(payload.pop('period_id'))
             journal = _get_journal(payload.pop('journal_id'))
 
@@ -237,8 +234,8 @@ class AssetEventViewSet(viewsets.ViewSet):
     @action(detail=True, methods=['GET'], url_path='get-impairments', permission_classes=[IsAuthenticated])
     def get_impairments(self, request, pk=None):
         try:
-            company = _get_company(request)
-            asset   = _get_asset(pk, company)
+            companies = user_companies(request)
+            asset   = _get_asset(pk, companies)
             from accounting.asset_management.serializers.event_serializers import AssetImpairmentSerializer
             return Response(AssetImpairmentSerializer(asset.accounting_impairments.all(), many=True).data)
         except (ValidationError, DjangoValidationError) as e:
@@ -259,9 +256,9 @@ class AssetEventViewSet(viewsets.ViewSet):
                from_custodian_name?, to_custodian_name?, notes?}
         """
         try:
-            company = _get_company(request)
+            companies = user_companies(request)
             payload = request.data.copy()
-            asset   = _get_asset(payload.pop('asset_id'), company)
+            asset   = _get_asset(payload.pop('asset_id'), companies)
 
             from accounting.asset_management.utils.event_utils import AssetTransferService
             from accounting.asset_management.serializers.event_serializers import AssetTransferSerializer
@@ -279,8 +276,8 @@ class AssetEventViewSet(viewsets.ViewSet):
     @action(detail=True, methods=['GET'], url_path='get-transfers', permission_classes=[IsAuthenticated])
     def get_transfers(self, request, pk=None):
         try:
-            company = _get_company(request)
-            asset   = _get_asset(pk, company)
+            companies = user_companies(request)
+            asset   = _get_asset(pk, companies)
             from accounting.asset_management.serializers.event_serializers import AssetTransferSerializer
             return Response(AssetTransferSerializer(asset.accounting_transfers.order_by('-transfer_date'), many=True).data)
         except (ValidationError, DjangoValidationError) as e:
@@ -299,9 +296,9 @@ class AssetEventViewSet(viewsets.ViewSet):
                effective_from_period_id, reason, notes?}
         """
         try:
-            company = _get_company(request)
+            companies = user_companies(request)
             payload = request.data.copy()
-            book    = _get_book(payload.pop('book_id'), company)
+            book    = _get_book(payload.pop('book_id'), companies)
 
             from accounting.asset_management.utils.event_utils import AssetDepreciationRevisionService
             from accounting.asset_management.serializers.depreciation_serializers import AssetDepreciationRevisionSerializer
@@ -320,8 +317,8 @@ class AssetEventViewSet(viewsets.ViewSet):
     def get_revisions(self, request, pk=None):
         """pk is book_id here."""
         try:
-            company = _get_company(request)
-            book    = _get_book(pk, company)
+            companies = user_companies(request)
+            book    = _get_book(pk, companies)
             from accounting.asset_management.serializers.depreciation_serializers import AssetDepreciationRevisionSerializer
             return Response(AssetDepreciationRevisionSerializer(book.revisions.all(), many=True).data)
         except (ValidationError, DjangoValidationError) as e:
@@ -340,8 +337,9 @@ class AssetEventViewSet(viewsets.ViewSet):
         Body: {period_id, journal_id}
         """
         try:
-            company = _get_company(request)
             period  = _get_period(request.data.get('period_id'))
+            if not company_accessible(request, period.fiscal_year.company_id):
+                raise DjangoValidationError("You do not have access to this period's company.")
             journal = _get_journal(request.data.get('journal_id'))
 
             from accounting.asset_management.utils.posting_service import AssetDepreciationPostingService

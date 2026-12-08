@@ -41,20 +41,17 @@ class LineItemUtils:
     def _get_user_company(self):
         """Get the user's company from request"""
         try:
-            company = self.user_access_service_utils.get_user_company()[0]
-            if not company:
-                raise ValidationError("User company not found.")
-            return company
+            return self.user_access_service_utils.get_scoped_company()
         except CompanyModelSnapShot.DoesNotExist:
             raise ValidationError("Active company not found for user.")
         except Exception:
             raise
 
-    def _get_base_queryset(self):
-        """Get base queryset with related data"""
-        company = self._get_user_company()
+    def _get_base_queryset(self, any_company=False):
+        """Line items with related data; ``any_company`` as in RequisitionUtils."""
+        companies = self.user_access_service_utils.get_user_company()[1] if any_company else [self._get_user_company()]
         return RequisitionLineItem.objects.filter(
-            requisition__project__project_type__company=company
+            requisition__project__project_type__company__in=companies
         ).select_related(
             'requisition', 'requisition__project',
             'requisition_item', 'requisition_item__sub_category',
@@ -84,7 +81,7 @@ class LineItemUtils:
             queryset: Filtered line items
         """
         try:
-            queryset = self._get_base_queryset()
+            queryset = self._get_base_queryset(any_company=bool(requisition_id))
             
             # Filter by requisition if provided
             if requisition_id:
@@ -115,7 +112,7 @@ class LineItemUtils:
             dict: Serialized line item data with budget info
         """
         try:
-            line_item = self._get_base_queryset().get(id=line_item_id)
+            line_item = self._get_base_queryset(any_company=True).get(id=line_item_id)
             
             # Full budget check (includes planned_quantity in budget_info)
             budget_check = BudgetUtils.check_budget_for_requisition_item(line_item)
@@ -742,7 +739,7 @@ class LineItemUtils:
         """
         try:
             requisition = Requisition.objects.get(id=requisition_id)
-            line_items = self._get_base_queryset().filter(
+            line_items = self._get_base_queryset(any_company=True).filter(
                 requisition=requisition
             ).order_by('line_no')
             

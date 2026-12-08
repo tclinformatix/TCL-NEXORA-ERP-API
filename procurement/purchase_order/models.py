@@ -389,26 +389,12 @@ class PurchaseOrder(models.Model):
         Example: TCL-PO-260517-1, TCL-PO-260518-2, TCL-PO-260518-3
         """
         from django.utils import timezone
-        from snapshot.models import CompanyModelSnapShot
 
         date_str = timezone.now().strftime('%y%m%d')
 
-        # Resolve company short name via purchaser's linked company snapshot
-        company_short_name = 'TCL'  # safe fallback if snapshot is missing
-        company_ref_id = getattr(self.purchaser, 'company_reference_id', None)
-        if company_ref_id:
-            snapshot = (
-                CompanyModelSnapShot.objects
-                .filter(reference_id=company_ref_id)
-                .values('company_short_name', 'company_name')
-                .first()
-            )
-            if snapshot:
-                company_short_name = (
-                    snapshot['company_short_name']
-                    or snapshot['company_name']
-                    or 'TCL'
-                )
+        company_short_name = 'TCL'
+        if self.company_id:
+            company_short_name = self.company.company_short_name or self.company.company_name or 'TCL'
 
         po_prefix = f'{company_short_name}-PO-'
 

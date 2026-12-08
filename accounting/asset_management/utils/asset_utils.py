@@ -20,15 +20,12 @@ logger = logging.getLogger(__name__)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Internal helper: resolve company from request
+# Internal helper: companies the caller may act in
 # ─────────────────────────────────────────────────────────────────────────────
 
-def _get_company(request):
-    from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
-    company = UserAccessServiceUtils(request).get_user_company()[0]
-    if not company:
-        raise ValidationError("User company not found.")
-    return company
+def _get_companies(request):
+    from system_manager.utils.company_scope import user_companies
+    return user_companies(request)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -141,13 +138,13 @@ class DepreciationBookUtils:
 
     def __init__(self, request):
         self.request = request
-        self.company = _get_company(request)
+        self.companies = _get_companies(request)
 
     def _get_asset(self, asset_id: str):
         from asset_management.models import Asset
         try:
             return Asset.objects.select_related('category').get(
-                id=asset_id, company=self.company
+                id=asset_id, company__in=self.companies
             )
         except Asset.DoesNotExist:
             raise ValidationError(f"Asset {asset_id} not found.")
@@ -157,7 +154,7 @@ class DepreciationBookUtils:
         try:
             return AssetDepreciationBook.objects.select_related(
                 'asset__company', 'asset__category',
-            ).get(id=book_id, asset__company=self.company)
+            ).get(id=book_id, asset__company__in=self.companies)
         except AssetDepreciationBook.DoesNotExist:
             raise ValidationError(f"Depreciation book {book_id} not found.")
 

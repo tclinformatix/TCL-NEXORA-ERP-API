@@ -52,13 +52,12 @@ class VendorBillService:
 
     @staticmethod
     def _company_for_po(po):
-        from snapshot.models import CompanyModelSnapShot
-        purchaser = po.purchaser
-        if not purchaser:
-            return None
-        return CompanyModelSnapShot.objects.filter(
-            reference_id=purchaser.company_reference_id
-        ).first()
+        from inventory_management.manage_material_recieve.utils.grn_creation_service import GRNCreationService
+
+        # A receipt already in the books decides: the bill clears the GRNI it raised.
+        posted = po.goods_receipt_notes.filter(journal_entry__isnull=False).select_related(
+            'journal_entry__company').first()
+        return posted.journal_entry.company if posted else GRNCreationService.resolve_po_company(po)
 
     def _tolerance(self, company):
         from procurement.purchase_payable.models import ProcurementAccountingConfig

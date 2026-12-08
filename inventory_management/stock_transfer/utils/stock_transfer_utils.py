@@ -18,7 +18,8 @@ from rest_framework import status as STATUS
 
 from authentication.user_handler import UserHandler
 from audit.mixins import AuditLogMixin
-from snapshot.models import EmployeeModelSnapshot, CompanyModelSnapShot
+from snapshot.models import EmployeeModelSnapshot
+from system_manager.utils.company_scope import company_of_project, company_of_warehouse, document_company
 from system_manager.error_flattener import flatten_error
 
 from inventory_management.stock_transfer.models import (
@@ -67,13 +68,6 @@ class StockTransferUtils:
                 ).order_by('-created_at').first()
         except Exception:
             pass
-        return None
-
-    def _get_company(self, employee):
-        if employee and employee.company_reference_id:
-            return CompanyModelSnapShot.objects.filter(
-                reference_id=employee.company_reference_id
-            ).first()
         return None
 
     def _utility_information(self):
@@ -353,15 +347,15 @@ class StockTransferUtils:
         from inventory_management.models import Item
 
         employee = self._get_employee()
-        company = self._get_company(employee)
-        if not company:
-            return Response({'error': 'Could not resolve company for the current user.'},
-                            status=STATUS.HTTP_400_BAD_REQUEST)
         try:
+            source = Warehouse.objects.get(pk=payload['source_warehouse_id'])
+            destination = Warehouse.objects.get(pk=payload['destination_warehouse_id'])
+            company = document_company(
+                self.request, company_of_warehouse(source), company_of_warehouse(destination))
             transfer = StockTransfer(
                 company=company,
-                source_warehouse=Warehouse.objects.get(pk=payload['source_warehouse_id']),
-                destination_warehouse=Warehouse.objects.get(pk=payload['destination_warehouse_id']),
+                source_warehouse=source,
+                destination_warehouse=destination,
                 status=StockTransferStatus.DRAFT,
                 transfer_date=payload.get('transfer_date') or timezone.now().date(),
                 transferred_by=employee,
@@ -410,10 +404,6 @@ class StockTransferUtils:
         from requisition_management.models import Requisition
 
         employee = self._get_employee()
-        company = self._get_company(employee)
-        if not company:
-            return Response({'error': 'Could not resolve company for the current user.'},
-                            status=STATUS.HTTP_400_BAD_REQUEST)
         try:
             requisition = Requisition.objects.select_related(
                 'from_store', 'to_store',
@@ -436,6 +426,7 @@ class StockTransferUtils:
                     'is not applicable.'
                 )
 
+            company = document_company(self.request, company_of_project(requisition.project))
             transfer = StockTransfer(
                 company=company,
                 source_warehouse=requisition.from_store,
@@ -533,6 +524,13 @@ class StockTransferUtils:
             transfer.destination_warehouse_id = payload['destination_warehouse_id']
         transfer.last_updated_by = employee
         try:
+            moved = any(str(old_data.get(f)) != str(getattr(transfer, f'{f}_id'))
+                        for f in ('source_warehouse', 'destination_warehouse'))
+            if moved:
+                owners = [company_of_warehouse(w) for w in
+                          (transfer.source_warehouse, transfer.destination_warehouse)]
+                if any(owners):   # a store nobody owns leaves the company as it was
+                    transfer.company = document_company(self.request, *owners)
             transfer.save()
             new_data = StockTransferDetailSerializer(transfer,context={'request':self.request}).data
             changes = self.audit_logger._get_changes(new_data=new_data,old_data=old_data)

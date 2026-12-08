@@ -19,7 +19,8 @@ from rest_framework import status as STATUS
 from authentication.user_handler import UserHandler
 from audit.mixins import AuditLogMixin
 from inventory_management.opening_stock.serializers.opening_stock_serializers import OpeningStockLineSerializer
-from snapshot.models import EmployeeModelSnapshot, CompanyModelSnapShot
+from snapshot.models import EmployeeModelSnapshot
+from system_manager.utils.company_scope import company_of_warehouse, document_company
 from system_manager.error_flattener import flatten_error
 
 from inventory_management.opening_stock.models import (
@@ -70,12 +71,6 @@ class OpeningStockUtils:
                     employee_id=employee_id).order_by('-created_at').first()
         except Exception:
             pass
-        return None
-
-    def _get_company(self, employee):
-        if employee and employee.company_reference_id:
-            return CompanyModelSnapShot.objects.filter(
-                reference_id=employee.company_reference_id).first()
         return None
 
     def _utility_information(self):
@@ -173,14 +168,12 @@ class OpeningStockUtils:
         from inventory_management.models import Item
 
         employee = self._get_employee()
-        company = self._get_company(employee)
-        if not company:
-            return Response({'error': 'Could not resolve company for the current user.'},
-                            status=STATUS.HTTP_400_BAD_REQUEST)
         try:
+            warehouse = Warehouse.objects.get(pk=payload['warehouse_id'])
+            company = document_company(self.request, company_of_warehouse(warehouse))
             opening = OpeningStock(
                 company=company,
-                warehouse=Warehouse.objects.get(pk=payload['warehouse_id']),
+                warehouse=warehouse,
                 cost_center_id=payload.get('cost_center_id'),
                 equity_account_id=payload.get('equity_account_id'),
                 status=OpeningStockStatus.DRAFT,

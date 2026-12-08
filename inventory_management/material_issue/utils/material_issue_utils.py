@@ -19,7 +19,8 @@ from rest_framework import status as STATUS
 
 from authentication.user_handler import UserHandler
 from audit.mixins import AuditLogMixin
-from snapshot.models import EmployeeModelSnapshot, CompanyModelSnapShot
+from snapshot.models import EmployeeModelSnapshot
+from system_manager.utils.company_scope import company_of_project, company_of_warehouse, document_company
 from system_manager.error_flattener import flatten_error
 
 from inventory_management.material_issue.models import (
@@ -36,7 +37,7 @@ from inventory_management.stock_management.utils.batch_service import resolve_li
 from inventory_management.stock_management.utils.serial_service import validate_line_serials
 from snapshot.serializers import CompanyModelSnapshotListSerializer
 from inventory_management.models import Item,UnitOfMeasure, Batch
-from inventory_management.warehouse_management.models import BinLocation
+from inventory_management.warehouse_management.models import BinLocation, Warehouse
 from requisition_management.serializers.line_item_serializers import LineItemListSerializer
 from inventory_management.material_issue.serializers.material_issue_serializers import (
                 MaterialIssueDetailSerializer,MaterialIssueLineSerializer
@@ -76,13 +77,6 @@ class MaterialIssueUtils:
                 ).order_by('-created_at').first()
         except Exception:
             pass
-        return None
-
-    def _get_company(self, employee):
-        if employee and employee.company_reference_id:
-            return CompanyModelSnapShot.objects.filter(
-                reference_id=employee.company_reference_id
-            ).first()
         return None
 
     def _utility_information(self):
@@ -288,12 +282,10 @@ class MaterialIssueUtils:
         ones; this adds the company resolution, audit entry and status codes.
         """
         employee = self._get_employee()
-        company = self._get_company(employee)
-        if not company:
-            return Response({'error': 'Could not resolve company for the current user.'},
-                            status=STATUS.HTTP_400_BAD_REQUEST)
 
         try:
+            warehouse = Warehouse.objects.filter(pk=payload.get('warehouse_id')).first()
+            company = document_company(self.request, company_of_warehouse(warehouse))
             issue = self._service.create_freeform(company, employee, payload)
             AuditLogMixin().log_action(request=self.request, action='CREATE', instance=issue,
                                        operation='Material Issue created (DRAFT)')
@@ -308,12 +300,9 @@ class MaterialIssueUtils:
         from requisition_management.models import Requisition
 
         employee = self._get_employee()
-        company = self._get_company(employee)
-        if not company:
-            return Response({'error': 'Could not resolve company for the current user.'},
-                            status=STATUS.HTTP_400_BAD_REQUEST)
         try:
             requisition = Requisition.objects.get(pk=payload['requisition_id'])
+            company = document_company(self.request, company_of_project(requisition.project))
             issue = self._service.create_from_requisition(
                 requisition, company, employee,
                 issue_date=payload.get('issue_date'),
@@ -357,19 +346,17 @@ class MaterialIssueUtils:
 
     @transaction.atomic
     def create_from_grn(self, payload):
+        from inventory_management.manage_material_recieve.utils.grn_creation_service import GRNCreationService
         from inventory_management.manage_material_recieve.models import GoodsReceiptNote
         from inventory_management.material_issue.utils.material_issue_grn_service import (
             MaterialIssueGrnService,
         )
 
         employee = self._get_employee()
-        company = self._get_company(employee)
-        if not company:
-            return Response({'error': 'Could not resolve company for the current user.'},
-                            status=STATUS.HTTP_400_BAD_REQUEST)
         try:
             grn = GoodsReceiptNote.objects.select_related(
                 'warehouse', 'purchase_order').get(pk=payload['grn_id'])
+            company = document_company(self.request, GRNCreationService.resolve_grn_company(grn))
             issue = MaterialIssueGrnService().create_from_grn(
                 grn, company, employee,
                 lines=payload.get('lines') or [],

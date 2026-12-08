@@ -110,13 +110,6 @@ class JournalEntryLineUtils:
         except Exception:
             raise
     
-    def _get_company_name(self):
-        try:
-            company_id = self.request.user.company_reference_id
-            return CompanyModelSnapShot.objects.get(reference_id=company_id).company_name
-        except Exception:
-            raise
-    
     def _validate_subsidiary(self,account_code,subsidiary_code):
 
         try:
@@ -163,7 +156,7 @@ class JournalEntryLineUtils:
                                  top=Side(style='thin'), bottom=Side(style='thin'))
 
             # A. Company Name (Row 1)
-            company_name = self._get_company_name()
+            company_name = journal.company.company_name
             ws.merge_cells('A1:F1')
             title_cell = ws['A1']
             title_cell.value = company_name
@@ -281,9 +274,9 @@ class JournalEntryLineUtils:
             ws.protection.autoFilter = False
             ws.protection.enable()
 
-            self._create_reference_sheet(wb, "Ref - Accounts", Account, ["code", "name"])
-            self._create_reference_sheet(wb, "Ref - Cost Center", CostCenter, ["id", "cost_center_name"])
-            self._create_reference_sheet(wb, "Ref - Subsidiary Entity", SubsidiaryEntity, ["id", "entity_type"])
+            self._create_reference_sheet(wb, "Ref - Accounts", Account, ["code", "name"], journal.company)
+            self._create_reference_sheet(wb, "Ref - Cost Center", CostCenter, ["id", "cost_center_name"], journal.company)
+            self._create_reference_sheet(wb, "Ref - Subsidiary Entity", SubsidiaryEntity, ["id", "entity_type"], journal.company)
 
             # Save to Memory Buffer
             buffer = BytesIO()
@@ -307,7 +300,7 @@ class JournalEntryLineUtils:
             logger.error(f"Error generating template: {str(e)}")
             raise
 
-    def _create_reference_sheet(self, wb, sheet_title, model_class, fields):
+    def _create_reference_sheet(self, wb, sheet_title, model_class, fields, company):
 
         ws = wb.create_sheet(title=sheet_title)
         
@@ -321,11 +314,9 @@ class JournalEntryLineUtils:
 
         # Filter data by company if applicable
         qs = model_class.objects.all()
-        company_id = self.request.user.company_reference_id
-        location_id = self.request.user.location_reference_id
 
         if hasattr(model_class, 'company'):
-            qs = qs.filter(company__reference_id=company_id)
+            qs = qs.filter(company=company)
         if hasattr(model_class, 'is_active'):
              qs = qs.filter(is_active=True)
         # if hasattr(model_class,'cost_center_project'):

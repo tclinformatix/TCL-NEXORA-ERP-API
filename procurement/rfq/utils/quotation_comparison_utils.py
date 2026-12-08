@@ -30,6 +30,7 @@ from procurement.purchase_order.models import PurchaseOrder, PurchaseOrderLineIt
 from procurement.transaction_log.utils.transaction_log_utils import TransactionLogUtils
 from procurement.transaction_log.models import TransactionType
 from system_manager.utils.system_manager_utils import SystemManager
+from system_manager.utils.company_scope import company_of_project
 from snapshot.models import CompanyModelSnapShot
 from sync_consumer.utils import HRMServiceClient
 from django.db.models import Q
@@ -254,6 +255,15 @@ class QuotationComparisonUtils:
             ]
         }
 
+    @staticmethod
+    def _rfq_company(rfq):
+        """The company an RFQ buys for: its requisition's project company, else its PO's."""
+        from inventory_management.manage_material_recieve.utils.grn_creation_service import GRNCreationService
+
+        if rfq.raised_requisition_for_po_id:
+            return company_of_project(rfq.raised_requisition_for_po.requisition_no.project)
+        return GRNCreationService.resolve_po_company(rfq.po)
+
     # ── Create ────────────────────────────────────────────────────────────────────
 
     @transaction.atomic
@@ -268,7 +278,6 @@ class QuotationComparisonUtils:
 
         Side effect: Auto-creates one ComparisonLineAward per RFQLineItem (all null initially).
         """
-        SystemManager._check_user_company_permission(self.user_companies,self.user_company.pk)
         employee = self._get_employee_snapshot()
 
         rfq_id = payload.get('rfq_id')
@@ -284,6 +293,9 @@ class QuotationComparisonUtils:
             rfq = RequestForQuotation.objects.get(pk=rfq_id)
         except RequestForQuotation.DoesNotExist:
             return Response({'error': 'RFQ not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
+        owner = self._rfq_company(rfq)
+        if owner is not None and str(owner.pk) not in {str(c.pk) for c in self.user_companies}:
+            return Response({'error': 'You do not have access to this company.'}, status=STATUS.HTTP_400_BAD_REQUEST)
 
         if rfq.status != RFQStatus.PUBLISHED:
             return Response({
@@ -582,7 +594,7 @@ class QuotationComparisonUtils:
         else:
             engine = ERPSignatoryEngine.objects.get(
                 task_content_type=content_type,
-                company__reference_id=instance.created_by.company_reference_id,
+                company=self._rfq_company(instance.rfq),
             )
             ERPSignatoryApproval.create_approvals_for_task(instance, engine, {})
 
@@ -841,15 +853,15 @@ class QuotationComparisonUtils:
         """Create a new PurchaseOrder (DRAFT) from a supplier's group of CS line awards."""
         from procurement.purchase_order.utils.purchase_order_utils import _resolve_default_currency
 
-        purchase_currency, exchange_currency, _ = _resolve_default_currency(employee)
-        company = CompanyModelSnapShot.objects.get(reference_id=employee.company_reference_id)
+        company = QuotationComparisonUtils._rfq_company(rfq)
+        purchase_currency, exchange_currency, _ = _resolve_default_currency(company)
 
         po, created = PurchaseOrder.objects.get_or_create(
-            company=company,
             requisition=raised_for_po,
             source_rfq=rfq,
             supplier=supplier,
             defaults={
+                "company": company,
                 "purchaser": employee,
                 "purchase_currency": purchase_currency,
                 "exchange_currency": exchange_currency,

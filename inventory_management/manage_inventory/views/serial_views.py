@@ -1,6 +1,7 @@
 from rest_framework import viewsets, status as STATUS
 from rest_framework.decorators import action
 from rest_framework.response import Response
+from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework.exceptions import ValidationError
 from django.db.models import ProtectedError
 
@@ -8,7 +9,8 @@ from system_manager.error_flattener import flatten_error
 from authentication.permissions import IsAuthenticated
 from permission_manager.decorators import require_hrm_permission
 from ..utils.inventory_utils import InventoryUtils
-from ...models import SerialNumber
+from ...models import SerialNumber, Item
+from system_manager.utils.company_scope import document_company, scoped_get
 from audit.utils import get_object_audit_history, get_model_class_history, build_identifier_fields
 
 import logging
@@ -68,13 +70,14 @@ class SerialNumberViewSet(viewsets.ViewSet):
     def create_serial(self, request):
         """Create a new serial number"""
         try:
-            company = self.inventory_utils._get_company()
             data = request.data.copy()
+            item = Item.objects.filter(pk=data.get('item')).select_related('company').first()
+            company = document_company(request, item.company if item else None)
             data['company'] = str(company.id)
 
             result = self.inventory_utils.create_serial_number(data)
             return Response(result, status=STATUS.HTTP_201_CREATED)
-        except ValidationError as e:
+        except (ValidationError, DjangoValidationError) as e:
             msg = _flatten_django_validation_error(e)
             return Response({'error': f"Validation error: {msg}"}, status=STATUS.HTTP_400_BAD_REQUEST)
         except Exception as e:
@@ -89,14 +92,7 @@ class SerialNumberViewSet(viewsets.ViewSet):
     def update_serial(self, request, pk):
         """Update a serial number"""
         try:
-            serial = SerialNumber.objects.select_related('company').get(id=pk)
-            company = self.inventory_utils._get_company()
-
-            if serial.company != company:
-                return Response(
-                    {'error': "Serial number not found or does not belong to your company."},
-                    status=STATUS.HTTP_404_NOT_FOUND
-                )
+            serial = scoped_get(request, SerialNumber, id=pk)
 
             is_updated, message, data = self.inventory_utils.update_serial_number(
                 serial=serial,
@@ -122,14 +118,7 @@ class SerialNumberViewSet(viewsets.ViewSet):
     def delete_serial(self, request, pk):
         """Delete a serial number"""
         try:
-            serial = SerialNumber.objects.get(id=pk)
-            company = self.inventory_utils._get_company()
-
-            if serial.company != company:
-                return Response(
-                    {'error': "Serial number not found or does not belong to your company."},
-                    status=STATUS.HTTP_404_NOT_FOUND
-                )
+            serial = scoped_get(request, SerialNumber, id=pk)
 
             is_deleted, message = self.inventory_utils.delete_serial_number(serial)
 

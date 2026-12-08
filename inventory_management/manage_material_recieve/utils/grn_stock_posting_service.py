@@ -54,12 +54,9 @@ class GRNStockPostingService:
 
         Returns a list of created InventoryStockLedger instances.
         """
-        from snapshot.models import CompanyModelSnapShot
+        from inventory_management.manage_material_recieve.utils.grn_creation_service import GRNCreationService
 
-        purchaser = grn.purchase_order.purchaser
-        company = CompanyModelSnapShot.objects.filter(
-            reference_id=purchaser.company_reference_id
-        ).first() if purchaser else None
+        company = GRNCreationService.resolve_grn_company(grn)
 
         ledger_entries = []
 

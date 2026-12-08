@@ -43,22 +43,10 @@ class AssetUtils:
     def user_access_service_utils(self):
         return UserAccessServiceUtils(self.request)
         
-    def _get_user_company(self) -> CompanyModelSnapShot:
-        """Get the user's company from request"""
-        try:
-            company = self.user_access_service_utils.get_user_company[0]
-            if not company:
-                raise ValidationError("User company not found.")
-            return company
-        except CompanyModelSnapShot.DoesNotExist:
-            raise ValidationError("Active company not found for user.")
-        except Exception:
-            raise
-
-    def _get_queryset(self, company):
+    def _get_queryset(self, companies):
         return (
             Asset.objects
-            .filter(company=company)
+            .filter(company__in=companies)
             .select_related("category", "sub_category", "company", "current_location", "custodian", "project")
         )
 
@@ -516,9 +504,9 @@ class AssetUtils:
     def assign_asset(self, pk):
         with transaction.atomic():
             from django.utils import timezone
-            company = self._get_user_company()
+            companies = self.user_companies
             try:
-                instance = self._get_queryset(company).get(pk=pk)
+                instance = self._get_queryset(companies).get(pk=pk)
             except Asset.DoesNotExist:
                 raise ValidationError(f"Asset with id {pk} not found.")
 
@@ -552,9 +540,9 @@ class AssetUtils:
             return AssetAssignmentSerializer(assignment).data
     
     def list_assignments(self, pk):
-        company = self._get_user_company()
+        companies = self.user_companies
         try:
-            instance = self._get_queryset(company).get(pk=pk)
+            instance = self._get_queryset(companies).get(pk=pk)
         except Asset.DoesNotExist:
             raise ValidationError(f"Asset with id {pk} not found.")
 

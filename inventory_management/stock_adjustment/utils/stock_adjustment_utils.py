@@ -18,7 +18,8 @@ from rest_framework import status as STATUS
 
 from authentication.user_handler import UserHandler
 from audit.mixins import AuditLogMixin
-from snapshot.models import EmployeeModelSnapshot, CompanyModelSnapShot
+from snapshot.models import EmployeeModelSnapshot
+from system_manager.utils.company_scope import company_of_warehouse, document_company
 from system_manager.error_flattener import flatten_error
 
 from inventory_management.stock_adjustment.models import (
@@ -72,12 +73,6 @@ class StockAdjustmentUtils:
                     employee_id=employee_id).order_by('-created_at').first()
         except Exception:
             pass
-        return None
-
-    def _get_company(self, employee):
-        if employee and employee.company_reference_id:
-            return CompanyModelSnapShot.objects.filter(
-                reference_id=employee.company_reference_id).first()
         return None
 
     def _utility_information(self):
@@ -172,10 +167,6 @@ class StockAdjustmentUtils:
         from inventory_management.models import Item
 
         employee = self._get_employee()
-        company = self._get_company(employee)
-        if not company:
-            return Response({'error': 'Could not resolve company for the current user.'},
-                            status=STATUS.HTTP_400_BAD_REQUEST)
         reason_code = payload.get('reason_code')
         if not reason_code:
             return Response({'error': 'reason_code is required.'},
@@ -185,6 +176,7 @@ class StockAdjustmentUtils:
                             status=STATUS.HTTP_400_BAD_REQUEST)
         try:
             warehouse = Warehouse.objects.get(pk=payload['warehouse_id'])
+            company = document_company(self.request, company_of_warehouse(warehouse))
             items = [Item.objects.get(pk=ld['item_id']) for ld in payload.get('lines', [])]
             stock_error = unavailable_items_error(warehouse, items)
             if stock_error:
@@ -249,6 +241,12 @@ class StockAdjustmentUtils:
                     warehouse, [line.item for line in adjustment.line_items.select_related('item')])
                 if stock_error:
                     return Response({'error': stock_error}, status=STATUS.HTTP_400_BAD_REQUEST)
+                try:
+                    owner = company_of_warehouse(warehouse)
+                    if owner:   # a store nobody owns leaves the company as it was
+                        adjustment.company = document_company(self.request, owner)
+                except ValidationError as e:
+                    return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
         adjustment.last_updated_by = employee
         try:
             adjustment.save()

@@ -382,14 +382,12 @@ def _resolve_default_currency(company_snapshot=None):
     try:
         from accounting.models import CompanyAccountingConfig
         config = (
-            CompanyAccountingConfig.objects.filter(
-                company_reference_id=company_snapshot.reference_id
-            ).first()
+            CompanyAccountingConfig.objects.filter(company=company_snapshot).first()
             if company_snapshot
             else None
         )
-        if config and config.base_currency_id:
-            currency = Currency.objects.get(pk=config.base_currency_id)
+        if config and config.currency_id:
+            currency = config.currency
             return currency, currency, Decimal('1')
     except Exception:
         pass
@@ -669,7 +667,6 @@ class PurchaseOrderUtils:
 
     @transaction.atomic
     def create_po(self, payload):
-        SystemManager._check_user_company_permission(self.user_companies,self.user_company.pk)
         employee = self._get_employee_snapshot()
         creation_type = payload.get('po_creation_type','direct')
 
@@ -1285,7 +1282,7 @@ class PurchaseOrderUtils:
             else:
                 engine = ERPSignatoryEngine.objects.get(
                     task_content_type=content_type,
-                    company__reference_id=instance.purchaser.company_reference_id,
+                    company=instance.company,
                 )
                 ERPSignatoryApproval.create_approvals_for_task(instance, engine, {})
 

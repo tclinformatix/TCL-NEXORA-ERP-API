@@ -27,6 +27,7 @@ from django.utils.timezone import localtime, now
 from system_manager.utils.pagination_utils import Pagination
 from django.db.models import Q
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from system_manager.utils.company_scope import company_accessible
 from ...accounting_movement.utils.account_balance_utils import AccountBalanceUtils
 from ...reports.accounting_movement.utils.accounting_movement_report_journal_entry_utils import AccountingMovementJournalEntryReportUtils
 
@@ -154,10 +155,7 @@ class JournalEntryUtils:
         return {}
 
     def _get_company(self):
-        company = self.user_access_service_utils.get_user_company()[0]
-        if not company:
-            raise ValidationError("User company not found.")
-        return company
+        return self.user_access_service_utils.get_scoped_company()
 
 
     def _find_period_for_date(self, company, on_date, require_open=True):
@@ -188,12 +186,8 @@ class JournalEntryUtils:
         """
         period_key = JournalSequence.period_key(tx_date or None)
 
-        user_company = self.user_access_service_utils.get_user_company()[0]
-        if not user_company:
-            raise ValidationError("User company not found.")
-
-        if journal.company.id != getattr(user_company, "id", None):
-            raise ValidationError("voucher does not belong to the current user's company.")
+        if not company_accessible(self.request, journal.company_id):
+            raise ValidationError("You do not have access to this voucher's company.")
 
         prefix = journal.sequence_prefix
         seq = JournalSequence.objects.filter(journal=journal).first()

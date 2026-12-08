@@ -18,6 +18,7 @@ from system_manager.utils.pagination_utils import Pagination
 import logging
 from snapshot.serializers import CompanyModelSnapshotListSerializer
 from system_manager.utils.metadata_builder import MetadataBuilder
+from system_manager.utils.company_scope import require_project_access
 
 logger = logging.getLogger(__name__)
 
@@ -114,12 +115,10 @@ class ProjectWorkUtils:
     def create_project_work(self, payload):
         """Create a new project work"""
         try:
-            if not self.user_company:
-                raise ValidationError("Permission Denied: No Company Found")
-            SystemManager._check_user_company_permission(self.user_companies,self.user_company.pk)
             serializer = ProjectWorksCreateSerializer(data=payload)
             serializer.is_valid(raise_exception=True)
             instance = serializer.save()
+            require_project_access(self.user_companies, instance.project)
             
             # Log audit action
             self.audit_logger.log_action(

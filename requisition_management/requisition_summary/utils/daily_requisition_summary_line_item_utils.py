@@ -9,6 +9,7 @@ from audit.mixins import AuditLogMixin
 from audit.models import CRUDLog
 from audit.utils import _format_field_name, _format_change_display
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from system_manager.utils.company_scope import require_project_access
 from django.utils import timezone
 from ..models import DailyRequisitionSummaryLineItem, DailyRequisitionSummaryHeader, RequisitionSummaryHeader
 from snapshot.serializers import CompanyModelSnapshotListSerializer
@@ -262,12 +263,12 @@ class DailyRequisitionSummaryLineItemUtils:
     @transaction.atomic
     def create_line_item(self):
         try:
-            SystemManager._check_user_company_permission(self.user_companies,self.user_company.pk)
             serializer = DailyRequisitionSummaryLineItemCreateSerializer(
                 data=self.request.data
             )
             serializer.is_valid(raise_exception=True)
             instance = serializer.save(added_by=self._get_employee_snapshot())
+            require_project_access(self.user_companies, instance.summary_header.project)
             self._recalculate_header_totals(instance.summary_header)
 
             self.audit_logger.log_action(

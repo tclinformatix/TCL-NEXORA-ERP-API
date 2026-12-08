@@ -548,21 +548,8 @@ class GRNJournalPostingService:
             )
 
     def _get_company_snapshot(self, grn):
-        from snapshot.models import CompanyModelSnapShot
-        from inventory_management.manage_material_recieve.models import GoodsReceiptNoteSource
-        # Requisition-general receipts have no PO/purchaser; company comes from the
-        # requisition's project chain (a CompanyModelSnapShot).
-        if grn.source_type == GoodsReceiptNoteSource.REQUISITION_GENERAL:
-            try:
-                return grn.requisition.project.project_type.company
-            except AttributeError:
-                return None
-        purchaser = grn.purchase_order.purchaser
-        if not purchaser:
-            return None
-        return CompanyModelSnapShot.objects.filter(
-            reference_id=purchaser.company_reference_id
-        ).first()
+        from inventory_management.manage_material_recieve.utils.grn_creation_service import GRNCreationService
+        return GRNCreationService.resolve_grn_company(grn)
 
     def _resolve_cost_center(self, grn):
         """The cost center every voucher line carries — requisition's for both sources,

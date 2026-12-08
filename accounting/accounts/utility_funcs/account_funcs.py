@@ -395,10 +395,7 @@ class AccountUtils:
     def get_account_hierarchy(self, pk):
         """Get account with full hierarchy path"""
         try:
-            user_company = self.user_access_service_utils.get_user_company()[0]
-            if not user_company:
-                raise DRFValidationError("User company context is required")
-            instance = self.get_queryset().get(pk=pk, company=user_company)
+            instance = scoped_queryset(self.request, Account, self.get_queryset()).get(pk=pk)
             
             # Get the full path using model method
             hierarchy_data = {
@@ -425,10 +422,7 @@ class AccountUtils:
     def get_account_descendants(self, pk):
         """Get all descendants of an account"""
         try:
-            user_company = self.user_access_service_utils.get_user_company()[0]
-            if not user_company:
-                raise DRFValidationError("User company context is required")
-            instance = self.get_queryset().get(pk=pk, company=user_company)
+            instance = scoped_queryset(self.request, Account, self.get_queryset()).get(pk=pk)
             
             # Get descendants using model method
             descendants = instance.get_descendants()
@@ -449,9 +443,7 @@ class AccountUtils:
     def get_account_tree(self, filters=None):
         """Get complete chart of accounts tree structure"""
         try:
-            user_company = self.user_access_service_utils.get_user_company()[0]
-            if not user_company:
-                raise DRFValidationError("User company context is required")
+            user_company = self.user_access_service_utils.get_scoped_company()
             
             # Get all accounts for the company
             queryset = self.get_queryset().filter(company=user_company)
@@ -487,9 +479,7 @@ class AccountUtils:
     def get_account_tree_detailed(self, filters=None):
         """Get complete chart of accounts tree with detailed information"""
         try:
-            user_company = self.user_access_service_utils.get_user_company()[0]
-            if not user_company:
-                raise DRFValidationError("User company context is required")
+            user_company = self.user_access_service_utils.get_scoped_company()
             
             # Get all accounts for the company
             queryset = self.get_queryset().filter(company=user_company)
@@ -708,9 +698,7 @@ class AccountUtils:
     def get_mother_coa_accounts(self):
         """Get all mother COA accounts"""
         try:
-            user_company = self.user_access_service_utils.get_user_company()[0]
-            if not user_company:
-                raise DRFValidationError("User company context is required")
+            user_company = self.user_access_service_utils.get_scoped_company()
             
             queryset = self.get_queryset().filter(
                 company=user_company,
@@ -728,9 +716,7 @@ class AccountUtils:
     def get_coa_by_entity(self, entity_type, entity_id):
         """Get all accounts for a specific entity"""
         try:
-            user_company = self.user_access_service_utils.get_user_company()[0]
-            if not user_company:
-                raise DRFValidationError("User company context is required")
+            user_company = self.user_access_service_utils.get_scoped_company()
             
             queryset = self.get_queryset().filter(
                 company=user_company,

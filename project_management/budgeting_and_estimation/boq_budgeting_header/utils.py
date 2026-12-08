@@ -19,6 +19,7 @@ from sync_consumer.utils import HRMServiceClient
 from django.utils.timezone import localtime
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from system_manager.utils.pagination_utils import Pagination
+from system_manager.utils.company_scope import require_project_access
 from ...models import Project
 from ...serializers.project_serializers import ProjectListSerializer
 from ...boq_management.models import BOQHeader,BOQHeaderLineItem
@@ -151,13 +152,12 @@ class BOQBudgetingHeaderUtils:
     def create_boq_budgeting_header(self, payload):
         """Create a new boq budgeting header"""
         try:
-            if not self.user_company:
-                raise ValidationError("Permission Denied: No Company Found")
-            SystemManager._check_user_company_permission(self.user_companies,self.user_company.pk)
             payload['created_by'] = self.request.user
             serializer = BOQBudgetingHeaderCreateSerializer(data=payload)
             serializer.is_valid(raise_exception=True)
             instance = serializer.save()
+            if instance.boq_header_line:
+                require_project_access(self.user_companies, instance.boq_header_line.boq_header.project)
             self.create_boq_budget_version(payload,instance)
             
             # Log audit action

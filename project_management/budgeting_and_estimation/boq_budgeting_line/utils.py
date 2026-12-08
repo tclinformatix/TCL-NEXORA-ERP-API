@@ -18,6 +18,7 @@ from decimal import Decimal, InvalidOperation
 from inventory_management.models import Item,UnitOfMeasure,ItemCategory,ItemSubCategory
 from inventory_management.manage_inventory.serializers import ItemCategoryListSerializer,ItemSubCategoryListSerializer
 from system_manager.utils.system_manager_utils import SystemManager
+from system_manager.utils.company_scope import require_project_access
 from ...models import Project
 from ...boq_management.models import BOQHeader,BOQHeaderLineItem
 from ..models import BOQBudgetingHeader
@@ -435,12 +436,11 @@ class BOQBudgetingLineUtils:
     def create_boq_budgeting_line(self, payload):
         """Create a new boq budgeting line"""
         try:
-            if not self.user_company:
-                raise ValidationError("Permission Denied: No Company Found")
-            SystemManager._check_user_company_permission(self.user_companies,self.user_company.pk)
             serializer = BOQBudgetingLineCreateSerializer(data=payload)
             serializer.is_valid(raise_exception=True)
             instance = serializer.save()
+            if instance.boq_budgeting_header.boq_header_line:
+                require_project_access(self.user_companies, instance.boq_budgeting_header.boq_header_line.boq_header.project)
             
             # Log audit action
             self.audit_logger.log_action(
