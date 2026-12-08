@@ -34,13 +34,13 @@ jobs:
           command_timeout: 45m
           script: |
             set -eo pipefail
-            cd /root/app/nexora/staging/erp-api
+            cd /srv/nexora-staging/erp-api
             git fetch origin staging
             git reset --hard origin/staging
             venv/bin/pip install -r requirements.txt --quiet
             venv/bin/python manage.py check
             venv/bin/python manage.py migrate --noinput
-            systemctl restart nexora-staging-erp nexora-staging-erp-worker nexora-staging-erp-beat
+            sudo /usr/local/sbin/nexora-staging-ctl erp
             venv/bin/python manage.py register_sync_schedules
             venv/bin/python manage.py seed_demo_company
       - name: Tell the app's repository, which then tests against staging
