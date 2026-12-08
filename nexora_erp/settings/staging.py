@@ -2,8 +2,8 @@
 
 Staging shares a host with production, so the .env on the staging server uses the same
 variable names as production's (PROD_DATABASE_NAME, PROD_ALLOWED_HOSTS, ...) with staging
-values. That is one copied file away from running on production's data, and staging wipes
-and reseeds itself every night, so this module refuses to load unless the database and the
+values. That is one copied file away from running on production's data, and staging can be
+wiped and reseeded at any time, so this module refuses to load unless the database and the
 Redis index are staging's own.
 """
 from .prod import *

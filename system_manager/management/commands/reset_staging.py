@@ -3,7 +3,7 @@ Empty the staging database: drop every table, then migrate from nothing.
 
     python manage.py reset_staging --yes
 
-Runs nightly from deploy/staging/reset.sh, which reseeds afterwards. Refuses to run on
+Runs from HRM's deploy/staging/reset.sh, which reseeds afterwards. Refuses to run on
 anything but staging.
 """
 from django.core.cache import cache
@@ -26,6 +26,10 @@ class Command(BaseCommand):
         if not yes:
             raise CommandError('This deletes everything in the staging database. Add --yes.')
         with connection.cursor() as cursor:
+            # One at a time: all at once needs thousands of locks, from a pool that
+            # every database on the server shares, production's included.
+            for table in connection.introspection.table_names(cursor):
+                cursor.execute(f'DROP TABLE IF EXISTS {connection.ops.quote_name(table)} CASCADE')
             cursor.execute('DROP SCHEMA public CASCADE')
             cursor.execute('CREATE SCHEMA public')
         connection.close()
