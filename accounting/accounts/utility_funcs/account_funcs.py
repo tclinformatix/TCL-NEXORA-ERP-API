@@ -21,6 +21,7 @@ from system_manager.utils.system_manager_utils import SystemManager
 from audit.utils import _format_field_name,_format_change_display
 from django.utils.timezone import localtime
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from system_manager.utils.company_scope import scoped_queryset
 from project_management.models import Project
 from cost_center.models import CostCenter
 
@@ -222,16 +223,16 @@ class AccountUtils:
     def create_account(self,request):
         """Create new account"""
         try:
-            user_company = self.user_access_service_utils.get_user_company()[0]
-            if not user_company:
-                raise DRFValidationError("User company context is required")
+            # The company picked on the page, checked against the user's access;
+            # falls back to the user's own company when none is sent.
+            company = self.user_access_service_utils.get_scoped_company()
             
             data = request.data.copy()
             data['account_type'] = data['account_type'].upper()
             
             serializer = AccountCreateUpdateSerializer(
                 data=data, 
-                context={'company': user_company, 'request': self.request}
+                context={'company': company, 'request': self.request}
             )
             serializer.is_valid(raise_exception=True)
             
@@ -240,7 +241,7 @@ class AccountUtils:
             
             # Prepare save kwargs
             save_kwargs = {
-                'company': user_company,
+                'company': company,
                 'created_by_user_type': user_data['user_type'],
                 'created_by_user_display_name': user_data['display_name'],
                 'updated_by_user_type': user_data['user_type'],
@@ -276,10 +277,7 @@ class AccountUtils:
     def update_account(self, pk,request):
         """Update existing account"""
         try:
-            user_company = self.user_access_service_utils.get_user_company()[0]
-            if not user_company:
-                raise DRFValidationError("User company context is required")
-            instance = self.get_queryset().get(pk=pk, company=user_company)
+            instance = scoped_queryset(self.request, Account, self.get_queryset()).get(pk=pk)
             old_data = AccountDetailSerializer(instance).data
 
             # Partial update: account_type is optional (renaming an account sends only the name).
@@ -291,7 +289,7 @@ class AccountUtils:
                 instance,
                 data=data,
                 partial=True,
-                context={'company': user_company, 'request': self.request}
+                context={'company': instance.company, 'request': self.request}
             )
             serializer.is_valid(raise_exception=True)
             # Get user tracking data
@@ -363,10 +361,7 @@ class AccountUtils:
         """Delete account with safety checks"""
         with transaction.atomic():
             try:
-                user_company = self.user_access_service_utils.get_user_company()[0]
-                if not user_company:
-                    raise DRFValidationError("User company context is required")
-                instance = self.get_queryset().get(pk=pk, company=user_company)
+                instance = scoped_queryset(self.request, Account, self.get_queryset()).get(pk=pk)
                 
                 # Check if account can be deleted
                 can_delete, message = instance.can_be_deleted()
