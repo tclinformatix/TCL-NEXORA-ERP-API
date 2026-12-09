@@ -7,6 +7,8 @@ from django.db.models import Sum
 from django.test import TestCase
 
 from accounting.models import JournalEntry, JournalLine
+from accounting.payment_management.models import Payment
+from accounting.receipt_management.models import Receipt
 from inventory_management.gl_reconciliation.utils.inventory_reconciliation_service import (
     InventoryReconciliationService,
 )
@@ -14,6 +16,7 @@ from inventory_management.material_issue.models import MaterialIssue
 from inventory_management.stock_adjustment.models import StockAdjustment
 from inventory_management.stock_transfer.models import StockTransfer
 from procurement.purchase_order.models import PurchaseOrder
+from procurement.vendor_bill.models import VendorBill
 from production.production_order.models import ProductionOrder
 from project_management.boq_management.models import BOQHeaderLineItem
 from requisition_management.models import Requisition
@@ -23,7 +26,7 @@ from snapshot.models import CompanyModelSnapShot, EmployeeModelSnapshot
 
 SEEDER = 'system_manager.management.commands.seed_demo_company'
 MODELS = (JournalEntry, PurchaseOrder, ProductionOrder, SalesOrder, SalesInvoice, BOQHeaderLineItem, Requisition,
-          StockTransfer, MaterialIssue, StockAdjustment)
+          StockTransfer, MaterialIssue, StockAdjustment, VendorBill, Payment, Receipt)
 
 
 class SeedDemoCompanyTest(TestCase):

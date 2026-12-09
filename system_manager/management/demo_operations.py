@@ -17,10 +17,15 @@ from django.utils import timezone
 from accounting.journal.posting_engine import PostingEngine
 import accounting.journal.serializers  # noqa: F401  first: it and the next import each other
 from accounting.journal.util_funcs.journal_entry_utils import JournalEntryUtils
+from accounting.bank_management.models import BankAccount
 from accounting.models import Account, CompanyAccountingConfig, Currency, Journal, JournalEntry
+from accounting.payment_management.utils.payment_service import PaymentService
+from accounting.receipt_management.models import Receipt
+from accounting.receipt_management.utils.receipt_service import ReceiptService
 from accounting.tax_management.models import TaxCode, TaxType
 from cost_center.models import CostCenter
 from customer_management.models import Customer, CustomerAddress, PaymentTerm
+from customer_management.utils.customer_ledger import customer_entity
 from inventory_management.gl_reconciliation.utils.control_account_registry import ControlAccountRegistry
 from inventory_management.manage_material_recieve.models import (
     GoodsReceiptNote, GoodsReceiptNoteLineItem, GoodsReceiptNoteStatus,
@@ -40,7 +45,10 @@ from inventory_management.stock_adjustment.utils.stock_adjustment_service import
 from inventory_management.stock_transfer.models import StockTransfer, StockTransferLineItem, StockTransferStatus
 from inventory_management.stock_transfer.utils.stock_transfer_service import StockTransferService
 from inventory_management.warehouse_management.models import Warehouse
+from procurement.purchase_payable.models import ProcurementAccountingConfig
 from procurement.purchase_order.models import PurchaseOrder, PurchaseOrderLineItems, PurchaseOrderStatusChoices
+from procurement.vendor_bill.models import VendorBill
+from procurement.vendor_bill.utils.vendor_bill_service import VendorBillService
 from production.bom.models import BillOfMaterial, BOMComponent, BOMStatus, IssueMethod
 from production.execution.models import IssueKind
 from production.execution.utils import issue_service, log_service, receipt_service
@@ -59,6 +67,7 @@ from sales.delivery.utils import delivery_service
 from sales.pricing.models import PriceList, PriceListLine, PriceListStatus
 from sales.quotation.models import LostReason, Quotation
 from sales.quotation.utils import quotation_service
+from sales.receivables.utils import settlement_service
 from sales.sales_invoice.models import SalesInvoice
 from sales.sales_invoice.utils import invoice_service
 from sales.sales_order.models import SalesOrder, SalesOrderStatus
@@ -66,12 +75,21 @@ from sales.sales_order.utils import sales_order_service
 from sales.sales_return.utils import return_service
 from sales.sales_setup.models import SalesAccountingConfig
 from supplier_management.models import Supplier
+from system_manager.signatory_layer.models import ERPSignatoryApproval, ERPSignatoryEngine
 
 
 @contextmanager
 def approved_by(module, employee):
     """Submit and approve inside this: nobody is asked, and `employee` is the one who approved."""
     with patch(f'{module}.submit_for_signatory'), patch(f'{module}.final_approver', return_value=employee):
+        yield
+
+
+@contextmanager
+def signed_off(employee):
+    """For documents that look their signatories up themselves: no chain is made, and `employee` signed last."""
+    with patch.object(ERPSignatoryEngine.objects, 'get'), patch.object(ERPSignatoryApproval, 'create_approvals_for_task'), \
+            patch.object(ERPSignatoryApproval, 'get_final_approver', return_value=SimpleNamespace(action_by=employee)):
         yield
 
 
@@ -84,7 +102,8 @@ class OperationsData:
                            (self.production, ProductionOrder.objects.filter(company=self.company)),
                            (self.sales, Quotation.objects.filter(company=self.company)),
                            (self.site_supply, Requisition.objects.filter(project=self.project)),
-                           (self.stock_moves, StockAdjustment.objects.filter(company=self.company))):
+                           (self.stock_moves, StockAdjustment.objects.filter(company=self.company)),
+                           (self.finance, VendorBill.objects.filter(company=self.company))):
             if not done.exists():
                 with transaction.atomic():
                     before = set(JournalEntry.objects.values_list('pk', flat=True))
@@ -207,6 +226,13 @@ class OperationsData:
             'scrap_loss_account': acc('4460', 'Scrap Loss', 'EXPENDITURE', 'DEBIT'),
             'default_plant_warehouse': self.plant, 'default_cost_center': self.plant_center})
 
+        # seed_bank_treasury_demo fills only what a payment needs; a vendor bill needs these too.
+        ProcurementAccountingConfig.objects.filter(company=c, purchase_price_variance_account=None).update(
+            purchase_price_variance_account=acc('4480', 'Purchase Price Variance', 'EXPENDITURE', 'DEBIT'))
+        ProcurementAccountingConfig.objects.filter(company=c, input_vat_account=None).update(
+            input_vat_account=acc('1180', 'Input VAT', 'ASSET', 'DEBIT'))
+        ProcurementAccountingConfig.objects.filter(company=c, ait_payable_account=None).update(
+            ait_payable_account=acc('2320', 'AIT Payable', 'LIABILITY', 'CREDIT'))
         vat, _ = TaxCode.objects.get_or_create(company=c, code='VAT15', defaults={
             'name': 'VAT 15%', 'tax_type': TaxType.VAT_OUTPUT, 'rate': D('15'), 'gl_account': output_vat})
         self.net30, _ = PaymentTerm.objects.get_or_create(company=c, code='N30', defaults={
@@ -363,9 +389,7 @@ class OperationsData:
         if approve:
             Requisition.objects.filter(pk=requisition.pk).update(
                 requisition_status='SUBMITTED', submitted_by=self.clerk, submitted_at=timezone.now())
-            with patch('requisition_management.utils.requisition_utils.ERPSignatoryApproval.get_final_approver',
-                       return_value=SimpleNamespace(action_by=self.boss)), \
-                    patch.object(RequisitionUtils, '_notify_submitter'):
+            with signed_off(self.boss), patch.object(RequisitionUtils, '_notify_submitter'):
                 RequisitionUtils.post_approval_logic(requisition.pk)
         return Requisition.objects.get(pk=requisition.pk)
 
@@ -414,6 +438,62 @@ class OperationsData:
         if approve:
             StockAdjustmentService._validate_reason_direction(adjustment)
             StockAdjustmentService()._execute_adjustment_cascade(adjustment, self.boss)
+
+    # ------------------------------------------------------------------ money
+    def finance(self):
+        """Supplier bills, two of them paid, one in part; a customer's invoice collected and another's advance."""
+        c = self.company
+        self.bank = BankAccount.objects.filter(bank__company=c).first() or BankAccount.objects.get(company=c)
+        cement = self.bill('MTX-PO-005', 'MBS-2611')
+        rebar = self.bill('MTX-PO-006', 'MBS-2648')
+        self.bill('MTX-PO-004', 'TA-0412', post=False)
+        self.pay(self.suppliers[2], [(cement, cement.total_payable), (rebar, D('1000000'))])
+
+        city, harbour = self.customers[2], self.customers[0]
+        invoice = SalesInvoice.objects.get(customer=city, status='POSTED')
+        owed = settlement_service.find_item(city, 'invoice', invoice.pk)
+        settlement_service.allocate(city, owed, self.collect(city, owed.open), owed.open, self.clerk)
+        self.collect(harbour, D('250000'), kind='ADVANCE')
+
+    def bill(self, po_no, invoice_no, post=True):
+        service = VendorBillService()
+        po = PurchaseOrder.objects.get(po_no=po_no)
+        bill = service.create_bill({
+            'purchase_order': po.pk, 'supplier_invoice_no': invoice_no, 'supplier_invoice_date': self.today,
+            'supplier_invoice_received_date': self.today,
+            'line_items': [{'grn_line': line.pk, 'billed_quantity': available}
+                           for line, available in service.list_billable_grn_lines(purchase_order_id=po.pk)]},
+            self.clerk)
+        if post:
+            with signed_off(self.boss):
+                service.submit_for_approval(bill, self.clerk)
+                VendorBillService.post_approval_logic(bill.pk)
+        return VendorBill.objects.get(pk=bill.pk)
+
+    def pay(self, supplier, bills):
+        service = PaymentService()
+        payment = service.create_payment({
+            'payment_type': 'VENDOR', 'supplier': supplier.pk, 'bank_account': self.bank.pk,
+            'amount': sum(amount for _, amount in bills), 'payment_date': self.today, 'payment_method': 'EFT',
+            'narration': 'Cement and rebar for the factory extension.',
+            'allocations': [{'vendor_bill': bill.pk, 'allocated_amount': amount} for bill, amount in bills]},
+            self.clerk)
+        service.submit(payment, self.clerk)
+        service.approve(payment, self.boss)
+        service.release(payment, self.boss)
+        service.post(payment, self.boss)
+
+    def collect(self, customer, amount, kind='CUSTOMER'):
+        service = ReceiptService()
+        receipt = service.create_receipt({
+            'receipt_type': kind, 'payer_subsidiary_entity': customer_entity(customer).pk,
+            'payer_name': customer.customer_name, 'bank_account': self.bank.pk, 'amount': amount,
+            'ar_account': SalesAccountingConfig.objects.get(company=self.company).ar_account_id,
+            'receipt_date': self.today, 'receipt_method': 'EFT'}, self.clerk)
+        service.submit(receipt, self.clerk)
+        service.approve(receipt, self.boss)
+        service.post(receipt, self.boss)
+        return Receipt.objects.get(pk=receipt.pk)
 
     # ------------------------------------------------------------------ making
     def production(self):
