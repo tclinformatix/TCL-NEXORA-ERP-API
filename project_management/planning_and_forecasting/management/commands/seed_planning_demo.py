@@ -919,8 +919,9 @@ class Command(BaseCommand):
                   entry_date=today,
                   defaults=dict(cost_center=cost_center, amount_base=relieved,
                                 status='RELIEVED', created_by=self.emp))
-        self._get(M.WIPBalance, company=c, project=p, cost_center=cost_center,
-                  defaults=dict(capitalized_base=capitalised, relieved_base=relieved))
+        # Its own row: material issues add more for the same cost center, one per budget line.
+        self._get(M.WIPBalance, company=c, project=p, cost_center=cost_center, item_category=None,
+                  boq_budgeting_line=None, defaults=dict(capitalized_base=capitalised, relieved_base=relieved))
 
     # ================= Phase 8/9 — dashboard + reports ====================
     def seed_dashboard(self):

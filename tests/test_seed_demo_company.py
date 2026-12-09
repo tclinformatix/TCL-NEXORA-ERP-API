@@ -10,14 +10,20 @@ from accounting.models import JournalEntry, JournalLine
 from inventory_management.gl_reconciliation.utils.inventory_reconciliation_service import (
     InventoryReconciliationService,
 )
+from inventory_management.material_issue.models import MaterialIssue
+from inventory_management.stock_adjustment.models import StockAdjustment
+from inventory_management.stock_transfer.models import StockTransfer
 from procurement.purchase_order.models import PurchaseOrder
 from production.production_order.models import ProductionOrder
+from project_management.boq_management.models import BOQHeaderLineItem
+from requisition_management.models import Requisition
 from sales.sales_invoice.models import SalesInvoice
 from sales.sales_order.models import SalesOrder
 from snapshot.models import CompanyModelSnapShot, EmployeeModelSnapshot
 
 SEEDER = 'system_manager.management.commands.seed_demo_company'
-MODELS = (JournalEntry, PurchaseOrder, ProductionOrder, SalesOrder, SalesInvoice)
+MODELS = (JournalEntry, PurchaseOrder, ProductionOrder, SalesOrder, SalesInvoice, BOQHeaderLineItem, Requisition,
+          StockTransfer, MaterialIssue, StockAdjustment)
 
 
 class SeedDemoCompanyTest(TestCase):

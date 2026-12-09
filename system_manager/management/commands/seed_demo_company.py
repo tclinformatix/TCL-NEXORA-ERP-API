@@ -4,9 +4,9 @@ Seed staging's ERP for the fictional Meridian company.
     python manage.py seed_demo_company
 
 HRM's seed_demo_company must have run, and HRM must be up: the company and its people are
-fetched from it, as in production. Adds a project with planning data, a chart of accounts,
-a bank account with cheques, a supplier and a payable; then buying, stock,
-production and sales (management/demo_operations.py). Safe to re-run; refuses to run on
+fetched from it, as in production. Adds a chart of accounts, a bank account with cheques, a
+supplier and a payable; a project with its BOQ, budget and planning data; then buying, stock,
+production, sales and the project site's supplies (management/demo_operations.py). Safe to re-run; refuses to run on
 anything but staging.
 """
 from django.core.management import call_command
@@ -36,13 +36,14 @@ class Command(OperationsData, BaseCommand):
 
         call_command('seed_bank_treasury_demo', company=company.reference_id)
         kind, _ = ProjectType.objects.get_or_create(company=company, type_name='Construction')
-        Project.objects.get_or_create(project_code=PROJECT, defaults={
+        self.project, _ = Project.objects.get_or_create(project_code=PROJECT, defaults={
             'project_type': kind, 'project_name': 'Gazipur Factory Extension', 'short_name': 'GFE',
             'project_value': 50000000})
-        call_command('seed_planning_demo', project=PROJECT)
-
         self.company, self.today = company, timezone.localdate()
         self.clerk = EmployeeModelSnapshot.objects.get(employee_id='MTX1003')  # accounts manager
         self.boss = EmployeeModelSnapshot.objects.get(employee_id='MTX1000')   # managing director
+        self.masters()
+        self.boq()
+        call_command('seed_planning_demo', project=PROJECT)
         self.operations()
         self.stdout.write(self.style.SUCCESS(f'{COMPANY} seeded.'))
