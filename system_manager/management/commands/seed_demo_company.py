@@ -6,7 +6,8 @@ Seed staging's ERP for the fictional Meridian company.
 HRM's seed_demo_company must have run, and HRM must be up: the company and its people are
 fetched from it, as in production. Adds a chart of accounts, a bank account with cheques, a
 supplier and a payable; a project with its BOQ, budget and planning data; then buying, stock,
-production, sales and the project site's supplies (management/demo_operations.py). Safe to re-run; refuses to run on
+production, sales, the project site's supplies, supplier bills and payments, customer collections
+and the asset register (management/demo_operations.py). Safe to re-run; refuses to run on
 anything but staging.
 """
 from django.core.management import call_command

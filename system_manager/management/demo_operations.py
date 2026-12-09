@@ -1,5 +1,5 @@
 """
-Staging's demo data for buying, stock, production and sales.
+Staging's demo data for buying, stock, production, sales, the project site, money and assets.
 
 Mixed into seed_demo_company, which checks first that this is staging. Documents go through
 the app's own services, so stock, vouchers and balances agree. They need an approver: staging
@@ -23,6 +23,7 @@ from accounting.payment_management.utils.payment_service import PaymentService
 from accounting.receipt_management.models import Receipt
 from accounting.receipt_management.utils.receipt_service import ReceiptService
 from accounting.tax_management.models import TaxCode, TaxType
+from asset_management.models import Asset, AssetCategory, AssetCategoryType, AssetSubCategory
 from cost_center.models import CostCenter
 from customer_management.models import Customer, CustomerAddress, PaymentTerm
 from customer_management.utils.customer_ledger import customer_entity
@@ -103,7 +104,8 @@ class OperationsData:
                            (self.sales, Quotation.objects.filter(company=self.company)),
                            (self.site_supply, Requisition.objects.filter(project=self.project)),
                            (self.stock_moves, StockAdjustment.objects.filter(company=self.company)),
-                           (self.finance, VendorBill.objects.filter(company=self.company))):
+                           (self.finance, VendorBill.objects.filter(company=self.company)),
+                           (self.assets, Asset.objects.filter(company=self.company))):
             if not done.exists():
                 with transaction.atomic():
                     before = set(JournalEntry.objects.values_list('pk', flat=True))
@@ -494,6 +496,26 @@ class OperationsData:
         service.approve(receipt, self.boss)
         service.post(receipt, self.boss)
         return Receipt.objects.get(pk=receipt.pk)
+
+    # ------------------------------------------------------------------ assets
+    def assets(self):
+        """
+        The asset register: sewing machines in the plant. Not capitalised or depreciated yet: both asset posting
+        services build journal lines without a cost center, which every journal line requires.
+        """
+        c = self.company
+        machinery, _ = AssetCategory.objects.get_or_create(company=c, name='Plant and Machinery', defaults={
+            'code_prefix': 'PM', 'category_type': AssetCategoryType.PLANT_AND_MACHINERY,
+            'default_useful_life_months': 96})
+        sewing, _ = AssetSubCategory.objects.get_or_create(category=machinery, name='Sewing machines',
+                                                           defaults={'code_prefix': 'SM'})
+        start = self.today.replace(day=1)
+        for n, (name, brand, model, price) in enumerate((('Lockstitch machine', 'Juki', 'DDL-8000A', 95000),
+                                                         ('Overlock machine', 'Brother', 'EF4-B511', 140000)), 1):
+            Asset.objects.create(
+                company=c, category=machinery, sub_category=sewing, asset_code=Asset.generate_code(machinery, sewing),
+                name=name, brand=brand, model=model, serial_no=f'MTX-SN-{n:04d}', purchase_date=start,
+                purchase_cost=D(price))
 
     # ------------------------------------------------------------------ making
     def production(self):

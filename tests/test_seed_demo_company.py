@@ -6,6 +6,7 @@ from django.core.management.base import CommandError
 from django.db.models import Sum
 from django.test import TestCase
 
+from asset_management.models import Asset
 from accounting.models import JournalEntry, JournalLine
 from accounting.payment_management.models import Payment
 from accounting.receipt_management.models import Receipt
@@ -26,7 +27,7 @@ from snapshot.models import CompanyModelSnapShot, EmployeeModelSnapshot
 
 SEEDER = 'system_manager.management.commands.seed_demo_company'
 MODELS = (JournalEntry, PurchaseOrder, ProductionOrder, SalesOrder, SalesInvoice, BOQHeaderLineItem, Requisition,
-          StockTransfer, MaterialIssue, StockAdjustment, VendorBill, Payment, Receipt)
+          StockTransfer, MaterialIssue, StockAdjustment, VendorBill, Payment, Receipt, Asset)
 
 
 class SeedDemoCompanyTest(TestCase):
