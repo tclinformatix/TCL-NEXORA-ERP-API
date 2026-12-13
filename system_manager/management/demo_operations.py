@@ -19,6 +19,7 @@ import accounting.journal.serializers  # noqa: F401  first: it and the next impo
 from accounting.journal.util_funcs.journal_entry_utils import JournalEntryUtils
 from accounting.bank_management.models import BankAccount
 from accounting.models import Account, CompanyAccountingConfig, Currency, Journal, JournalEntry
+from accounting.payroll_accounting.models import PayrollAccountingConfig
 from accounting.payment_management.utils.payment_service import PaymentService
 from accounting.receipt_management.models import Receipt
 from accounting.receipt_management.utils.receipt_service import ReceiptService
@@ -227,6 +228,21 @@ class OperationsData:
             'overhead_variance_account': acc('4450', 'Overhead Variance', 'EXPENDITURE', 'DEBIT'),
             'scrap_loss_account': acc('4460', 'Scrap Loss', 'EXPENDITURE', 'DEBIT'),
             'default_plant_warehouse': self.plant, 'default_cost_center': self.plant_center})
+
+        # HRM's payroll runs post here, and a run cannot be paid without it: the Disburse button
+        # stays disabled with "No payroll accounting config exists".
+        PayrollAccountingConfig.objects.get_or_create(company=c, defaults={
+            'payroll_journal': journal('Payroll Journal', 'PAYROLL'),
+            'disbursement_journal': journal('Payment Journal', 'BANK'),
+            'basic_salary_expense': acc('4510', 'Basic Salary', 'EXPENDITURE', 'DEBIT'),
+            'allowance_expense_default': acc('4520', 'Allowances', 'EXPENDITURE', 'DEBIT'),
+            'overtime_expense': acc('4530', 'Overtime', 'EXPENDITURE', 'DEBIT'),
+            'bonus_expense': acc('4540', 'Bonus', 'EXPENDITURE', 'DEBIT'),
+            'salary_payable': acc('2500', 'Salary Payable', 'LIABILITY', 'CREDIT'),
+            'tax_payable': acc('2510', 'Salary Tax Payable', 'LIABILITY', 'CREDIT'),
+            'other_deductions_payable_default': acc('2520', 'Payroll Deductions Payable', 'LIABILITY', 'CREDIT'),
+            'default_payroll_bank_account': BankAccount.objects.filter(
+                company=c, tagged_ledger_account__isnull=False).order_by('pk').first()})
 
         # seed_bank_treasury_demo fills only what a payment needs; a vendor bill needs these too.
         ProcurementAccountingConfig.objects.filter(company=c, purchase_price_variance_account=None).update(
