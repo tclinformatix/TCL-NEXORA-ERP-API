@@ -8,6 +8,7 @@ from django.test import TestCase
 
 from asset_management.models import Asset
 from accounting.models import JournalEntry, JournalLine
+from accounting.payroll_accounting.utils.config_resolver import build_config_status
 from accounting.payment_management.models import Payment
 from accounting.receipt_management.models import Receipt
 from inventory_management.gl_reconciliation.utils.inventory_reconciliation_service import (
@@ -62,6 +63,11 @@ class SeedDemoCompanyTest(TestCase):
         figures = InventoryReconciliationService().preview(company.pk)['figures']
         self.assertTrue(figures['is_reconciled'], figures)
         self.assertEqual(figures['subledger_drift'], 0)
+
+        # HRM's payroll runs can be paid: the Disburse button reads this.
+        status = build_config_status(company)
+        self.assertTrue(status['disbursement_ready'], status['disbursement_blockers'])
+        self.assertEqual(status['missing'], [])
 
         self.seed()
         self.assertEqual([model.objects.count() for model in MODELS], counts)
