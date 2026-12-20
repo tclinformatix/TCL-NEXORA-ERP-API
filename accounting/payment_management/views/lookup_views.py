@@ -32,6 +32,7 @@ from django.db.models import Q
 from authentication.permissions import IsAuthenticated
 from permission_manager.decorators import require_hrm_permission
 from system_manager.error_flattener import flatten_error
+from system_manager.utils.metadata_builder import MetadataBuilder
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 
 logger = logging.getLogger(__name__)
@@ -72,167 +73,183 @@ class PaymentLookupUtils:
             out.append({'id': str(c.pk), 'label': c.company_name})
         return sorted(out, key=lambda o: o['label'] or '')[:_LIMIT]
 
-    # ---- bank accounts (the debit cash leg — company is derived from it) ----
-    def bank_accounts(self):
+    # ── sources: one per picker, shared by lookups/<resource>/ and payment/utils/ ──────────
+    # Each returns (ordered queryset, row builder, searched fields) for one company.
+
+    def _bank_accounts(self, company_id):
+        """The debit cash leg; the payment's company is derived from it."""
         from accounting.bank_management.models import BankAccount, BankAccountStatus
-        company_id = self._require_company()
-        qs = BankAccount.objects.select_related('bank', 'currency').filter(
-            company__id=company_id, status=BankAccountStatus.ACTIVE)
-        search = self._search()
-        if search:
-            qs = qs.filter(Q(account_number__icontains=search) | Q(account_name__icontains=search) |
-                           Q(bank__name__icontains=search))
-        qs = qs.order_by('account_name', 'account_number')[:_LIMIT]
-        out = []
-        for b in qs:
+
+        def row(b):
             bank_name = getattr(getattr(b, 'bank', None), 'name', '') or ''
             label = f"{bank_name} — {b.account_number}".strip(' —')
             if b.account_name:
                 label = f"{label} ({b.account_name})"
-            out.append({
+            return {
                 'id': str(b.id), 'label': label, 'account_number': b.account_number,
                 'currency': getattr(b.currency, 'code', None),
                 'currency_id': str(b.currency_id) if b.currency_id else None,
-            })
-        return out
+            }
 
-    # ---- vendors / suppliers (vendor payments) ----
-    def suppliers(self):
+        qs = BankAccount.objects.select_related('bank', 'currency').filter(
+            company__id=company_id, status=BankAccountStatus.ACTIVE)
+        return (qs.order_by('account_name', 'account_number', 'pk'), row,
+                ['account_number', 'account_name', 'bank__name'])
+
+    def _suppliers(self, company_id):
         from supplier_management.models import Vendor
-        company_id = self._require_company()
         qs = Vendor.objects.filter(company__id=company_id, is_active=True)
-        search = self._search()
-        if search:
-            qs = qs.filter(supplier_name__icontains=search)
-        qs = qs.order_by('supplier_name')[:_LIMIT]
-        return [{'id': str(s.id), 'label': s.supplier_name} for s in qs]
+        return (qs.order_by('supplier_name', 'pk'),
+                lambda s: {'id': str(s.id), 'label': s.supplier_name}, ['supplier_name'])
 
-    # ---- chart of accounts (non-vendor debit account + AIT withholding account) ----
-    def accounts(self):
+    def _accounts(self, company_id):
+        """Postable accounts: the non-vendor debit account and the AIT withholding account."""
         from accounting.models import Account
-        company_id = self._require_company()
         qs = Account.objects.filter(company__id=company_id, is_active=True, is_header=False)
-        search = self._search()
-        if search:
-            qs = qs.filter(Q(code__icontains=search) | Q(name__icontains=search))
-        qs = qs.order_by('code')[:_LIMIT]
-        return [{'id': str(a.id), 'label': f"{a.code} — {a.name}".strip(' —'),
-                 'code': a.code, 'account_type': a.account_type} for a in qs]
+        return (qs.order_by('code', 'pk'),
+                lambda a: {'id': str(a.id), 'label': f"{a.code} — {a.name}".strip(' —'),
+                           'code': a.code, 'account_type': a.account_type},
+                ['code', 'name'])
 
-    # ---- cost centers (GL analysis dimension) ----
-    def cost_centers(self):
+    def _cost_centers(self, company_id):
         from cost_center.models import CostCenter
-        company_id = self._require_company()
         qs = CostCenter.objects.filter(company__id=company_id, is_active=True)
-        search = self._search()
-        if search:
-            qs = qs.filter(Q(cost_center_name__icontains=search) | Q(short_name__icontains=search))
-        qs = qs.order_by('cost_center_name')[:_LIMIT]
-        return [{'id': str(c.id), 'label': c.cost_center_name, 'short_name': c.short_name} for c in qs]
+        return (qs.order_by('cost_center_name', 'pk'),
+                lambda c: {'id': str(c.id), 'label': c.cost_center_name, 'short_name': c.short_name},
+                ['cost_center_name', 'short_name'])
 
-    # ---- cheques (only when payment_method == CHEQUE; release() issues a DRAFT leaf) ----
-    def cheques(self):
+    def _cheques(self, company_id):
+        """For a cheque payment: release() issues a DRAFT leaf. ``bank_account`` narrows."""
         from accounting.cheque_management.models import Cheque, ChequeDirection, ChequeStatus
-        company_id = self._require_company()
+
+        def row(ch):
+            label = f"{ch.cheque_number} — {ch.amount}".strip(' —')
+            if ch.payee_name:
+                label = f"{label} ({ch.payee_name})"
+            return {'id': str(ch.id), 'label': label, 'cheque_number': ch.cheque_number,
+                    'amount': str(ch.amount)}
+
         qs = Cheque.objects.filter(
             company__id=company_id, direction=ChequeDirection.ISSUED, status=ChequeStatus.DRAFT)
         bank_account = self.request.query_params.get('bank_account')
         if bank_account:
             qs = qs.filter(bank_account_id=bank_account)
-        search = self._search()
-        if search:
-            qs = qs.filter(Q(cheque_number__icontains=search) | Q(payee_name__icontains=search))
-        qs = qs.order_by('-cheque_date')[:_LIMIT]
-        out = []
-        for ch in qs:
-            label = f"{ch.cheque_number} — {ch.amount}".strip(' —')
-            if ch.payee_name:
-                label = f"{label} ({ch.payee_name})"
-            out.append({'id': str(ch.id), 'label': label, 'cheque_number': ch.cheque_number,
-                        'amount': str(ch.amount)})
-        return out
+        return qs.order_by('-cheque_date', 'pk'), row, ['cheque_number', 'payee_name']
 
-    # ---- cheque books (inline cheque creation for a cheque payment) ----
-    def cheque_books(self):
-        """Active cheque books for a bank account that still have an available leaf.
+    def _cheque_books(self, company_id):
+        """Active cheque books that still have an available leaf (``bank_account`` narrows).
         The payment create form picks a book; the backend consumes its next leaf."""
-        from accounting.cheque_management.models import (
-            ChequeBook, ChequeLeaf, ChequeBookStatus, ChequeLeafStatus,
-        )
-        company_id = self._require_company()
-        bank_account = self.request.query_params.get('bank_account')
-        qs = ChequeBook.objects.select_related('bank_account').filter(
+        from django.db.models import Count
+        from accounting.cheque_management.models import ChequeBook, ChequeBookStatus, ChequeLeafStatus
+        qs = ChequeBook.objects.filter(
             status=ChequeBookStatus.ACTIVE, bank_account__company__id=company_id)
+        bank_account = self.request.query_params.get('bank_account')
         if bank_account:
             qs = qs.filter(bank_account_id=bank_account)
-        search = self._search()
-        if search:
-            qs = qs.filter(Q(cheque_book_no__icontains=search) | Q(cheque_book_name__icontains=search))
-        # Counted in the same query rather than one count per book.
-        from django.db.models import Count
         qs = qs.annotate(available_leaves=Count(
-            'leaves', filter=Q(leaves__status=ChequeLeafStatus.AVAILABLE)))
-        out = []
-        for b in qs.order_by('-created_at')[:_LIMIT]:
-            available = b.available_leaves
-            if available <= 0:
-                continue  # no leaf to write a cheque on
-            out.append({
-                'id': str(b.id),
-                'label': f"{b.cheque_book_no} — {available} leaf(s) left",
-                'cheque_book_no': b.cheque_book_no,
-                'available_leaves': available,
-                'bank_account': str(b.bank_account_id),
-            })
-        return out
+            'leaves', filter=Q(leaves__status=ChequeLeafStatus.AVAILABLE))).filter(available_leaves__gt=0)
+        return (qs.order_by('-created_at', 'pk'),
+                lambda b: {
+                    'id': str(b.id),
+                    'label': f"{b.cheque_book_no} — {b.available_leaves} leaf(s) left",
+                    'cheque_book_no': b.cheque_book_no,
+                    'available_leaves': b.available_leaves,
+                    'bank_account': str(b.bank_account_id),
+                },
+                ['cheque_book_no', 'cheque_book_name'])
 
-    # ---- purchase orders of a supplier (an advance may be tied to one) ----
-    def purchase_orders(self):
+    def _purchase_orders(self, company_id):
         """The supplier's live POs with the value not yet billed or advanced (the advance cap)."""
         from procurement.purchase_order.models import PurchaseOrder
         from procurement.vendor_advance.utils.vendor_advance_service import VendorAdvanceService
-        company_id = self._require_company()
         supplier = self.request.query_params.get('supplier')
         if not supplier:
             raise ValidationError('supplier is required.')
-        qs = PurchaseOrder.objects.filter(company__id=company_id, supplier_id=supplier).exclude(
-            status__in=('CANCELLED', 'REJECTED', 'DRAFT', 'PENDING_APPROVAL'))
-        search = self._search()
-        if search:
-            qs = qs.filter(po_no__icontains=search)
-        out = []
-        for po in qs.order_by('-created_at')[:_LIMIT]:
+
+        def row(po):
             headroom = VendorAdvanceService.po_unbilled_value(
                 po, exclude_payment_id=self.request.query_params.get('exclude_payment'))
-            out.append({'id': str(po.pk), 'label': f"{po.po_no} — {po.grand_total}",
-                        'po_no': po.po_no, 'grand_total': str(po.grand_total),
-                        'headroom': str(headroom),
-                        'advance_recovery_percent': str(po.advance_recovery_percent or '')})
-        return out
+            return {'id': str(po.pk), 'label': f"{po.po_no} — {po.grand_total}",
+                    'po_no': po.po_no, 'grand_total': str(po.grand_total),
+                    'headroom': str(headroom),
+                    'advance_recovery_percent': str(po.advance_recovery_percent or '')}
 
-    # ---- employees (payee of an EMPLOYEE payment) ----
-    def employees(self):
-        """Employees of this company, for the payee picker."""
+        qs = PurchaseOrder.objects.filter(company__id=company_id, supplier_id=supplier).exclude(
+            status__in=('CANCELLED', 'REJECTED', 'DRAFT', 'PENDING_APPROVAL'))
+        return qs.order_by('-created_at', 'pk'), row, ['po_no']
+
+    def _employees(self, company_id):
+        """Employees of this company, for the payee of an EMPLOYEE payment."""
         from snapshot.models import CompanyModelSnapShot, EmployeeModelSnapshot
-        company_id = self._require_company()
         company = CompanyModelSnapShot.objects.filter(pk=company_id).first()
         if company is None:
             raise ValidationError('Company not found.')
         qs = EmployeeModelSnapshot.objects.filter(company_reference_id=company.reference_id)
+        return (qs.order_by('employee_full_name', 'pk'),
+                lambda e: {'id': e.employee_id, 'label': f'{e.employee_full_name} ({e.employee_id})',
+                           'employee_id': e.employee_id, 'employee_full_name': e.employee_full_name},
+                ['employee_full_name', 'employee_id'])
+
+    def _employee_purchase_orders(self, company_id):
+        """Employee-settled purchases (the payment's PO link); ``employee`` narrows to one buyer."""
+        from procurement.purchase_order.models import PurchaseOrder
+        qs = PurchaseOrder.objects.filter(
+            company__id=company_id, settlement_mode='EMPLOYEE',
+        ).exclude(status__in=('CANCELLED', 'REJECTED', 'DRAFT'))
+        employee_id = self.request.query_params.get('employee')
+        if employee_id:
+            qs = qs.filter(settlement_employee__employee_id=employee_id)
+        return (qs.order_by('-created_at', 'pk'),
+                lambda po: {'id': str(po.pk), 'label': f'{po.po_no} — {po.grand_total}',
+                            'po_no': po.po_no, 'grand_total': str(po.grand_total), 'status': po.status},
+                ['po_no'])
+
+    def _projects(self, company_id):
+        """Required analysis dimension on a cheque. A project's company is its type's."""
+        from project_management.models import Project
+        qs = Project.objects.filter(project_type__company__id=company_id)
+        return (qs.order_by('project_name', 'pk'),
+                lambda p: {'id': p.project_code, 'label': p.project_name or p.project_code,
+                           'project_code': p.project_code},
+                ['project_name', 'project_code'])
+
+    PICKERS = ('bank_accounts', 'suppliers', 'accounts', 'cost_centers', 'cheques', 'cheque_books',
+               'purchase_orders', 'employees', 'employee_purchase_orders', 'projects')
+
+    def options(self, picker):
+        """The first matches of one picker, for ``lookups/<resource>/``."""
+        queryset, row, search_fields = getattr(self, f'_{picker}')(self._require_company())
         search = self._search()
         if search:
-            qs = qs.filter(
-                Q(employee_full_name__icontains=search) | Q(employee_id__icontains=search)
-            )
-        qs = qs.order_by('employee_full_name')[:_LIMIT]
-        return [
-            {'id': e.employee_id, 'label': f'{e.employee_full_name} ({e.employee_id})',
-             'employee_id': e.employee_id, 'employee_full_name': e.employee_full_name}
-            for e in qs
-        ]
+            matches = Q()
+            for field in search_fields:
+                matches |= Q(**{f'{field}__icontains': search})
+            queryset = queryset.filter(matches)
+        return [row(obj) for obj in queryset[:_LIMIT]]
+
+    def utility_information(self):
+        """
+        ``payment/utils/`` on the MetadataBuilder contract: ``?static=true`` -> choices and
+        ``companies``; ``?<picker>=true`` -> one paged block with the same rows as its
+        ``lookups/<resource>/``; ``?employee_balance=true&employee=`` -> that single figure.
+        """
+        from accounting.payment_management.models import PaymentMethod, PaymentStatus, PaymentType
+        builder = MetadataBuilder(self.request)
+        if builder.wants('static'):
+            builder.add_choices('payment_types', PaymentType.choices)
+            builder.add_choices('payment_methods', PaymentMethod.choices)
+            builder.add_choices('payment_statuses', PaymentStatus.choices)
+            builder.add_companies(self._user_companies)
+        for picker in self.PICKERS:
+            if builder.wants(picker):
+                queryset, row, search_fields = getattr(self, f'_{picker}')(builder.require_accessible_company())
+                builder.add_page(picker, queryset, lambda objs, row=row: [row(obj) for obj in objs], search_fields)
+        if builder.wants('employee_balance'):
+            builder.add_value('employee_balance', self.employee_balance(builder.require_accessible_company()))
+        return builder.build()
 
     # ---- an employee's balance on the employee purchase account ----
-    def employee_balance(self):
+    def employee_balance(self, company_id=None):
         """What the company owes the buyer, or the advance they still hold.
 
         The employee purchase account is a running balance, not open-item
@@ -247,7 +264,7 @@ class PaymentLookupUtils:
         )
         from procurement.purchase_payable.models import ProcurementAccountingConfig
 
-        company_id = self._require_company()
+        company_id = company_id or self._require_company()
         employee_id = self.request.query_params.get('employee')
         if not employee_id:
             raise ValidationError('employee is required.')
@@ -293,37 +310,6 @@ class PaymentLookupUtils:
             'amount_to_settle': str(abs(net)),
         }
 
-    # ---- employee-settled purchases of one employee (payment PO link) ----
-    def employee_purchase_orders(self):
-        from procurement.purchase_order.models import PurchaseOrder
-        company_id = self._require_company()
-        employee_id = self.request.query_params.get('employee')
-        qs = PurchaseOrder.objects.filter(
-            company__id=company_id, settlement_mode='EMPLOYEE',
-        ).exclude(status__in=('CANCELLED', 'REJECTED', 'DRAFT'))
-        if employee_id:
-            qs = qs.filter(settlement_employee__employee_id=employee_id)
-        search = self._search()
-        if search:
-            qs = qs.filter(po_no__icontains=search)
-        return [
-            {'id': str(po.pk), 'label': f'{po.po_no} — {po.grand_total}',
-             'po_no': po.po_no, 'grand_total': str(po.grand_total), 'status': po.status}
-            for po in qs.order_by('-created_at')[:_LIMIT]
-        ]
-
-    # ---- projects (required analysis dimension on a Cheque) ----
-    def projects(self):
-        from project_management.models import Project
-        self._require_company()  # scope guard only; Project has no company FK
-        qs = Project.objects.all()
-        search = self._search()
-        if search:
-            qs = qs.filter(Q(project_name__icontains=search) | Q(project_code__icontains=search))
-        qs = qs.order_by('project_name')[:_LIMIT]
-        return [{'id': p.project_code, 'label': p.project_name or p.project_code,
-                 'project_code': p.project_code} for p in qs]
-
 
 class PaymentLookupViewSet(viewsets.ViewSet):
     """Read-only picker sources for the payment create form (payment-management scoped)."""
@@ -350,48 +336,48 @@ class PaymentLookupViewSet(viewsets.ViewSet):
     @require_hrm_permission('payment-management', 'view')
     @action(detail=False, methods=['GET'], url_path='bank-accounts', permission_classes=[IsAuthenticated])
     def bank_accounts(self, request):
-        return self._respond(lambda: self.utils.bank_accounts(), 'bank-accounts')
+        return self._respond(lambda: self.utils.options('bank_accounts'), 'bank-accounts')
 
     @require_hrm_permission('payment-management', 'view')
     @action(detail=False, methods=['GET'], url_path='suppliers', permission_classes=[IsAuthenticated])
     def suppliers(self, request):
-        return self._respond(lambda: self.utils.suppliers(), 'suppliers')
+        return self._respond(lambda: self.utils.options('suppliers'), 'suppliers')
 
     @require_hrm_permission('payment-management', 'view')
     @action(detail=False, methods=['GET'], url_path='accounts', permission_classes=[IsAuthenticated])
     def accounts(self, request):
-        return self._respond(lambda: self.utils.accounts(), 'accounts')
+        return self._respond(lambda: self.utils.options('accounts'), 'accounts')
 
     @require_hrm_permission('payment-management', 'view')
     @action(detail=False, methods=['GET'], url_path='cost-centers', permission_classes=[IsAuthenticated])
     def cost_centers(self, request):
-        return self._respond(lambda: self.utils.cost_centers(), 'cost-centers')
+        return self._respond(lambda: self.utils.options('cost_centers'), 'cost-centers')
 
     @require_hrm_permission('payment-management', 'view')
     @action(detail=False, methods=['GET'], url_path='cheques', permission_classes=[IsAuthenticated])
     def cheques(self, request):
-        return self._respond(lambda: self.utils.cheques(), 'cheques')
+        return self._respond(lambda: self.utils.options('cheques'), 'cheques')
 
     @require_hrm_permission('payment-management', 'view')
     @action(detail=False, methods=['GET'], url_path='cheque-books', permission_classes=[IsAuthenticated])
     def cheque_books(self, request):
-        return self._respond(lambda: self.utils.cheque_books(), 'cheque-books')
+        return self._respond(lambda: self.utils.options('cheque_books'), 'cheque-books')
 
     @require_hrm_permission('payment-management', 'view')
     @action(detail=False, methods=['GET'], url_path='purchase-orders', permission_classes=[IsAuthenticated])
     def purchase_orders(self, request):
-        return self._respond(lambda: self.utils.purchase_orders(), 'purchase-orders')
+        return self._respond(lambda: self.utils.options('purchase_orders'), 'purchase-orders')
 
     @require_hrm_permission('payment-management', 'view')
     @action(detail=False, methods=['GET'], url_path='employees', permission_classes=[IsAuthenticated])
     def employees(self, request):
-        return self._respond(lambda: self.utils.employees(), 'employees')
+        return self._respond(lambda: self.utils.options('employees'), 'employees')
 
     @require_hrm_permission('payment-management', 'view')
     @action(detail=False, methods=['GET'], url_path='employee-purchase-orders',
             permission_classes=[IsAuthenticated])
     def employee_purchase_orders(self, request):
-        return self._respond(lambda: self.utils.employee_purchase_orders(),
+        return self._respond(lambda: self.utils.options('employee_purchase_orders'),
                              'employee-purchase-orders')
 
     @require_hrm_permission('payment-management', 'view')
@@ -410,4 +396,4 @@ class PaymentLookupViewSet(viewsets.ViewSet):
     @require_hrm_permission('payment-management', 'view')
     @action(detail=False, methods=['GET'], url_path='projects', permission_classes=[IsAuthenticated])
     def projects(self, request):
-        return self._respond(lambda: self.utils.projects(), 'projects')
+        return self._respond(lambda: self.utils.options('projects'), 'projects')

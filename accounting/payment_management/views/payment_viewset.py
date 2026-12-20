@@ -17,6 +17,8 @@ from accounting.payment_management.serializers.payment_serializers import (
     PaymentListSerializer, PaymentDetailSerializer, build_bill_trace,
 )
 from accounting.payment_management.utils.payment_service import PaymentService
+from accounting.payment_management.views.lookup_views import PaymentLookupUtils
+from accounting.bank_management.views.bank_master_viewset import utils_response
 from accounting.bank_management.utils.request_context import get_acting_employee
 
 from audit.mixins import AuditLogMixin
@@ -77,6 +79,11 @@ class PaymentViewSet(viewsets.ViewSet):
         return payment
 
     # ── reads ──────────────────────────────────────────────────────────────
+    @require_hrm_permission('payment-management', 'view')
+    @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
+    def utility_information(self, request):
+        return utils_response(PaymentLookupUtils(request).utility_information)
+
     @require_hrm_permission('payment-management', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch', permission_classes=[IsAuthenticated])
     def fetch(self, request):

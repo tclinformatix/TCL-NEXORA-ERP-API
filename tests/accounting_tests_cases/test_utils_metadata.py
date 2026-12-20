@@ -7,7 +7,9 @@ Accounting ``utils`` endpoints on the MetadataBuilder contract.
   * per-company figures (counts, chart type) come back whole under their own flag.
   * a list flag without ``company_id`` (or its parent id) -> 400.
 """
+import re
 import uuid
+from unittest.mock import patch
 
 from accounting.models import CompanyAccountingConfig, Currency
 from project_management.models import Project, ProjectType
@@ -292,6 +294,10 @@ class AccountingUtilsMetadataTests(PlanningAPITestBase):
         A + "deposit-slip/utils/": ["cheques"],
         A + "cheque-print-template/utils/": ["banks"],
         A + "payroll-accounting-config/utils/": ["accounts", "journal", "bank_accounts", "cost_centers", "locations"],
+        A + "payment/utils/": ["bank_accounts", "suppliers", "accounts", "cost_centers", "cheques", "cheque_books",
+                               "purchase_orders", "employees", "employee_purchase_orders", "projects",
+                               "employee_balance"],
+        A + "movement/utils/": ["accounts", "account"],
     }
 
     def test_new_lists_need_a_company_the_user_may_see(self):
@@ -311,6 +317,223 @@ class AccountingUtilsMetadataTests(PlanningAPITestBase):
                 self.assertEqual(self.get(path, company_id=str(uuid.uuid4())).status_code, 403)
                 self.assertEqual(self.get(path, company_id=self.co).status_code, 200)
 
+    def test_registers_need_a_company_the_user_may_see(self):
+        for path in (A + "reconciliation/fetch-statements/", A + "cheque/pdc-register/"):
+            with self.subTest(path=path):
+                self.assertEqual(self.get(path).status_code, 400)
+                self.assertEqual(self.get(path, company_id=str(uuid.uuid4())).status_code, 403)
+                self.assertEqual(self.get(path, company_id=self.co).status_code, 200)
+
+    def test_group_position_stays_in_the_users_companies(self):
+        path = A + "cash-management/group-position/"
+        listed = lambda r: {c["company"] for c in r.data["companies"]}
+        other = str(self.company_02.pk)
+        self.assertEqual(listed(self.get(path)), {self.co, other})
+        self.assertEqual(listed(self.get(path, companies=f"{self.co},{other}")), {self.co, other})
+        self.mock_company.return_value = (self.company_01, [self.company_01])
+        self.assertEqual(listed(self.get(path)), {self.co})
+        self.assertEqual(listed(self.get(path, company_id=self.co)), {self.co})
+        for params in ({"companies": f"{self.co},{other}"}, {"company_id": other}, {"companies": "x"}):
+            with self.subTest(params=params):
+                self.assertEqual(self.get(path, **params).status_code, 403)
+
+    def test_movement_accounts_are_the_active_ones_with_children(self):
+        from accounting.models import Account
+
+        def add(code, parent=None, company=self.company_01, **extra):
+            return Account.objects.create(company=company, code=code, name=f"Account {code}", account_type="ASSET",
+                                          normal_balance="DEBIT", parent=parent, created_by_user_type='SYSTEM',
+                                          updated_by_user_type='SYSTEM', **extra)
+        root = add("1000", is_header=True)
+        add("1110", parent=add("1100", parent=root, is_header=True))
+        add("2000")
+        add("9100", company=self.company_02, parent=add("9000", company=self.company_02, is_header=True))
+        path = A + "movement/utils/"
+        r = self.get(path, accounts="true", company_id=self.co)
+        self.assertEqual([a["code"] for a in r.data["accounts"]["results"]], ["1000", "1100"])
+        old = {a["code"]: a for a in self.get(A + "movement/fetch-accounts/").data["data"]}
+        self.assertEqual(set(old), {"1000", "1100", "9000"})
+        self.assertEqual([dict(a) for a in r.data["accounts"]["results"]], [dict(old["1000"]), dict(old["1100"])])
+        r = self.get(path, accounts="true", company_id=self.co, accounts_search="1100")
+        self.assertEqual(r.data["accounts"]["count"], 1)
+
+    def test_movement_reads_stay_in_the_company_asked_for(self):
+        import datetime
+        from accounting.models import Account, FiscalPeriod, FiscalYear, Journal, JournalEntry
+        day = datetime.date(2026, 1, 1)
+        stamp = {"created_by_user_type": "SYSTEM", "updated_by_user_type": "SYSTEM"}
+        records = {}
+        for company in (self.company_01, self.company_02):
+            parent, leaf = [Account.objects.create(company=company, code=code, name=code, account_type="ASSET",
+                                                   normal_balance="DEBIT", is_header=header, **stamp)
+                            for code, header in (("1000", True), ("1100", False))]
+            Account.objects.filter(pk=leaf.pk).update(parent=parent)
+            currency = Currency.objects.create(company=company, code="BDT", name="Taka", symbol="T")
+            journal = Journal.objects.create(company=company, code=f"GEN{company.reference_id}", name="General",
+                                             default_currency=currency)
+            year, = FiscalYear.objects.bulk_create([
+                FiscalYear(company=company, start_date=day, end_date=datetime.date(2026, 12, 31))])
+            period, = FiscalPeriod.objects.bulk_create([
+                FiscalPeriod(fiscal_year=year, name="Jan", start_date=day, end_date=datetime.date(2026, 1, 31))])
+            entry, = JournalEntry.objects.bulk_create([JournalEntry(
+                company=company, journal=journal, period=period, currency=currency, date=day,
+                doc_no=f"JV-{company.reference_id}")])
+            records[company] = {"": ("account_id", parent.pk), "-journal-lines": ("account_id", leaf.pk),
+                                "-journal-entry": ("journal_entry_id", entry.pk)}
+        other = str(self.company_02.pk)
+        self.mock_company.return_value = (self.company_01, [self.company_01])
+        for suffix, (param, own) in records[self.company_01].items():
+            path = f"{A}movement/fetch-accounting-movement{suffix}/"
+            foreign = records[self.company_02][suffix][1]
+            for company_id, pk, status in [(self.co, own, 200), (other, foreign, 403), (other, own, 403),
+                                           (self.co, foreign, 400)]:
+                with self.subTest(path=path, status=status):
+                    r = self.get(path, company_id=company_id, start_date="2026-01-01", **{param: str(pk)})
+                    self.assertEqual(r.status_code, status, r.data)
+
+        # The PDF exports of the same three reads, which also need the export permission.
+        # The frontend sends the company's id as ``company_reference_id``.
+        for suffix, export in self.MOVEMENT_EXPORTS.items():
+            param, own = records[self.company_01][suffix]
+            foreign = records[self.company_02][suffix][1]
+            # The account export hands a leaf over to the journal-lines one.
+            # Links written into the reports name the company by its short reference instead.
+            for company_id, pk, status in [(self.co, own, 200), (other, foreign, 403), (other, own, 403),
+                                           (self.co, foreign, 400), (self.company_01.reference_id, own, 200),
+                                           (self.company_01.reference_id, foreign, 400),
+                                           (self.company_02.reference_id, foreign, 403)]:
+                with self.subTest(export=export, status=status), patch(
+                        "accounting.reports.utils.AccountingReportUtils._get_company_logo", return_value=""):
+                    r = self.get(A + export, company_reference_id=company_id, start_date="2026-01-01",
+                                 **{param: str(pk)})
+                    self.assertEqual(r.status_code, status)
+                    if status == 200:
+                        self.assertEqual(r["Content-Type"], "application/pdf")
+
+        # A link handed out with a movement opens as it is.
+        param, own = records[self.company_01][""]
+        r = self.get(A + "movement/fetch-accounting-movement/", company_id=self.co, start_date="2026-01-01",
+                     **{param: str(own)})
+        links = re.findall(r"http://testserver(/api/accounting/report/movement/[^'\"]+)", str(r.data))
+        self.assertTrue(links)
+        for link in links:
+            with self.subTest(link=link), patch(
+                    "accounting.reports.utils.AccountingReportUtils._get_company_logo", return_value=""):
+                self.assertIn("company_reference_id=1&", link)
+                self.assertEqual(self.client.get(link).status_code, 200)
+
+    MOVEMENT_EXPORTS = {
+        "": "report/movement/export-accounting-movement/",
+        "-journal-lines": "report/movement/journal-lines/export-accounting-movement-journal_lines/",
+        "-journal-entry": "report/movement/journal-entry/export-accounting-movement-journal_entry/",
+    }
+
+    def test_report_logo_is_asked_for_by_the_short_reference(self):
+        from types import SimpleNamespace
+        from accounting.reports.utils import AccountingReportUtils
+        for sent in (self.co, self.company_01.reference_id):
+            with self.subTest(sent=sent), patch("accounting.reports.utils.HRMServiceClient") as hrm:
+                hrm.return_value.get.return_value = None
+                request = SimpleNamespace(query_params={"company_reference_id": sent})
+                self.assertEqual(AccountingReportUtils(request)._get_company_logo(), "")
+                hrm.return_value.get.assert_called_once_with(
+                    "sync_provider/companies/image/?company_reference_id=1")
+
+    def test_movement_exports_need_the_export_permission(self):
+        self.mock_permission.side_effect = lambda *args, **kw: kw.get("action") != "export"
+        for export in self.MOVEMENT_EXPORTS.values():
+            with self.subTest(export=export):
+                r = self.get(A + export, company_reference_id=self.co, start_date="2026-01-01")
+                self.assertEqual(r.status_code, 403)
+                self.assertIn("accounting-reports.export", r.json()["error"])
+
+    def test_payment_static_choices(self):
+        from accounting.payment_management.models import PaymentMethod, PaymentStatus, PaymentType
+        r = self.get(A + "payment/utils/", static="true")
+        self.assertEqual(set(r.data), {"payment_types", "payment_methods", "payment_statuses", "companies"})
+        self.assertEqual(r.data["payment_types"], dict(PaymentType.choices))
+        self.assertEqual(r.data["payment_methods"], dict(PaymentMethod.choices))
+        self.assertEqual(r.data["payment_statuses"], dict(PaymentStatus.choices))
+
+    def test_payment_lists_serve_the_rows_of_their_lookup(self):
+        import datetime
+        from accounting.bank_management.models import Bank, BankAccount
+        from accounting.cheque_management.models import Cheque, ChequeBook, ChequeLeaf
+        from accounting.models import Account, Journal
+        from cost_center.models import CostCenter
+        from procurement.purchase_order.models import PurchaseOrder
+        from supplier_management.models import Vendor
+        today = datetime.date(2026, 1, 1)
+        stamp = {"created_by_user_type": "SYSTEM", "updated_by_user_type": "SYSTEM"}
+        bank = Bank.objects.create(company=self.company_01, name="AAA", short_name="AAA", created_by=self.employee_01)
+        banks = BankAccount.objects.bulk_create([
+            BankAccount(bank=bank, company=self.company_01, branch_name="Main", account_number=n, status="ACTIVE",
+                        address="x", city="x", zip_code="1", created_by=self.employee_01) for n in ("1", "2")])
+        ledger = Account.objects.create(company=self.company_01, code="1100", name="Cash", account_type="ASSET",
+                                        normal_balance="DEBIT", **stamp)
+        Account.objects.create(company=self.company_01, code="1000", name="Assets", account_type="ASSET",
+                               normal_balance="DEBIT", is_header=True, **stamp)
+        center = CostCenter.objects.create(company=self.company_01, cost_center_name="HQ")
+        journal = Journal.objects.create(company=self.company_01, code="CHQ", name="Cheques",
+                                         default_currency=Currency.objects.filter(company=self.company_01).first())
+        Cheque.objects.bulk_create([
+            Cheque(company=self.company_01, cheque_number=f"{status}-{account.account_number}", direction="ISSUED",
+                   status=status, amount=1, cheque_date=today, received_or_issued_date=today, clearing_date=today,
+                   bank_account=account, account=ledger, journal_type=journal, cost_center=center,
+                   project=Project.objects.get(project_code="ACC-PRJ-01"))
+            for status in ("DRAFT", "ISSUED") for account in banks])
+        # The second book has no leaf left.
+        books = ChequeBook.objects.bulk_create([
+            ChequeBook(bank_account=banks[0], cheque_book_no=n, cheque_book_name=n, first_page_number=1,
+                       last_page_number=1, total_pages=1) for n in ("B1", "B2")])
+        ChequeLeaf.objects.bulk_create([ChequeLeaf(cheque_book=books[0], cheque_page_number=1, numeric_number=1)])
+        vendors = Vendor.objects.bulk_create([
+            Vendor(company=self.company_01, supplier_name=n, vendor_code=n, is_active=active)
+            for n, active in [("Steel Co", True), ("Closed Co", False)]])
+        currency = Currency.objects.filter(company=self.company_01).first()
+        order = {"company": self.company_01, "expected_delivery_date": today, "created_by": self.employee_01, "purchaser": self.employee_01,
+                 "grand_total": 10, "exchange_currency": currency, "purchase_currency": currency}
+        PurchaseOrder.objects.bulk_create([
+            PurchaseOrder(po_no="PO-1", supplier=vendors[0], status="APPROVED", **order),
+            PurchaseOrder(po_no="PO-2", supplier=vendors[0], status="DRAFT", **order),
+            PurchaseOrder(po_no="PO-3", settlement_mode="EMPLOYEE", settlement_employee=self.employee_01,
+                          status="APPROVED", **order)])
+        other_type = ProjectType.objects.create(company=self.company_02, type_name="Road")
+        Project.objects.create(project_code="OTHER-01", project_type=other_type, project_name="Elsewhere",
+                               short_name="E", project_location=self.location_01)
+
+        supplier = {"supplier": str(vendors[0].pk)}
+        for key, extra, field, expected in [
+                ("bank_accounts", {}, "account_number", ["1", "2"]),
+                ("suppliers", {}, "label", ["Steel Co"]),
+                ("accounts", {}, "code", ["1100"]),
+                ("cost_centers", {}, "label", ["HQ"]),
+                ("cheques", {"bank_account": str(banks[0].pk)}, "cheque_number", ["DRAFT-1"]),
+                ("cheque_books", {}, "cheque_book_no", ["B1"]),
+                ("purchase_orders", supplier, "po_no", ["PO-1"]),
+                ("employees", {}, "id", ["EMP-001"]),
+                ("employee_purchase_orders", {"employee": "EMP-001"}, "po_no", ["PO-3"]),
+                ("projects", {}, "id", ["ACC-PRJ-01"])]:
+            with self.subTest(key=key):
+                r = self.get(A + "payment/utils/", **{key: "true", "company_id": self.co}, **extra)
+                self.assertEqual(r.status_code, 200, r.data)
+                rows = r.data[key]["results"]
+                self.assertEqual([row[field] for row in rows], expected)
+                old = self.get(f"{A}payment/lookups/{key.replace('_', '-')}/", company_id=self.co, **extra)
+                self.assertEqual(old.data["results"], rows)
+                r = self.get(A + "payment/utils/", **{key: "true", "company_id": self.co, f"{key}_search": "zzz"}, **extra)
+                self.assertEqual(r.data[key]["count"], 0)
+
+        path = A + "payment/utils/"
+        # These two can't be answered without their parent.
+        self.assertEqual(self.get(path, purchase_orders="true", company_id=self.co).status_code, 400)
+        self.assertEqual(self.get(path, employee_balance="true", company_id=self.co).status_code, 400)
+        self.assertEqual(self.get(path, cheques="true", company_id=self.co, bank_account="x").status_code, 400)
+        r = self.get(path, employee_balance="true", company_id=self.co, employee="EMP-001")
+        old = self.get(A + "payment/lookups/employee-balance/", company_id=self.co, employee="EMP-001")
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(r.data["employee_balance"], old.data)
+
     def test_branches_of_a_bank_out_of_reach_are_not_listed(self):
         from accounting.bank_management.models import Bank, BankBranch
         bank = Bank.objects.create(company=self.company_01, name="AAA", short_name="AAA", created_by=self.employee_01)
@@ -323,9 +546,7 @@ class AccountingUtilsMetadataTests(PlanningAPITestBase):
     def test_utils_refuse_a_user_without_the_permission(self):
         self.mock_permission.return_value = False
         self.mock_permissions_map.side_effect = lambda *a, **kw: {}
-        # Payroll's utils endpoint asks only for a login.
-        scoped = [p for p in self.SCOPED if "payroll" not in p]
-        for path in [*scoped, U + "coa-entity/utils/", A + "currencies/utils/", A + "fiscal-year/utils/",
+        for path in [*self.SCOPED, U + "coa-entity/utils/", A + "currencies/utils/", A + "fiscal-year/utils/",
                      U + "accounting-configuration/subsidiary-entity/utils/"]:
             with self.subTest(path=path):
                 self.assertEqual(self.get(path, static="true").status_code, 403)
@@ -363,6 +584,9 @@ class AccountingUtilsMetadataTests(PlanningAPITestBase):
         A + "cheque-print-template/utils/": ["banks"],
         A + "payroll-accounting-config/utils/": ["accounts", "journal", "bank_accounts", "cost_centers",
                                                  "locations"],
+        A + "payment/utils/": ["bank_accounts", "suppliers", "accounts", "cost_centers", "cheques", "cheque_books",
+                               "employees", "employee_purchase_orders", "projects"],
+        A + "movement/utils/": ["accounts", "account"],
     }
 
     def test_every_endpoint_serves_static(self):

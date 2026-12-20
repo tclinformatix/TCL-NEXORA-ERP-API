@@ -2,7 +2,7 @@ from rest_framework import viewsets
 from rest_framework import status as STATUS
 from rest_framework.decorators import action
 from rest_framework.response import Response
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from django.db.models import ProtectedError
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import DatabaseError
@@ -12,6 +12,7 @@ from authentication.user_handler import UserHandler
 from permission_manager.decorators import require_hrm_permission
 import logging
 from ..utils.accounting_movement_utils import AccountingMovementUtils
+from accounting.bank_management.views.bank_master_viewset import utils_response
 from system_manager.error_flattener import flatten_error
 
 logger = logging.getLogger(__name__)
@@ -40,20 +41,11 @@ class AccountingMovementViewSet(viewsets.ViewSet):
     def user_handler(self):
         return UserHandler(self.request)
     
+    @require_hrm_permission('accounting-reports', 'view')
     @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
     def utility_information(self,request):
-        try:
-            return Response(self.accounting_movement_utils.utils(),status=STATUS.HTTP_200_OK)
-        except DjangoValidationError as e:
-            return Response({'error': e.messages[0] if getattr(e, 'messages', None) else str(e)}, status=400)
-        except Exception as e:
-            message = flatten_error(e)
-            logger.error(f"Unexpected error while fetching utils. {message}", exc_info=True)
-            return Response(
-                {'error': f"Unexpected error occurred while fetching utils. {message}"},
-                status=STATUS.HTTP_500_INTERNAL_SERVER_ERROR
-            )
-    
+        return utils_response(self.accounting_movement_utils.utils)
+
     @action(detail=False, methods=['GET'], url_path='fetch-accounts', permission_classes=[IsAuthenticated])
     def fetch_accounts(self,request):
         """
@@ -85,6 +77,8 @@ class AccountingMovementViewSet(viewsets.ViewSet):
                 {'error': msg},
                 status=STATUS.HTTP_400_BAD_REQUEST
             )
+        except PermissionDenied as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_403_FORBIDDEN)
         except Exception as e:
             message = flatten_error(e)
             logger.error(f"Unexpected error while fetching accounting movement. {message}", exc_info=True)
@@ -108,6 +102,8 @@ class AccountingMovementViewSet(viewsets.ViewSet):
                 {'error': msg},
                 status=STATUS.HTTP_400_BAD_REQUEST
             )
+        except PermissionDenied as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_403_FORBIDDEN)
         except Exception as e:
             message = flatten_error(e)
             logger.error(f"Unexpected error while fetching account journal lines. {message}", exc_info=True)
@@ -131,6 +127,8 @@ class AccountingMovementViewSet(viewsets.ViewSet):
                 {'error': msg},
                 status=STATUS.HTTP_400_BAD_REQUEST
             )
+        except PermissionDenied as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_403_FORBIDDEN)
         except Exception as e:
             message = flatten_error(e)
             logger.error(f"Unexpected error while fetching account journal entry. {message}", exc_info=True)

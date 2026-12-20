@@ -1,7 +1,9 @@
 from rest_framework import viewsets
 from rest_framework import status as STATUS
 from rest_framework.decorators import action
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
+from django.core.exceptions import ValidationError
 from system_manager.error_flattener import flatten_error
 from authentication.permissions import IsAuthenticated
 from authentication.user_handler import UserHandler
@@ -18,6 +20,7 @@ class AccountingMovementJournalLinesReportViewSet(viewsets.ViewSet):
     def accounting_movement_journal_line_report_utils(self):
         return AccountingMovementJournalLineReportUtils(self.request,inline_pdf=True)    
 
+    @require_hrm_permission('accounting-reports', 'export')
     @action(detail=False, methods=['GET'], url_path='export-accounting-movement-journal_lines', permission_classes=[IsAuthenticated])
     def export_accounting_movement_journal_lines(self,request):
         """
@@ -25,6 +28,10 @@ class AccountingMovementJournalLinesReportViewSet(viewsets.ViewSet):
         """
         try:
             return self.accounting_movement_journal_line_report_utils.export_accounting_movement_journal_lines()
+        except ValidationError as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
+        except PermissionDenied as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_403_FORBIDDEN)
         except Exception:
             logger.error("Unexpected error while exporting accoutning movement journal lines report", exc_info=True)
             return Response(

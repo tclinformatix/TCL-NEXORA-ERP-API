@@ -134,6 +134,7 @@ router.register(r'account',viewset=AccountViewSet,basename='account')
 # =====================================================
 # API: AccountingMovementViewSet
 # Endpoints:
+#   GET    /accounting/movement/utils/                    - Dropdown data (static, accounts)
 #   GET    /accounting/movement/fetch-accounts/           - List of Accounts
 #   GET    /accounting/movement/fetch-accounting-movement/          - Get accounting movement for an account
 router.register(r'movement',viewset=AccountingMovementViewSet,basename='movement')

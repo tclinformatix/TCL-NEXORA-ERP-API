@@ -4,6 +4,7 @@ from reportlab.platypus import Image
 from sync_consumer.utils import HRMServiceClient
 from django.core.exceptions import ValidationError
 from django.conf import settings
+from snapshot.models import CompanyModelSnapShot
 
 class AccountingReportUtils:
 
@@ -25,6 +26,14 @@ class AccountingReportUtils:
         if not company_reference_id:
             raise ValidationError("Company Reference Id is required")
         
+        # HRM knows a company by its short reference; callers may send its id here instead.
+        try:
+            company = CompanyModelSnapShot.objects.filter(pk=company_reference_id).first()
+        except ValidationError:  # not a UUID, so already the reference
+            company = None
+        if company is not None:
+            company_reference_id = company.reference_id
+
         api_endpoint = f'sync_provider/companies/image/?company_reference_id={company_reference_id}'
         response = self.hrm_service_client.get(api_endpoint)
         
