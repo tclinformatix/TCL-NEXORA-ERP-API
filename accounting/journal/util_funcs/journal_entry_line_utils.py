@@ -14,7 +14,6 @@ from cost_center.models import CostCenter
 from accounting.subsidiary_ledger_management.models import (SubsidiaryEntity,AccountSubLedgerPolicy,
                                                             SubLedgerStrictness)
 from ...serializers import AccountListSerializer
-from snapshot.serializers import CompanyModelSnapshotSerializer
 from cost_center.serializers.cost_center_serializers import CostCenterListSerializer
 from ...models import Account,CompanyAccountingConfig
 from openpyxl import load_workbook
@@ -54,34 +53,34 @@ class JournalEntryLineUtils:
         """
         MetadataBuilder contract: ``?accounts=true`` / ``?cost_centers=true`` /
         ``?subsidiary_entities=true``, each a paged block searched with ``<key>_search``
-        (the older ``account_search`` / ``cost_center_search`` still work). A multi-entity chart lists the accounts of
-        ``coa_entity_id``.
+        (the older ``account_search`` / ``cost_center_search`` still work). A multi-entity
+        chart lists every account, or only those of ``coa_entity_id`` when it is given.
         """
         builder = MetadataBuilder(self.request)
         if builder.wants('static'):
-            builder.add_serializer('companies', self.user_companies, CompanyModelSnapshotSerializer)
+            builder.add_companies(self.user_companies)
         if builder.wants('accounts'):
-            company_id = builder.require_company()
-            SystemManager._check_user_company_permission(self.user_companies, company_id)
+            company_id = builder.require_accessible_company()
             config = CompanyAccountingConfig.objects.filter(company__id=company_id).first()
             if config is None:
                 accounts = Account.objects.none()
             elif config.coa_type == 'SINGLE':
                 accounts = Account.objects.filter(company__id=company_id, coa_entity_id='')
             else:
-                accounts = Account.objects.filter(company__id=company_id, coa_entity_id=builder.param('coa_entity_id'))
+                accounts = Account.objects.filter(company__id=company_id)
+                if builder.param('coa_entity_id'):
+                    accounts = accounts.filter(coa_entity_id=builder.param('coa_entity_id'))
             builder.add_page('accounts', accounts.select_related('parent').order_by('code'),
                              lambda objs: AccountListSerializer(objs, many=True).data,
                              ['code', 'name'], search_param='account_search')
         if builder.wants('cost_centers'):
-            company_id = builder.require_company()
-            SystemManager._check_user_company_permission(self.user_companies, company_id)
+            company_id = builder.require_accessible_company()
             builder.add_page('cost_centers',
                              CostCenter.objects.filter(cost_center_type__company__id=company_id).order_by('cost_center_name'),
                              lambda objs: CostCenterListSerializer(objs, many=True).data,
                              ['cost_center_name', 'short_name'], search_param='cost_center_search')
         if builder.wants('subsidiary_entities'):
-            SystemManager._check_user_company_permission(self.user_companies, builder.require_company())
+            builder.require_accessible_company()
             builder.add_subsidiary_entities()
         return builder.build()
 

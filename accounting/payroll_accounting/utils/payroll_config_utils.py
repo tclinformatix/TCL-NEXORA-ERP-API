@@ -76,19 +76,20 @@ class PayrollAccountingConfigUtils:
         if builder.wants('static'):
             builder.add_companies(self.user_companies)
         if builder.wants('accounts'):
+            builder.require_accessible_company()
             builder.add_posting_accounts('accounts', extra_values=['account_type'])
         if builder.wants('journal'):
-            builder.add_list('journal', Journal.objects.filter(company__id=builder.require_company()).order_by('code'),
+            builder.add_list('journal', Journal.objects.filter(company__id=builder.require_accessible_company()).order_by('code'),
                              ['id', 'code', 'name', 'category'], ['code', 'name'])
         if builder.wants('bank_accounts'):
             builder.add_list('bank_accounts',
-                             BankAccount.objects.filter(company__id=builder.require_company(), is_active=True)
+                             BankAccount.objects.filter(company__id=builder.require_accessible_company(), is_active=True)
                              .order_by('account_name'),
                              ['id', 'account_number', 'account_name', 'bank__name'],
                              ['account_number', 'account_name', 'bank__name'])
         if builder.wants('cost_centers'):
             builder.add_list('cost_centers',
-                             CostCenter.objects.filter(company__id=builder.require_company(), is_active=True)
+                             CostCenter.objects.filter(company__id=builder.require_accessible_company(), is_active=True)
                              .order_by('cost_center_name'),
                              ['id', 'cost_center_name', 'cost_center_location__reference_id'], ['cost_center_name'])
         if builder.wants('locations'):
@@ -96,7 +97,7 @@ class PayrollAccountingConfigUtils:
             # cost_center_count is the whole point: a location with more than one active
             # center resolves to the first by id unless one of them is marked
             # CostCenter.is_payroll_default — see build_cost_center_map.
-            company = CompanyModelSnapShot.objects.filter(id=builder.require_company()).first()
+            company = CompanyModelSnapShot.objects.filter(id=builder.require_accessible_company()).first()
             locations = (LocationModelSnapshot.objects.filter(company_reference_id=company.reference_id, health='active')
                          .order_by('location_name') if company else LocationModelSnapshot.objects.none())
             builder.add_page('locations', locations,

@@ -46,7 +46,8 @@ def bank_utils(request, user_companies, statuses=None, status_key='status', acco
     MetadataBuilder contract: ``?static=true`` -> status choices and companies,
     ``?banks=true`` -> the company's banks, paged. ``account_lists`` adds what the
     account form picks from: ``?gl_accounts=true`` (ASSET posting accounts, the only
-    ones a bank account may be tagged with), ``?currencies=true`` and
+    ones a bank account may be tagged with; ``include_headers=true`` keeps the headers
+    too, to pick a parent for a new account), ``?currencies=true`` and
     ``?branches=true`` (narrowed by an optional ``bank_id``).
     """
     builder = MetadataBuilder(request)
@@ -56,12 +57,13 @@ def bank_utils(request, user_companies, statuses=None, status_key='status', acco
         builder.add_companies(user_companies)
     if builder.wants('banks'):
         builder.add_list('banks',
-                         Bank.objects.filter(company__id=builder.require_company()).order_by('name', 'short_name'),
+                         Bank.objects.filter(company__id=builder.require_accessible_company()).order_by('name', 'short_name'),
                          ['id', 'name'], ['name', 'short_name'])
     if account_lists:
         if builder.wants('gl_accounts'):
             builder.require_accessible_company()
-            builder.add_posting_accounts('gl_accounts', postable_only=True, account_type='ASSET')
+            builder.add_posting_accounts('gl_accounts', postable_only=True, account_type='ASSET',
+                                         include_headers=builder.wants('include_headers'))
         if builder.wants('currencies'):
             builder.require_accessible_company()
             builder.add_currencies()
@@ -276,8 +278,13 @@ class BankBranchViewSet(viewsets.ViewSet):
         if not company and not bank:
             return Response({'error': 'Company ID or bank is required.'},
                             status=STATUS.HTTP_400_BAD_REQUEST)
-        qs = BankBranch.objects.select_related('bank').order_by(*BRANCH_ORDERING)
+        # Scoped either way: a bank on its own must also be one of the caller's.
+        qs = scoped_queryset(request, BankBranch,
+                             BankBranch.objects.select_related('bank').order_by(*BRANCH_ORDERING))
         if company:
+            if not company_accessible(request, company):
+                return Response({'error': 'You do not have access to this company.'},
+                                status=STATUS.HTTP_403_FORBIDDEN)
             qs = qs.filter(bank__company__id=company)
         if bank:
             qs = qs.filter(bank_id=bank)
@@ -377,6 +384,9 @@ class BankAccountViewSet(viewsets.ViewSet):
         company = request.query_params.get('company_id')
         if not company:
             return Response({'error':'Company ID is required'},status=STATUS.HTTP_400_BAD_REQUEST)
+        if not company_accessible(request, company):
+            return Response({'error': 'You do not have access to this company.'},
+                            status=STATUS.HTTP_403_FORBIDDEN)
         qs = (BankAccount.objects.select_related('bank', 'currency')
               .filter(bank__company__id=company)
               .order_by(*ACCOUNT_ORDERING))

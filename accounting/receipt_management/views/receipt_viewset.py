@@ -8,7 +8,6 @@ from django.core.exceptions import ValidationError
 
 from authentication.permissions import IsAuthenticated
 from permission_manager.decorators import require_hrm_permission
-from django.db.models import Q
 from requisition_management.pagination import CustomPageNumberPagination
 from system_manager.error_flattener import flatten_error
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
@@ -16,7 +15,6 @@ from system_manager.utils.user_access_service_utils import UserAccessServiceUtil
 from accounting.receipt_management.models import Receipt, ReceiptMethod, ReceiptStatus, ReceiptType
 from accounting.bank_management.views.bank_master_viewset import utils_response
 from accounting.cheque_management.models import Cheque, ChequeDirection, ChequeStatus
-from cost_center.models import CostCenter
 from system_manager.utils.metadata_builder import MetadataBuilder
 from accounting.receipt_management.serializers.receipt_serializers import (
     ReceiptListSerializer, ReceiptDetailSerializer,
@@ -85,13 +83,8 @@ class ReceiptViewSet(viewsets.ViewSet):
                 builder.require_accessible_company()
                 builder.add_posting_accounts('accounts', postable_only=True)
             if builder.wants('cost_centers'):
-                company_id = builder.require_accessible_company()
-                # ``company`` is nullable on a centre; its type always carries one.
-                builder.add_list('cost_centers',
-                                 CostCenter.objects.filter(Q(company__id=company_id)
-                                                           | Q(company__isnull=True, cost_center_type__company__id=company_id),
-                                                           is_active=True).order_by('cost_center_name', 'id'),
-                                 ['id', 'cost_center_name', 'short_name'], ['cost_center_name', 'short_name'])
+                builder.require_accessible_company()
+                builder.add_active_cost_centers()
             if builder.wants('subsidiary_entities'):
                 builder.require_accessible_company()
                 builder.add_subsidiary_entities()

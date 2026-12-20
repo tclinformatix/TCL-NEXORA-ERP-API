@@ -169,6 +169,40 @@ class AccountingUtilsMetadataTests(PlanningAPITestBase):
             with self.subTest(path=path):
                 r = self.get(path, **{key: "true", "company_id": self.co})
                 self.assertEqual([a["code"] for a in r.data[key]["results"]], codes)
+        # A new bank ledger account is created under a header.
+        r = self.get(A + "bank-account/utils/", gl_accounts="true", include_headers="true", company_id=self.co)
+        self.assertEqual([a["code"] for a in r.data["gl_accounts"]["results"]], ["1000", "1100"])
+
+    def test_multi_entity_chart_lists_every_account_unless_an_entity_is_given(self):
+        from accounting.models import Account
+        CompanyAccountingConfig.objects.filter(company=self.company_01).update(coa_type="MULTIPLE")
+        # bulk_create: save() assigns the entity's code prefix, beside the point here.
+        Account.objects.bulk_create([
+            Account(company=self.company_01, code=code, name=code, account_type="ASSET", normal_balance="DEBIT",
+                    coa_entity_id=entity, created_by_user_type='SYSTEM', updated_by_user_type='SYSTEM')
+            for code, entity in [("1100", ""), ("1200", "P1"), ("1300", "P2")]])
+        path = U + "journal-lines/utils/"
+        codes = lambda r: [a["code"] for a in r.data["accounts"]["results"]]
+        self.assertEqual(codes(self.get(path, accounts="true", company_id=self.co)), ["1100", "1200", "1300"])
+        self.assertEqual(codes(self.get(path, accounts="true", company_id=self.co, coa_entity_id="P1")), ["1200"])
+
+    def test_treasury_cost_centers_are_active_and_searched(self):
+        from cost_center.models import CostCenter
+        for name, active in [("Head Office", True), ("Site", True), ("Head Closed", False)]:
+            CostCenter.objects.create(company=self.company_01, cost_center_name=name, is_active=active)
+        r = self.get(U + "accounting-configuration/treasury-config/utils/", cost_centers="true",
+                     company_id=self.co, cost_centers_search="head")
+        rows = r.data["cost_centers"]["results"]
+        self.assertEqual([c["cost_center_name"] for c in rows], ["Head Office"])
+        self.assertEqual(set(rows[0]), {"id", "cost_center_name", "short_name"})
+
+    def test_static_companies_are_the_short_form(self):
+        for path in (U + "journal-lines/utils/", U + "accounting-configuration/utils/"):
+            with self.subTest(path=path):
+                r = self.get(path, static="true")
+                self.assertEqual(set(r.data["companies"][0]), {"id", "reference_id", "company_name"})
+        # The config modal maps over this one, so it stays a list.
+        self.assertIsInstance(r.data["entity_types"], list)
 
     def test_branches_narrow_to_their_bank(self):
         from accounting.bank_management.models import Bank, BankBranch
@@ -218,18 +252,46 @@ class AccountingUtilsMetadataTests(PlanningAPITestBase):
         r = self.get(A + "receipt/utils/", cheques="true", company_id=self.co)
         self.assertEqual([c["cheque_number"] for c in r.data["cheques"]["results"]], ["RECEIVED-RECEIVED"])
 
+    def test_cheque_books_and_leaves_stay_in_the_company_asked_for(self):
+        from accounting.bank_management.models import Bank, BankAccount
+        from accounting.cheque_management.models import ChequeBook, ChequeLeaf
+        bank = Bank.objects.create(company=self.company_01, name="AAA", short_name="AAA", created_by=self.employee_01)
+        account = BankAccount(bank=bank, company=self.company_01, branch_name="Main", account_number="1",
+                              address="x", city="x", zip_code="1", created_by=self.employee_01)
+        BankAccount.objects.bulk_create([account])
+        book, = ChequeBook.objects.bulk_create([ChequeBook(bank_account=account, cheque_book_no="B1",
+                                                           cheque_book_name="B1", first_page_number=1,
+                                                           last_page_number=1, total_pages=1)])
+        ChequeLeaf.objects.bulk_create([ChequeLeaf(cheque_book=book, cheque_page_number=1, numeric_number=1)])
+        for key, parent in [("cheque_books", {"bank_account_pk": str(account.pk)}),
+                            ("cheque_leafs", {"cheque_book_id": str(book.pk)})]:
+            for company, count in [(self.company_01, 1), (self.company_02, 0)]:
+                with self.subTest(key=key, company=company.company_name):
+                    r = self.get(A + "cheque/utils/", **{key: "true", "company_id": str(company.pk)}, **parent)
+                    self.assertEqual(r.status_code, 200, r.data)
+                    self.assertEqual(r.data[key]["count"], count)
+
     # Lists added with a company check: no company is a 400, someone else's a 403.
     SCOPED = {
         U + "accounting-configuration/utils/": ["currencies"],
-        U + "accounting-configuration/cost-center/utils/": ["cost_center_types"],
+        U + "accounting-configuration/cost-center/utils/": ["employees", "projects", "locations", "cost_center_types"],
         U + "accounting-configuration/subledger-policy/utils/": ["gl_accounts"],
         U + "accounting-configuration/gl-config/utils/": ["gl_accounts"],
-        U + "accounting-configuration/treasury-config/utils/": ["gl_accounts", "journals"],
+        U + "accounting-configuration/treasury-config/utils/": ["gl_accounts", "journals", "cost_centers"],
         A + "fx-rate/utils/": ["currencies"],
         A + "fiscal-period/utils/": ["fiscal_years"],
         A + "receipt/utils/": ["bank_accounts", "accounts", "cost_centers", "subsidiary_entities", "cheques"],
-        A + "bank-account/utils/": ["gl_accounts", "currencies", "branches"],
-        A + "eft/utils/": ["payments"],
+        A + "bank-account/utils/": ["banks", "gl_accounts", "currencies", "branches"],
+        A + "eft/utils/": ["bank_accounts", "payments"],
+        U + "journal-lines/utils/": ["accounts", "cost_centers", "subsidiary_entities"],
+        A + "cheque/utils/": ["deposit_slips", "bank_accounts", "cheque_books", "accounts", "journals", "cost_center",
+                              "project", "subsidiary", "cheque_leafs"],
+        A + "cheque-book/utils/": ["bank_accounts"],
+        A + "reconciliation/utils/": ["bank_accounts"],
+        A + "cash-management/utils/": ["bank_accounts"],
+        A + "deposit-slip/utils/": ["cheques"],
+        A + "cheque-print-template/utils/": ["banks"],
+        A + "payroll-accounting-config/utils/": ["accounts", "journal", "bank_accounts", "cost_centers", "locations"],
     }
 
     def test_new_lists_need_a_company_the_user_may_see(self):
@@ -240,10 +302,30 @@ class AccountingUtilsMetadataTests(PlanningAPITestBase):
                     r = self.get(path, **{key: "true", "company_id": str(uuid.uuid4())})
                     self.assertEqual(r.status_code, 403, r.data)
 
+    def test_record_lists_need_a_company_the_user_may_see(self):
+        for name in ("cheque", "cheque-book", "deposit-slip", "cheque-print-template", "eft", "reconciliation",
+                     "bank-account", "bank-branch"):
+            with self.subTest(name=name):
+                path = f"{A}{name}/fetch/"
+                self.assertEqual(self.get(path).status_code, 400)
+                self.assertEqual(self.get(path, company_id=str(uuid.uuid4())).status_code, 403)
+                self.assertEqual(self.get(path, company_id=self.co).status_code, 200)
+
+    def test_branches_of_a_bank_out_of_reach_are_not_listed(self):
+        from accounting.bank_management.models import Bank, BankBranch
+        bank = Bank.objects.create(company=self.company_01, name="AAA", short_name="AAA", created_by=self.employee_01)
+        BankBranch.objects.create(bank=bank, branch_name="Main", branch_code="01")
+        path = A + "bank-branch/fetch/"
+        self.assertEqual(len(self.get(path, bank=str(bank.pk)).data["results"]), 1)
+        self.mock_company.return_value = (self.company_02, [self.company_02])
+        self.assertEqual(self.get(path, bank=str(bank.pk)).data["results"], [])
+
     def test_utils_refuse_a_user_without_the_permission(self):
         self.mock_permission.return_value = False
         self.mock_permissions_map.side_effect = lambda *a, **kw: {}
-        for path in [*self.SCOPED, U + "coa-entity/utils/", A + "currencies/utils/", A + "fiscal-year/utils/",
+        # Payroll's utils endpoint asks only for a login.
+        scoped = [p for p in self.SCOPED if "payroll" not in p]
+        for path in [*scoped, U + "coa-entity/utils/", A + "currencies/utils/", A + "fiscal-year/utils/",
                      U + "accounting-configuration/subsidiary-entity/utils/"]:
             with self.subTest(path=path):
                 self.assertEqual(self.get(path, static="true").status_code, 403)
@@ -256,7 +338,7 @@ class AccountingUtilsMetadataTests(PlanningAPITestBase):
         U + "accounting-configuration/subledger-policy/utils/": ["gl_accounts"],
         U + "accounting-configuration/subsidiary-entity/utils/": [],
         U + "accounting-configuration/gl-config/utils/": ["gl_accounts"],
-        U + "accounting-configuration/treasury-config/utils/": ["gl_accounts", "journals"],
+        U + "accounting-configuration/treasury-config/utils/": ["gl_accounts", "journals", "cost_centers"],
         A + "currencies/utils/": [],
         A + "fx-rate/utils/": ["currencies"],
         A + "fiscal-year/utils/": [],
