@@ -16,6 +16,9 @@ import logging
 from system_manager.error_flattener import flatten_error
 from audit.utils import get_model_class_history
 from permission_manager.decorators import require_hrm_permission
+from system_manager.utils.metadata_builder import MetadataBuilder
+from system_manager.utils.company_scope import user_companies
+from accounting.bank_management.views.bank_master_viewset import utils_response
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +33,17 @@ class CurrencyViewSet(BaseViewSet):
     @property
     def currency_utils(self):
         return CurrencyUtils(self.request)
+
+    @require_hrm_permission('accounting-configuration', 'view')
+    @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
+    def utils(self, request):
+        """``?static=true`` -> ``companies``."""
+        def build():
+            builder = MetadataBuilder(request)
+            if builder.wants('static'):
+                builder.add_companies(user_companies(request))
+            return builder.build()
+        return utils_response(build)
 
     @require_hrm_permission('accounting-configuration', 'view')
     def list(self, request, *args, **kwargs):

@@ -8,11 +8,16 @@ from django.core.exceptions import ValidationError
 
 from authentication.permissions import IsAuthenticated
 from permission_manager.decorators import require_hrm_permission
+from django.db.models import Q
 from requisition_management.pagination import CustomPageNumberPagination
 from system_manager.error_flattener import flatten_error
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 
-from accounting.receipt_management.models import Receipt
+from accounting.receipt_management.models import Receipt, ReceiptMethod, ReceiptStatus, ReceiptType
+from accounting.bank_management.views.bank_master_viewset import utils_response
+from accounting.cheque_management.models import Cheque, ChequeDirection, ChequeStatus
+from cost_center.models import CostCenter
+from system_manager.utils.metadata_builder import MetadataBuilder
 from accounting.receipt_management.serializers.receipt_serializers import (
     ReceiptListSerializer, ReceiptDetailSerializer,
 )
@@ -58,6 +63,50 @@ class ReceiptViewSet(viewsets.ViewSet):
         return receipt
 
     # ── reads ──────────────────────────────────────────────────────────────
+
+    @require_hrm_permission('receipt-management', 'view')
+    @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
+    def utils(self, request):
+        """
+        ``?static=true`` -> status / type / method choices and ``companies``; every other
+        flag -> that list for ``company_id``, paged and searched with ``<key>_search``.
+        """
+        def build():
+            builder = MetadataBuilder(request)
+            if builder.wants('static'):
+                builder.add_choices('receipt_statuses', ReceiptStatus.choices)
+                builder.add_choices('receipt_types', ReceiptType.choices)
+                builder.add_choices('receipt_methods', ReceiptMethod.choices)
+                builder.add_companies(self._user_companies)
+            if builder.wants('bank_accounts'):
+                builder.require_accessible_company()
+                builder.add_bank_accounts_with_bank()
+            if builder.wants('accounts'):
+                builder.require_accessible_company()
+                builder.add_posting_accounts('accounts', postable_only=True)
+            if builder.wants('cost_centers'):
+                company_id = builder.require_accessible_company()
+                # ``company`` is nullable on a centre; its type always carries one.
+                builder.add_list('cost_centers',
+                                 CostCenter.objects.filter(Q(company__id=company_id)
+                                                           | Q(company__isnull=True, cost_center_type__company__id=company_id),
+                                                           is_active=True).order_by('cost_center_name', 'id'),
+                                 ['id', 'cost_center_name', 'short_name'], ['cost_center_name', 'short_name'])
+            if builder.wants('subsidiary_entities'):
+                builder.require_accessible_company()
+                builder.add_subsidiary_entities()
+            if builder.wants('cheques'):
+                # Cheques received from a payer that can still bring the money in.
+                builder.add_list('cheques',
+                                 Cheque.objects.filter(company__id=builder.require_accessible_company(),
+                                                       direction=ChequeDirection.RECEIVED)
+                                 .exclude(status__in=[ChequeStatus.CANCELLED, ChequeStatus.BOUNCED])
+                                 .order_by('-cheque_date', 'id'),
+                                 ['id', 'cheque_number', 'drawer_name', 'amount', 'cheque_date', 'status'],
+                                 ['cheque_number', 'drawer_name'])
+            return builder.build()
+        return utils_response(build)
+
     @require_hrm_permission('receipt-management', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch', permission_classes=[IsAuthenticated])
     def fetch(self, request):

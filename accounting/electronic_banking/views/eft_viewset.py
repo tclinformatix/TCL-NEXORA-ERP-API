@@ -18,6 +18,7 @@ from accounting.electronic_banking.serializers.eft_serializers import (
 )
 from accounting.bank_management.models import (BankAccount)
 from accounting.electronic_banking.utils.eft_service import EFTService
+from accounting.payment_management.models import Payment, PaymentStatus
 from accounting.electronic_banking.utils.history_service import EFTHistoryService
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from system_manager.utils.metadata_builder import MetadataBuilder
@@ -65,6 +66,15 @@ class EFTInstructionViewSet(viewsets.ViewSet):
                 builder.add_companies(self.user_companies)
             if builder.wants('bank_accounts'):
                 builder.add_bank_accounts_with_bank()
+            if builder.wants('payments'):
+                # Only the statuses an EFT file accepts (see EFTService).
+                builder.add_list('payments',
+                                 Payment.objects.filter(company__id=builder.require_accessible_company(),
+                                                        status__in=[PaymentStatus.APPROVED, PaymentStatus.RELEASED,
+                                                                    PaymentStatus.POSTED])
+                                 .order_by('-payment_no', 'id'),
+                                 ['id', 'payment_no', 'payee_name', 'amount', 'payment_method', 'status'],
+                                 ['payment_no', 'payee_name'])
             return builder.build()
         return utils_response(build)
 

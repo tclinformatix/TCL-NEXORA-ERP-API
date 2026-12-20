@@ -52,9 +52,9 @@ class JournalEntryLineUtils:
     
     def utility_informations(self):
         """
-        MetadataBuilder contract: ``?accounts=true`` / ``?cost_centers=true``, each a
-        paged block searched with ``<key>_search`` (the older ``account_search`` /
-        ``cost_center_search`` still work). A multi-entity chart lists the accounts of
+        MetadataBuilder contract: ``?accounts=true`` / ``?cost_centers=true`` /
+        ``?subsidiary_entities=true``, each a paged block searched with ``<key>_search``
+        (the older ``account_search`` / ``cost_center_search`` still work). A multi-entity chart lists the accounts of
         ``coa_entity_id``.
         """
         builder = MetadataBuilder(self.request)
@@ -80,6 +80,9 @@ class JournalEntryLineUtils:
                              CostCenter.objects.filter(cost_center_type__company__id=company_id).order_by('cost_center_name'),
                              lambda objs: CostCenterListSerializer(objs, many=True).data,
                              ['cost_center_name', 'short_name'], search_param='cost_center_search')
+        if builder.wants('subsidiary_entities'):
+            SystemManager._check_user_company_permission(self.user_companies, builder.require_company())
+            builder.add_subsidiary_entities()
         return builder.build()
 
     def _validate_subsidiary(self,account_code,subsidiary_code):

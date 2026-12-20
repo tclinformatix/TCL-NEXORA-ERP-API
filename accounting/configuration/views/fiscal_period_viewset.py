@@ -9,12 +9,15 @@ from authentication.permissions import (
     IsAuthenticated
 )
 from ..utility_funcs.fiscal_period_funcs import FiscalPeriodUtils
-from ...models import FiscalPeriod
+from ...models import FiscalPeriod, FiscalYear
 from ...serializers import FiscalPeriodSerializer
 import logging
 from audit.utils import get_model_class_history
 from system_manager.error_flattener import flatten_error
 from permission_manager.decorators import require_hrm_permission
+from system_manager.utils.metadata_builder import MetadataBuilder
+from system_manager.utils.company_scope import user_companies
+from accounting.bank_management.views.bank_master_viewset import utils_response
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +32,23 @@ class FiscalPeriodViewSet(BaseViewSet):
     @property
     def fiscal_period_utils(self):
         return FiscalPeriodUtils(self.request)
+
+    @require_hrm_permission('accounting-configuration', 'view')
+    @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
+    def utils(self, request):
+        """``?static=true`` -> ``period_statuses`` and ``companies``; ``?fiscal_years=true`` -> the company's years, paged."""
+        def build():
+            builder = MetadataBuilder(request)
+            if builder.wants('static'):
+                builder.add_choices('period_statuses', FiscalPeriod.STATUS_CHOICES)
+                builder.add_companies(user_companies(request))
+            if builder.wants('fiscal_years'):
+                builder.add_list('fiscal_years',
+                                 FiscalYear.objects.filter(company__id=builder.require_accessible_company())
+                                 .order_by('-start_date'),
+                                 ['id', 'start_date', 'end_date', 'is_active', 'is_closed'])
+            return builder.build()
+        return utils_response(build)
 
     @require_hrm_permission('accounting-configuration', 'view')
     def list(self, request, *args, **kwargs):
