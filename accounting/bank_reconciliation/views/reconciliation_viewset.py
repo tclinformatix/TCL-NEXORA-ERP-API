@@ -88,6 +88,9 @@ class ReconciliationViewSet(viewsets.ViewSet):
         company_id = request.query_params.get('company_id')
         if not company_id:
             return Response({'error':'Company ID is required'},status=STATUS.HTTP_400_BAD_REQUEST)
+        if not company_accessible(request, company_id):
+            return Response({'error': 'You do not have access to this company.'},
+                            status=STATUS.HTTP_403_FORBIDDEN)
         qs = BankStatement.objects.filter(company__id=company_id).select_related('bank_account').order_by('-statement_date')
         if request.query_params.get('bank_account'):
             qs = qs.filter(bank_account_id=request.query_params['bank_account'])

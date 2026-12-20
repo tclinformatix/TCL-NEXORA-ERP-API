@@ -70,6 +70,7 @@ class PayrollAccountingConfigViewSet(viewsets.ViewSet):
 
     # ------------------------------------------------------------------ reads
 
+    @require_hrm_permission(FEATURE, 'view')
     @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
     def utility_information(self, request):
         try:

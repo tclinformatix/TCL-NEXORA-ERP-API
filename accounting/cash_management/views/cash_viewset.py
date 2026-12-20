@@ -98,9 +98,18 @@ class CashManagementViewSet(viewsets.ViewSet):
     @require_hrm_permission('cash-management', 'view')
     @action(detail=False, methods=['GET'], url_path='group-position')
     def group_position(self, request):
-        ids = [x for x in request.query_params.get('companies', '').split(',') if x]
-        companies = list(CompanyModelSnapShot.objects.filter(pk__in=ids)) if ids \
-            else list(CompanyModelSnapShot.objects.all())
+        """
+        Positions of the caller's companies: all of them, or those named in
+        ``companies`` (comma-separated) or ``company_id``. Naming one out of reach is a 403.
+        """
+        params = request.query_params
+        ids = {x.strip() for x in f"{params.get('companies', '')},{params.get('company_id', '')}".split(',') if x.strip()}
+        companies = list(self.user_companies)
+        if ids:
+            if not ids <= {str(company.pk) for company in companies}:
+                return Response({'error': 'You do not have access to this company.'},
+                                status=STATUS.HTTP_403_FORBIDDEN)
+            companies = [company for company in companies if str(company.pk) in ids]
         return Response(self._service.group_position(companies, request.query_params.get('as_of')))
 
     @require_hrm_permission('cash-management', 'view')

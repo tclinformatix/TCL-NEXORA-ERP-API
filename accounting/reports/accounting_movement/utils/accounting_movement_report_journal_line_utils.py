@@ -1,5 +1,6 @@
 from ...utils import AccountingReportUtils
 from ....accounting_movement.utils.account_balance_utils import AccountBalanceUtils
+from ....accounting_movement.utils.company_access import accessible_company_id, company_record
 from django.core.exceptions import ValidationError
 from ....models import Account
 from django.utils import timezone
@@ -337,12 +338,13 @@ class AccountingMovementJournalLineReportUtils:
 
             if not company_id:
                 raise ValidationError("Company ID is required")
+            company_id = accessible_company_id(self.request, company_id)
             if not start_date:
                 raise ValidationError("Start Date is required")
             if not account_id:
                 raise ValidationError("Account ID is required")
             
-            account = Account.objects.get(id=account_id)
+            account = company_record(Account, account_id, company_id, "Account")
             if account.has_children:
                 raise ValidationError("Account has children. Try fetching acconting movement first")
             

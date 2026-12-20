@@ -1,5 +1,6 @@
 from ...utils import AccountingReportUtils
 from ....accounting_movement.utils.account_balance_utils import AccountBalanceUtils
+from ....accounting_movement.utils.company_access import accessible_company_id, company_record
 from django.core.exceptions import ValidationError
 from ....models import JournalEntry
 from django.utils import timezone
@@ -800,12 +801,13 @@ class AccountingMovementJournalEntryReportUtils:
 
             if not company_id:
                 raise ValidationError("Company ID is required")
+            company_id = accessible_company_id(self.request, company_id)
             if not start_date:
                 raise ValidationError("Start Date is required")
             if not journal_entry_id:
                 raise ValidationError("Jounral Entry ID is required")
             
-            journal_entry = JournalEntry.objects.get(id=journal_entry_id)
+            journal_entry = company_record(JournalEntry, journal_entry_id, company_id, "Journal Entry")
 
             accounting_balance_utils = AccountBalanceUtils(request=self.request,company_id=company_id,
                                                            start_date=start_date,

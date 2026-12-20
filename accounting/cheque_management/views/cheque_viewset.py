@@ -350,6 +350,9 @@ class ChequeViewSet(viewsets.ViewSet):
         company = request.query_params.get('company_id')
         if not company:
             return Response({'error':'Company Id is required'},status=STATUS.HTTP_400_BAD_REQUEST)
+        if not company_accessible(request, company):
+            return Response({'error': 'You do not have access to this company.'},
+                            status=STATUS.HTTP_403_FORBIDDEN)
         qs = Cheque.objects.filter(is_post_dated=True,company__id=company).exclude(
             status__in=[ChequeStatus.CLEARED, ChequeStatus.CANCELLED, ChequeStatus.BOUNCED]
         ).order_by('cheque_date')
