@@ -5,13 +5,14 @@ from django.db import DatabaseError
 from rest_framework import viewsets, status as STATUS
 from rest_framework.decorators import action
 from rest_framework.response import Response
+from rest_framework.exceptions import PermissionDenied
 from django.db.models import ProtectedError
 
 from authentication.permissions import IsAuthenticated
 from system_manager.error_flattener import flatten_error
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from system_manager.utils.metadata_builder import MetadataBuilder
-from system_manager.utils.company_scope import scoped_get
+from system_manager.utils.company_scope import company_accessible, scoped_get
 from audit.utils import get_model_class_history
 from audit.mixins import AuditLogMixin
 
@@ -55,9 +56,11 @@ class ChequePrintTemplateViewSet(viewsets.ViewSet):
             if builder.wants('static'):
                 builder.add_companies(self.user_companies)
             if builder.wants('banks'):
-                builder.add_list('banks', Bank.objects.filter(company__id=builder.require_company()).order_by('name'),
+                builder.add_list('banks', Bank.objects.filter(company__id=builder.require_accessible_company()).order_by('name'),
                                  ['id', 'name'], ['name'])
             return Response(builder.build(), status=STATUS.HTTP_200_OK)
+        except PermissionDenied as e:
+            return Response({'error':flatten_error(e)},status=STATUS.HTTP_403_FORBIDDEN)
         except Exception as e:
             return Response({'error':flatten_error(e)},status=STATUS.HTTP_400_BAD_REQUEST)
 
@@ -68,6 +71,9 @@ class ChequePrintTemplateViewSet(viewsets.ViewSet):
             company_id = request.query_params.get('company_id')
             if not company_id:
                 return Response({'error':'Company ID is required'},status=STATUS.HTTP_400_BAD_REQUEST)
+            if not company_accessible(request, company_id):
+                return Response({'error': 'You do not have access to this company.'},
+                                status=STATUS.HTTP_403_FORBIDDEN)
             qs = ChequePrintTemplate.objects.filter(company__id=company_id).select_related('bank')
             if request.query_params.get('bank'):
                 qs = qs.filter(bank_id=request.query_params['bank'])

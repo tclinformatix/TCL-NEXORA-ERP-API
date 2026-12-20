@@ -57,6 +57,7 @@ class CashManagementViewSet(viewsets.ViewSet):
             if builder.wants('static'):
                 builder.add_companies(self.user_companies)
             if builder.wants('bank_accounts'):
+                builder.require_accessible_company()
                 builder.add_bank_accounts_with_bank()
             return builder.build()
         return utils_response(build)

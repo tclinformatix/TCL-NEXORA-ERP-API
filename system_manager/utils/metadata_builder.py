@@ -233,14 +233,16 @@ class MetadataBuilder:
             search_fields=["employee_department_name"],
         )
 
-    def add_posting_accounts(self, key="accounts", extra_values=None, postable_only=False, account_type=None):
+    def add_posting_accounts(self, key="accounts", extra_values=None, postable_only=False, account_type=None,
+                             include_headers=False):
         """
         The company's accounts for a posting picker: a single chart keeps only the
         company-wide accounts (``coa_entity_type=''``). With no accounting
         configuration the page holds one placeholder row, as these screens always showed.
 
         ``postable_only`` leaves out header and inactive accounts, which no entry may
-        use; ``account_type`` keeps a single type (e.g. ``ASSET``).
+        use (``include_headers`` keeps the active headers, for picking a parent account);
+        ``account_type`` keeps a single type (e.g. ``ASSET``).
         """
         from accounting.models import Account, CompanyAccountingConfig
         self.require_company()
@@ -255,7 +257,9 @@ class MetadataBuilder:
         if config.coa_type == "SINGLE":
             queryset = queryset.filter(coa_entity_type="")
         if postable_only:
-            queryset = queryset.filter(is_header=False, is_active=True)
+            queryset = queryset.filter(is_active=True)
+            if not include_headers:
+                queryset = queryset.filter(is_header=False)
         if account_type:
             queryset = queryset.filter(account_type=account_type)
         self.add_list(key=key, queryset=queryset.order_by("code"), values=values,
@@ -292,6 +296,16 @@ class MetadataBuilder:
         from accounting.models import Currency
         self.add_list(key, Currency.objects.filter(company__id=self.require_company()).order_by("code", "id"),
                       ["id", "code", "name", "symbol"], ["code", "name", "symbol"])
+
+    def add_active_cost_centers(self, key="cost_centers"):
+        """The company's active cost centers, whatever their location, searched with ``<key>_search``."""
+        from cost_center.models import CostCenter
+        company_id = self.require_company()
+        # ``company`` is nullable on a center; its type always carries one.
+        self.add_list(key, CostCenter.objects.filter(Q(company__id=company_id)
+                                                     | Q(company__isnull=True, cost_center_type__company__id=company_id),
+                                                     is_active=True).order_by("cost_center_name", "id"),
+                      ["id", "cost_center_name", "short_name"], ["cost_center_name", "short_name"])
 
     def add_subsidiary_entities(self, key="subsidiary_entities"):
         """The company's active sub-ledger entities, searched with ``<key>_search``."""

@@ -8,7 +8,7 @@ import logging
 from accounting.models import Account, CompanyAccountingConfig,Currency, FxRate,FiscalYear,FiscalPeriod,Journal
 from cost_center.models import CostCenter,CostCenterType
 from audit.mixins import AuditLogMixin
-from snapshot.serializers import CompanyModelSnapshotSerializer,CompanyModelSnapshotListSerializer
+from snapshot.serializers import CompanyModelSnapshotListSerializer
 from ...serializers import (CompanyAccountingConfigSerializer,CompanyAccountingConfigCreateUpdateSerializer,FiscalYearSerializer,
                             )
 from accounting.subsidiary_ledger_management.models import (AccountSubLedgerPolicy,SubsidiaryEntity,SubsidiaryEntityType,
@@ -44,10 +44,11 @@ class CompanyAccountingConfigUtils:
         builder = MetadataBuilder(self.request)
         all_companies = self.user_access_service_utils.get_user_company()[1]
         if builder.wants('static'):
+            # A list of pairs, unlike the other choices: the config modal maps over it.
             builder.add_value('entity_types', CompanyAccountingConfig.COA_ENTITY_TYPE_CHOICES)
             builder.add_choices('code_formats', CompanyAccountingConfig.CODE_FORMAT_CHOICES)
             builder.add_choices('spacing_strategies', CompanyAccountingConfig.SPACING_STRATEGY_CHOICES)
-            builder.add_serializer('companies', all_companies, CompanyModelSnapshotSerializer)
+            builder.add_companies(all_companies)
         if builder.wants('fiscal_years') or builder.wants('statistics'):
             company_id = builder.require_company()
             # The figures below are per company: only for a company the user may see.
@@ -82,14 +83,15 @@ class CompanyAccountingConfigUtils:
         if builder.wants('static'):
             builder.add_companies(self.user_access_service_utils.get_user_company()[1])
         if builder.wants('employees'):
+            builder.require_accessible_company()
             builder.add_employees(key='employees', location_scoped=False, active_only=False)
         if builder.wants('projects'):
             builder.add_list('projects',
-                             Project.objects.filter(project_type__company__id=builder.require_company())
+                             Project.objects.filter(project_type__company__id=builder.require_accessible_company())
                              .order_by('project_name'),
                              ['project_code', 'project_name'], ['project_code', 'project_name'])
         if builder.wants('locations'):
-            company = CompanyModelSnapShot.objects.get(pk=builder.require_company())
+            company = CompanyModelSnapShot.objects.get(pk=builder.require_accessible_company())
             builder.add_list('locations',
                              LocationModelSnapshot.objects.filter(company_reference_id=company.reference_id)
                              .order_by('location_name'),
@@ -164,7 +166,7 @@ class CompanyAccountingConfigUtils:
         return builder.build()
 
     def treasury_config_utility_information(self):
-        """``?static=true`` -> ``companies``; ``?gl_accounts=true`` / ``?journals=true`` -> paged lists."""
+        """``?static=true`` -> ``companies``; ``?gl_accounts=true`` / ``?journals=true`` / ``?cost_centers=true`` -> paged lists."""
         builder = MetadataBuilder(self.request)
         if builder.wants('static'):
             builder.add_companies(self.user_access_service_utils.get_user_company()[1])
@@ -175,6 +177,9 @@ class CompanyAccountingConfigUtils:
                              Journal.objects.filter(company__id=builder.require_accessible_company())
                              .order_by('code', 'id'),
                              ['id', 'code', 'name'], ['code', 'name'])
+        if builder.wants('cost_centers'):
+            builder.require_accessible_company()
+            builder.add_active_cost_centers()
         return builder.build()
 
     def _get_user_tracking_data(self):

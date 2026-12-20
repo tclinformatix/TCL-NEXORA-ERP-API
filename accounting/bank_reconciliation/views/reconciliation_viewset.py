@@ -25,7 +25,7 @@ from snapshot.serializers import CompanyModelSnapshotListSerializer
 from django.db.models import Q
 from django.db.models import F
 from permission_manager.decorators import require_hrm_permission
-from system_manager.utils.company_scope import scoped_get, scoped_queryset
+from system_manager.utils.company_scope import company_accessible, scoped_get, scoped_queryset
 
 logger = logging.getLogger(__name__)
 
@@ -62,6 +62,7 @@ class ReconciliationViewSet(viewsets.ViewSet):
                 builder.add_choices('bank_statement_status', StatementStatus.choices)
                 builder.add_companies(self.user_companies)
             if builder.wants('bank_accounts'):
+                builder.require_accessible_company()
                 builder.add_bank_accounts_with_bank()
             return builder.build()
         return utils_response(build)
@@ -274,6 +275,9 @@ class ReconciliationViewSet(viewsets.ViewSet):
         company_id = request.query_params.get('company_id')
         if not company_id:
             return Response({'error':'Company ID is required'},status=STATUS.HTTP_400_BAD_REQUEST)
+        if not company_accessible(request, company_id):
+            return Response({'error': 'You do not have access to this company.'},
+                            status=STATUS.HTTP_403_FORBIDDEN)
         qs = Reconciliation.objects.select_related('bank_account', 'statement').filter(company__id=company_id).order_by('-created_at')
         if request.query_params.get('bank_account'):
             qs = qs.filter(bank_account_id=request.query_params['bank_account'])

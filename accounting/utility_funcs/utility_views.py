@@ -151,16 +151,8 @@ class AccountingUtilityViewset(viewsets.ViewSet):
     @require_hrm_permission('voucher-management', 'view')
     @action(detail=False,methods=['GET'],url_path='journal-lines/utils',permission_classes=[IsAuthenticated])
     def get_journal_lines_utility_informations(self,request):
-        try:
-            informations=self.journal_entry_line_utils.utility_informations()
-            return Response(data=informations,status=status.HTTP_200_OK)
-        except DjangoValidationError as e:
-            return Response({'error': e.messages[0] if getattr(e, 'messages', None) else str(e)}, status=400)
-        except Exception as e:
-            message = flatten_error(e)
-            logger.error(f"Error fetching journal entry line utility informations: {message}",exc_info=True)
-            return Response({'error':f"Error while fetching journal entry line utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-        
+        return self._utils_response(self.journal_entry_line_utils.utility_informations, 'journal entry line')
+
     @require_hrm_permission('voucher-management', 'view')
     @action(detail=False,methods=['GET'],url_path='coa-entity/utils',permission_classes=[IsAuthenticated])
     def get_coa_entity_utility_informations(self,request):

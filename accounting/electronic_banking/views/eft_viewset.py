@@ -27,7 +27,7 @@ from snapshot.serializers import CompanyModelSnapshotListSerializer
 from audit.mixins import AuditLogMixin
 from audit.utils import get_model_class_history
 from permission_manager.decorators import require_hrm_permission
-from system_manager.utils.company_scope import scoped_get, scoped_queryset
+from system_manager.utils.company_scope import company_accessible, scoped_get, scoped_queryset
 
 logger = logging.getLogger(__name__)
 
@@ -65,6 +65,7 @@ class EFTInstructionViewSet(viewsets.ViewSet):
                 builder.add_choices('format', EFTFileFormat.choices)
                 builder.add_companies(self.user_companies)
             if builder.wants('bank_accounts'):
+                builder.require_accessible_company()
                 builder.add_bank_accounts_with_bank()
             if builder.wants('payments'):
                 # Only the statuses an EFT file accepts (see EFTService).
@@ -84,6 +85,9 @@ class EFTInstructionViewSet(viewsets.ViewSet):
         company_id = request.query_params.get('company_id')
         if not company_id:
             return Response({'error':'Company ID is required'},status=STATUS.HTTP_400_BAD_REQUEST)
+        if not company_accessible(request, company_id):
+            return Response({'error': 'You do not have access to this company.'},
+                            status=STATUS.HTTP_403_FORBIDDEN)
         qs = EFTInstruction.objects.filter(company__id=company_id).order_by('-created_at')
         if request.query_params.get('status'):
             qs = qs.filter(status=request.query_params['status'])

@@ -6,6 +6,7 @@ from django.db import DatabaseError
 from rest_framework import viewsets, status as STATUS
 from rest_framework.decorators import action
 from rest_framework.response import Response
+from rest_framework.exceptions import PermissionDenied
 
 from authentication.permissions import IsAuthenticated
 from requisition_management.pagination import CustomPageNumberPagination
@@ -38,7 +39,7 @@ from project_management.models import Project
 from accounting.subsidiary_ledger_management.models import SubsidiaryEntity
 from django.db.models import F
 from permission_manager.decorators import require_hrm_permission
-from system_manager.utils.company_scope import scoped_get, scoped_queryset
+from system_manager.utils.company_scope import company_accessible, scoped_get, scoped_queryset
 
 logger = logging.getLogger(__name__)
 
@@ -84,8 +85,11 @@ class ChequeBookViewSet(viewsets.ViewSet):
                 builder.add_choices('cheque_book_status', ChequeBookStatus.choices)
                 builder.add_companies(self.user_companies)
             if builder.wants('bank_accounts'):
+                builder.require_accessible_company()
                 builder.add_bank_accounts_with_bank()
             return Response(builder.build(), status=STATUS.HTTP_200_OK)
+        except PermissionDenied as e:
+            return Response({'error':flatten_error(e)},status=STATUS.HTTP_403_FORBIDDEN)
         except Exception as e:
             return Response({'error':flatten_error(e)},status=STATUS.HTTP_400_BAD_REQUEST)
 
@@ -96,6 +100,9 @@ class ChequeBookViewSet(viewsets.ViewSet):
         print(f"Company ID: {company_id}")
         if not company_id:
             return Response({'error':'Company Id is required'},status=STATUS.HTTP_400_BAD_REQUEST)
+        if not company_accessible(request, company_id):
+            return Response({'error': 'You do not have access to this company.'},
+                            status=STATUS.HTTP_403_FORBIDDEN)
         qs = ChequeBook.objects.filter(bank_account__bank__company__id=company_id).select_related('bank_account').order_by('-created_at')
         if request.query_params.get('bank_account'):
             qs = qs.filter(bank_account_id=request.query_params['bank_account'])
@@ -258,41 +265,44 @@ class ChequeViewSet(viewsets.ViewSet):
                 builder.add_companies(self.user_companies)
             if builder.wants('deposit_slips'):
                 builder.add_list('deposit_slips',
-                                 DepositSlip.objects.filter(company__id=builder.require_company()).order_by('-deposit_date'),
+                                 DepositSlip.objects.filter(company__id=builder.require_accessible_company()).order_by('-deposit_date'),
                                  ['id', 'slip_number', 'deposit_date'], ['slip_number'])
             if builder.wants('bank_accounts'):
+                builder.require_accessible_company()
                 builder.add_bank_accounts_with_bank()
             if builder.wants('cheque_books'):
-                builder.require_company()
                 builder.add_list('cheque_books',
-                                 ChequeBook.objects.filter(bank_account__id=builder.required_param('bank_account_pk', 'Bank account'))
+                                 ChequeBook.objects.filter(bank_account__bank__company__id=builder.require_accessible_company(),
+                                                           bank_account__id=builder.required_param('bank_account_pk', 'Bank account'))
                                  .order_by('-created_at'),
                                  ['id', 'cheque_book_no', 'cheque_book_name'], ['cheque_book_no', 'cheque_book_name'])
             if builder.wants('accounts'):
-                builder.add_list('accounts', Account.objects.filter(company__id=builder.require_company()).order_by('code'),
+                builder.add_list('accounts', Account.objects.filter(company__id=builder.require_accessible_company()).order_by('code'),
                                  ['id', 'name', 'code'], ['code', 'name'])
             if builder.wants('journals'):
-                builder.add_list('journals', Journal.objects.filter(company__id=builder.require_company()).order_by('code'),
+                builder.add_list('journals', Journal.objects.filter(company__id=builder.require_accessible_company()).order_by('code'),
                                  ['id', 'name', 'code'], ['code', 'name'])
             if builder.wants('cost_center'):
                 builder.add_list('cost_center',
-                                 CostCenter.objects.filter(company__id=builder.require_company()).order_by('cost_center_name'),
+                                 CostCenter.objects.filter(company__id=builder.require_accessible_company()).order_by('cost_center_name'),
                                  ['id', 'cost_center_name'], ['cost_center_name'])
             if builder.wants('project'):
                 builder.add_list('project',
-                                 Project.objects.filter(project_type__company__id=builder.require_company()).order_by('project_name'),
+                                 Project.objects.filter(project_type__company__id=builder.require_accessible_company()).order_by('project_name'),
                                  ['project_code', 'project_name'], ['project_code', 'project_name'])
             if builder.wants('subsidiary'):
                 builder.add_list('subsidiary',
-                                 SubsidiaryEntity.objects.filter(company__id=builder.require_company()).order_by('code'),
+                                 SubsidiaryEntity.objects.filter(company__id=builder.require_accessible_company()).order_by('code'),
                                  ['id', 'code', 'display_name'], ['code', 'display_name'])
             if builder.wants('cheque_leafs'):
-                builder.require_company()
                 builder.add_list('cheque_leafs',
-                                 ChequeLeaf.objects.filter(cheque_book__id=builder.required_param('cheque_book_id', 'Cheque book'))
+                                 ChequeLeaf.objects.filter(cheque_book__bank_account__bank__company__id=builder.require_accessible_company(),
+                                                           cheque_book__id=builder.required_param('cheque_book_id', 'Cheque book'))
                                  .order_by('cheque_page_number'),
                                  ['id', 'cheque_page_number', 'numeric_number'], ['numeric_number'])
             return Response(builder.build(), status=STATUS.HTTP_200_OK)
+        except PermissionDenied as e:
+            return Response({'error':flatten_error(e)},status=STATUS.HTTP_403_FORBIDDEN)
         except Exception as e:
             return Response({'error':flatten_error(e)},status=STATUS.HTTP_400_BAD_REQUEST)
 
@@ -304,6 +314,9 @@ class ChequeViewSet(viewsets.ViewSet):
         if not p.get('company_id'):
             return Response({'error':'Company ID is required'},status=STATUS.HTTP_400_BAD_REQUEST)
         company = p.get('company_id')
+        if not company_accessible(request, company):
+            return Response({'error': 'You do not have access to this company.'},
+                            status=STATUS.HTTP_403_FORBIDDEN)
         qs = Cheque.objects.select_related('bank_account').filter(company__id=company).order_by('-created_at')
         if p.get('direction'):
             qs = qs.filter(direction=p['direction'])
@@ -615,10 +628,12 @@ class DepositSlipViewSet(viewsets.ViewSet):
                 builder.add_companies(self.user_companies)
             if builder.wants('cheques'):
                 builder.add_list('cheques',
-                                 Cheque.objects.filter(company__id=builder.require_company(), status=ChequeStatus.RECEIVED)
+                                 Cheque.objects.filter(company__id=builder.require_accessible_company(), status=ChequeStatus.RECEIVED)
                                  .order_by('-created_at'),
                                  ['id', 'cheque_number', 'drawer_name', 'amount'], ['cheque_number', 'drawer_name'])
             return Response(builder.build(), status=STATUS.HTTP_200_OK)
+        except PermissionDenied as e:
+            return Response({'error':flatten_error(e)},status=STATUS.HTTP_403_FORBIDDEN)
         except Exception as e:
             return Response({'error':flatten_error(e)},status=STATUS.HTTP_400_BAD_REQUEST)
 
@@ -628,6 +643,9 @@ class DepositSlipViewSet(viewsets.ViewSet):
         company_id = request.query_params.get('company_id')
         if not company_id:
             return Response({'error':'Company ID is required'},status=STATUS.HTTP_400_BAD_REQUEST)
+        if not company_accessible(request, company_id):
+            return Response({'error': 'You do not have access to this company.'},
+                            status=STATUS.HTTP_403_FORBIDDEN)
         qs = DepositSlip.objects.filter(company__id=company_id).order_by('-created_at')
         search = request.query_params.get('search')
         if search:

@@ -17,7 +17,7 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import DatabaseError, IntegrityError
 from rest_framework import status as STATUS, viewsets
 from rest_framework.decorators import action
-from rest_framework.exceptions import ValidationError as DRFValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError as DRFValidationError
 from rest_framework.response import Response
 
 from audit.utils import (
@@ -77,6 +77,8 @@ class PayrollAccountingConfigViewSet(viewsets.ViewSet):
             return Response(data, status=STATUS.HTTP_200_OK)
         except DjangoValidationError as e:
             return Response({'error': e.messages[0] if getattr(e, 'messages', None) else str(e)}, status=400)
+        except PermissionDenied as e:
+            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_403_FORBIDDEN)
         except Exception as e:
             message = flatten_error(e)
             logger.error(f"Unexpected error fetching payroll accounting config utils: {message}", exc_info=True)
