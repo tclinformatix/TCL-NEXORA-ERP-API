@@ -40,6 +40,19 @@ class AccountingUtilityViewset(viewsets.ViewSet):
     @property
     def coa_entity_utils(self):
         return COAEntityUtils(self.request)
+
+    def _utils_response(self, build, label):
+        """Run a utils builder: a bad param is a 400, a company out of reach a 403."""
+        try:
+            return Response(data=build(),status=status.HTTP_200_OK)
+        except DjangoValidationError as e:
+            return Response({'error': e.messages[0] if getattr(e, 'messages', None) else str(e)}, status=400)
+        except PermissionDenied as e:
+            return Response({'error':flatten_error(e)},status=status.HTTP_403_FORBIDDEN)
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Error fetching {label} utility informations: {message}",exc_info=True)
+            return Response({'error':f"Error while fetching {label} utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
     
     @require_hrm_permission('accounting-configuration', 'view')
     @action(detail=False,methods=['GET'],url_path='accounting-configuration/utils',permission_classes=[IsAuthenticated])
@@ -64,6 +77,8 @@ class AccountingUtilityViewset(viewsets.ViewSet):
             return Response(data=informations,status=status.HTTP_200_OK)
         except DjangoValidationError as e:
             return Response({'error': e.messages[0] if getattr(e, 'messages', None) else str(e)}, status=400)
+        except PermissionDenied as e:
+            return Response({'error':flatten_error(e)},status=status.HTTP_403_FORBIDDEN)
         except Exception as e:
             message = flatten_error(e)
             logger.error(f"Error fetching accounting config cost center utility informations: {message}",exc_info=True)
@@ -72,17 +87,27 @@ class AccountingUtilityViewset(viewsets.ViewSet):
     @require_hrm_permission('accounting-configuration', 'view')
     @action(detail=False,methods=['GET'],url_path='accounting-configuration/tax-code/utils',permission_classes=[IsAuthenticated])
     def get_accounting_configuration_tax_code_utility_informations(self,request):
-        try:
-            informations=self.accounting_config_utils.tax_code_utility_information()
-            return Response(data=informations,status=status.HTTP_200_OK)
-        except DjangoValidationError as e:
-            return Response({'error': e.messages[0] if getattr(e, 'messages', None) else str(e)}, status=400)
-        except PermissionDenied as e:
-            return Response({'error':flatten_error(e)},status=status.HTTP_403_FORBIDDEN)
-        except Exception as e:
-            message = flatten_error(e)
-            logger.error(f"Error fetching accounting config tax code utility informations: {message}",exc_info=True)
-            return Response({'error':f"Error while fetching accounting config tax code utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        return self._utils_response(self.accounting_config_utils.tax_code_utility_information, 'tax code')
+
+    @require_hrm_permission('subledger_policy', 'view')
+    @action(detail=False,methods=['GET'],url_path='accounting-configuration/subledger-policy/utils',permission_classes=[IsAuthenticated])
+    def get_accounting_configuration_subledger_policy_utility_informations(self,request):
+        return self._utils_response(self.accounting_config_utils.subledger_policy_utility_information, 'subledger policy')
+
+    @require_hrm_permission('subsidiary_entity', 'view')
+    @action(detail=False,methods=['GET'],url_path='accounting-configuration/subsidiary-entity/utils',permission_classes=[IsAuthenticated])
+    def get_accounting_configuration_subsidiary_entity_utility_informations(self,request):
+        return self._utils_response(self.accounting_config_utils.subsidiary_entity_utility_information, 'subsidiary entity')
+
+    @require_hrm_permission('accounting-configuration', 'view')
+    @action(detail=False,methods=['GET'],url_path='accounting-configuration/gl-config/utils',permission_classes=[IsAuthenticated])
+    def get_accounting_configuration_gl_config_utility_informations(self,request):
+        return self._utils_response(self.accounting_config_utils.gl_config_utility_information, 'GL config')
+
+    @require_hrm_permission('bank-management', 'view')
+    @action(detail=False,methods=['GET'],url_path='accounting-configuration/treasury-config/utils',permission_classes=[IsAuthenticated])
+    def get_accounting_configuration_treasury_config_utility_informations(self,request):
+        return self._utils_response(self.accounting_config_utils.treasury_config_utility_information, 'treasury config')
 
     @require_hrm_permission('chart-of-accounts', 'view')
     @action(detail=False,methods=['GET'],url_path='account/utils',permission_classes=[IsAuthenticated])
@@ -136,6 +161,7 @@ class AccountingUtilityViewset(viewsets.ViewSet):
             logger.error(f"Error fetching journal entry line utility informations: {message}",exc_info=True)
             return Response({'error':f"Error while fetching journal entry line utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
+    @require_hrm_permission('voucher-management', 'view')
     @action(detail=False,methods=['GET'],url_path='coa-entity/utils',permission_classes=[IsAuthenticated])
     def get_coa_entity_utility_informations(self,request):
         try:

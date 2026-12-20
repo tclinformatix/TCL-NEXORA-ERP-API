@@ -4,6 +4,7 @@ import logging
 from rest_framework import viewsets, status as STATUS
 from rest_framework.decorators import action
 from rest_framework.response import Response
+from rest_framework.exceptions import PermissionDenied
 from django.db import DatabaseError
 from authentication.permissions import IsAuthenticated
 from requisition_management.pagination import CustomPageNumberPagination
@@ -39,11 +40,14 @@ BRANCH_ORDERING = ('-is_active', 'bank__name', 'branch_name', 'branch_code', '-c
 ACCOUNT_ORDERING = ('-is_active', 'bank__name', 'account_name', 'account_number', '-created_at')
 
 
-def bank_utils(request, user_companies, statuses=None, status_key='status'):
+def bank_utils(request, user_companies, statuses=None, status_key='status', account_lists=False):
     """
     The utils payload shared by the bank, branch and account screens, on the
     MetadataBuilder contract: ``?static=true`` -> status choices and companies,
-    ``?banks=true`` -> the company's banks, paged.
+    ``?banks=true`` -> the company's banks, paged. ``account_lists`` adds what the
+    account form picks from: ``?gl_accounts=true`` (ASSET posting accounts, the only
+    ones a bank account may be tagged with), ``?currencies=true`` and
+    ``?branches=true`` (narrowed by an optional ``bank_id``).
     """
     builder = MetadataBuilder(request)
     if builder.wants('static'):
@@ -54,16 +58,33 @@ def bank_utils(request, user_companies, statuses=None, status_key='status'):
         builder.add_list('banks',
                          Bank.objects.filter(company__id=builder.require_company()).order_by('name', 'short_name'),
                          ['id', 'name'], ['name', 'short_name'])
+    if account_lists:
+        if builder.wants('gl_accounts'):
+            builder.require_accessible_company()
+            builder.add_posting_accounts('gl_accounts', postable_only=True, account_type='ASSET')
+        if builder.wants('currencies'):
+            builder.require_accessible_company()
+            builder.add_currencies()
+        if builder.wants('branches'):
+            branches = BankBranch.objects.filter(bank__company__id=builder.require_accessible_company(), is_active=True)
+            if builder.param('bank_id'):
+                branches = branches.filter(bank__id=builder.param('bank_id'))
+            builder.add_list('branches', branches.order_by('branch_name', 'id'),
+                             ['id', 'bank_id', 'branch_name', 'branch_code', 'bank_routing'],
+                             ['branch_name', 'branch_code', 'bank_routing'])
     return builder.build()
 
 
 def utils_response(build):
-    """Run a utils builder; a missing ``company_id`` (or other bad param) is a 400."""
+    """Run a utils builder; a bad or missing param is a 400, a company out of reach a 403."""
     try:
         return Response(build(), status=STATUS.HTTP_200_OK)
     except DjangoValidationError as e:
         return Response({'error': e.messages[0] if getattr(e, 'messages', None) else str(e)},
                         status=STATUS.HTTP_400_BAD_REQUEST)
+    except PermissionDenied as e:
+        # Caught here: the permission decorator turns anything that escapes into a 500.
+        return Response({'error': flatten_error(e)}, status=STATUS.HTTP_403_FORBIDDEN)
 
 
 def normalised_status(params, choices):
@@ -347,7 +368,8 @@ class BankAccountViewSet(viewsets.ViewSet):
     @require_hrm_permission('bank-accounts', 'view')
     @action(detail=False, methods=['GET'], url_path='utils')
     def utils(self,request):
-        return utils_response(lambda: bank_utils(request, self.user_companies, statuses=BankAccountStatus.choices))
+        return utils_response(lambda: bank_utils(request, self.user_companies, statuses=BankAccountStatus.choices,
+                                                 account_lists=True))
 
     @require_hrm_permission('bank-accounts', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch')

@@ -10,6 +10,9 @@ from authentication.permissions import (
     IsAuthenticated
 )
 from permission_manager.decorators import require_hrm_permission
+from system_manager.utils.metadata_builder import MetadataBuilder
+from system_manager.utils.company_scope import user_companies
+from accounting.bank_management.views.bank_master_viewset import utils_response
 import logging
 from system_manager.error_flattener import flatten_error
 from audit.utils import get_model_class_history
@@ -25,6 +28,20 @@ class FxRateViewset(viewsets.ViewSet):
     def fx_rate_funcs(self):
         return FxRateUtils(self.request)
     
+    @require_hrm_permission('accounting-configuration', 'view')
+    @action(detail=False, methods=['GET'], url_path='utils', permission_classes=[IsAuthenticated])
+    def utils(self, request):
+        """``?static=true`` -> ``companies``; ``?currencies=true`` -> the company's currencies, paged."""
+        def build():
+            builder = MetadataBuilder(request)
+            if builder.wants('static'):
+                builder.add_companies(user_companies(request))
+            if builder.wants('currencies'):
+                builder.require_accessible_company()
+                builder.add_currencies()
+            return builder.build()
+        return utils_response(build)
+
     @require_hrm_permission('accounting-configuration', 'view')
     @action(detail=False,methods=['GET'],url_path='get-fxrates',permission_classes=[IsAuthenticated])
     def get_fx_rates(self,request):

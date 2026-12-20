@@ -176,6 +176,15 @@ class MetadataBuilder:
             raise ValidationError("Company ID is required.")
         return self.company_id
 
+    def require_accessible_company(self):
+        """``require_company``, refusing (403) a company the caller may not act in."""
+        from rest_framework.exceptions import PermissionDenied
+        from system_manager.utils.company_scope import company_accessible
+        company_id = self.require_company()
+        if not company_accessible(self.request, company_id):
+            raise PermissionDenied("You do not have access to this company.")
+        return company_id
+
     def require_project(self):
         self.project_code = self.request.query_params.get("project_code")
         if not self.project_code:
@@ -224,11 +233,14 @@ class MetadataBuilder:
             search_fields=["employee_department_name"],
         )
 
-    def add_posting_accounts(self, key="accounts", extra_values=None):
+    def add_posting_accounts(self, key="accounts", extra_values=None, postable_only=False, account_type=None):
         """
         The company's accounts for a posting picker: a single chart keeps only the
         company-wide accounts (``coa_entity_type=''``). With no accounting
         configuration the page holds one placeholder row, as these screens always showed.
+
+        ``postable_only`` leaves out header and inactive accounts, which no entry may
+        use; ``account_type`` keeps a single type (e.g. ``ASSET``).
         """
         from accounting.models import Account, CompanyAccountingConfig
         self.require_company()
@@ -242,6 +254,10 @@ class MetadataBuilder:
         queryset = Account.objects.filter(company__id=self.company_id)
         if config.coa_type == "SINGLE":
             queryset = queryset.filter(coa_entity_type="")
+        if postable_only:
+            queryset = queryset.filter(is_header=False, is_active=True)
+        if account_type:
+            queryset = queryset.filter(account_type=account_type)
         self.add_list(key=key, queryset=queryset.order_by("code"), values=values,
                       search_fields=["code", "name"])
 
@@ -270,6 +286,19 @@ class MetadataBuilder:
             search_fields=["code","symbol","name"],
             limit=20
         )
+
+    def add_currencies(self, key="currencies"):
+        """The company's currencies, searched with ``<key>_search``."""
+        from accounting.models import Currency
+        self.add_list(key, Currency.objects.filter(company__id=self.require_company()).order_by("code", "id"),
+                      ["id", "code", "name", "symbol"], ["code", "name", "symbol"])
+
+    def add_subsidiary_entities(self, key="subsidiary_entities"):
+        """The company's active sub-ledger entities, searched with ``<key>_search``."""
+        from accounting.subsidiary_ledger_management.models import SubsidiaryEntity
+        self.add_list(key, SubsidiaryEntity.objects.filter(company__id=self.require_company(), is_active=True)
+                      .order_by("code", "id"),
+                      ["id", "code", "display_name", "entity_type"], ["code", "display_name"])
 
     def add_cost_center(self,key="cost_center",location_scoped=True,project_code=None):
         from cost_center.models import CostCenter

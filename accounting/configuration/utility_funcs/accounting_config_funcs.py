@@ -6,12 +6,13 @@ from rest_framework.exceptions import ValidationError as DRFValidationError
 import logging
 
 from accounting.models import Account, CompanyAccountingConfig,Currency, FxRate,FiscalYear,FiscalPeriod,Journal
-from cost_center.models import CostCenter
+from cost_center.models import CostCenter,CostCenterType
 from audit.mixins import AuditLogMixin
 from snapshot.serializers import CompanyModelSnapshotSerializer,CompanyModelSnapshotListSerializer
 from ...serializers import (CompanyAccountingConfigSerializer,CompanyAccountingConfigCreateUpdateSerializer,FiscalYearSerializer,
                             )
-from accounting.subsidiary_ledger_management.models import (AccountSubLedgerPolicy,SubsidiaryEntity)
+from accounting.subsidiary_ledger_management.models import (AccountSubLedgerPolicy,SubsidiaryEntity,SubsidiaryEntityType,
+                                                            SubLedgerStrictness)
 from accounting.tax_management.models import TaxCode, TaxType
 
 from ..utility_funcs.fiscal_year_funcs import FiscalYearUtils
@@ -35,20 +36,26 @@ class CompanyAccountingConfigUtils:
 
     def utility_informations(self):
         """
-        MetadataBuilder contract: ``?static=true`` -> ``entity_types`` and ``companies``;
-        ``?fiscal_years=true`` -> the company's fiscal years, paged; ``?statistics=true``
-        -> the company's record counts. Both need a ``company_id`` the user may see.
+        MetadataBuilder contract: ``?static=true`` -> ``entity_types``, ``code_formats``,
+        ``spacing_strategies`` and ``companies``; ``?currencies=true`` -> the company's
+        currencies, paged; ``?fiscal_years=true`` -> the company's fiscal years, paged; ``?statistics=true``
+        -> the company's record counts. All but static need a ``company_id`` the user may see.
         """
         builder = MetadataBuilder(self.request)
         all_companies = self.user_access_service_utils.get_user_company()[1]
         if builder.wants('static'):
             builder.add_value('entity_types', CompanyAccountingConfig.COA_ENTITY_TYPE_CHOICES)
+            builder.add_choices('code_formats', CompanyAccountingConfig.CODE_FORMAT_CHOICES)
+            builder.add_choices('spacing_strategies', CompanyAccountingConfig.SPACING_STRATEGY_CHOICES)
             builder.add_serializer('companies', all_companies, CompanyModelSnapshotSerializer)
         if builder.wants('fiscal_years') or builder.wants('statistics'):
             company_id = builder.require_company()
             # The figures below are per company: only for a company the user may see.
             if str(company_id) not in {str(c.id) for c in (all_companies or [])}:
                 raise PermissionDenied("You do not have access to this company.")
+        if builder.wants('currencies'):
+            builder.require_accessible_company()
+            builder.add_currencies()
         if builder.wants('fiscal_years'):
             builder.add_page('fiscal_years',
                              FiscalYear.objects.filter(company__id=company_id).select_related('company')
@@ -70,7 +77,7 @@ class CompanyAccountingConfigUtils:
         return builder.build()
 
     def cost_center_utility_information(self):
-        """MetadataBuilder contract: ``?static=true`` / ``?employees=true`` / ``?projects=true`` / ``?locations=true``."""
+        """MetadataBuilder contract: ``?static=true`` / ``?employees=true`` / ``?projects=true`` / ``?locations=true`` / ``?cost_center_types=true``."""
         builder = MetadataBuilder(self.request)
         if builder.wants('static'):
             builder.add_companies(self.user_access_service_utils.get_user_company()[1])
@@ -87,6 +94,11 @@ class CompanyAccountingConfigUtils:
                              LocationModelSnapshot.objects.filter(company_reference_id=company.reference_id)
                              .order_by('location_name'),
                              ['id', 'location_name'], ['location_name'])
+        if builder.wants('cost_center_types'):
+            builder.add_list('cost_center_types',
+                             CostCenterType.objects.filter(company__id=builder.require_accessible_company())
+                             .order_by('type_name', 'id'),
+                             ['id', 'type_name'], ['type_name'])
         return builder.build()
 
     def tax_code_utility_information(self):
@@ -101,10 +113,68 @@ class CompanyAccountingConfigUtils:
             builder.add_choices('tax_types', TaxType.choices)
             builder.add_companies(all_companies)
         if builder.wants('gl_accounts'):
-            company_id = builder.require_company()
-            if str(company_id) not in {str(c.id) for c in (all_companies or [])}:
-                raise PermissionDenied("You do not have access to this company.")
-            builder.add_posting_accounts(key='gl_accounts')
+            self._add_gl_accounts(builder)
+        return builder.build()
+
+    @staticmethod
+    def _add_gl_accounts(builder):
+        """``gl_accounts``: the accounts an entry may be posted to, in a company the user may see."""
+        builder.require_accessible_company()
+        builder.add_posting_accounts(key='gl_accounts', postable_only=True)
+
+    def subledger_policy_utility_information(self):
+        """
+        ``?static=true`` -> ``strictness``, ``entity_types`` (each ``allow_*`` flag of the
+        policy and its label) and ``companies``; ``?gl_accounts=true`` -> posting accounts.
+        """
+        builder = MetadataBuilder(self.request)
+        if builder.wants('static'):
+            builder.add_choices('strictness', SubLedgerStrictness.choices)
+            builder.add_value('entity_types', {f'allow_{value.lower()}': label
+                                               for value, label in SubsidiaryEntityType.choices})
+            builder.add_companies(self.user_access_service_utils.get_user_company()[1])
+        if builder.wants('gl_accounts'):
+            self._add_gl_accounts(builder)
+        return builder.build()
+
+    def subsidiary_entity_utility_information(self):
+        """``?static=true`` -> ``entity_types`` and ``companies``."""
+        builder = MetadataBuilder(self.request)
+        if builder.wants('static'):
+            builder.add_choices('entity_types', SubsidiaryEntityType.choices)
+            builder.add_companies(self.user_access_service_utils.get_user_company()[1])
+        return builder.build()
+
+    def gl_config_utility_information(self):
+        """
+        ``?static=true`` -> ``gl_fields`` (the account fields of an asset category's GL
+        config, read off the model) and ``companies``; ``?gl_accounts=true`` -> posting accounts.
+        """
+        from accounting.asset_management.models import AssetCategoryGLConfig
+        builder = MetadataBuilder(self.request)
+        if builder.wants('static'):
+            builder.add_value('gl_fields', [
+                {'name': field.name, 'label': str(field.verbose_name).title(),
+                 'required': not field.blank, 'help_text': str(field.help_text)}
+                for field in AssetCategoryGLConfig._meta.fields if field.related_model is Account
+            ])
+            builder.add_companies(self.user_access_service_utils.get_user_company()[1])
+        if builder.wants('gl_accounts'):
+            self._add_gl_accounts(builder)
+        return builder.build()
+
+    def treasury_config_utility_information(self):
+        """``?static=true`` -> ``companies``; ``?gl_accounts=true`` / ``?journals=true`` -> paged lists."""
+        builder = MetadataBuilder(self.request)
+        if builder.wants('static'):
+            builder.add_companies(self.user_access_service_utils.get_user_company()[1])
+        if builder.wants('gl_accounts'):
+            self._add_gl_accounts(builder)
+        if builder.wants('journals'):
+            builder.add_list('journals',
+                             Journal.objects.filter(company__id=builder.require_accessible_company())
+                             .order_by('code', 'id'),
+                             ['id', 'code', 'name'], ['code', 'name'])
         return builder.build()
 
     def _get_user_tracking_data(self):

@@ -127,22 +127,152 @@ class AccountingUtilsMetadataTests(PlanningAPITestBase):
         r = self.get(path, gl_accounts="true", company_id=str(uuid.uuid4()))
         self.assertEqual(r.status_code, 403, r.data)
 
+    def test_static_choices_of_the_configuration_screens(self):
+        from accounting.asset_management.models import AssetCategoryGLConfig
+        from accounting.subsidiary_ledger_management.models import AccountSubLedgerPolicy, SubsidiaryEntityType
+        C = U + "accounting-configuration/"
+        policy = self.get(C + "subledger-policy/utils/", static="true").data
+        self.assertEqual(set(policy["strictness"]), {"OPTIONAL", "REQUIRED"})
+        flags = {f.name for f in AccountSubLedgerPolicy._meta.fields if f.name.startswith("allow_")}
+        self.assertEqual(set(policy["entity_types"]), flags)
+        entity = self.get(C + "subsidiary-entity/utils/", static="true").data
+        self.assertEqual(entity["entity_types"], dict(SubsidiaryEntityType.choices))
+        gl_fields = self.get(C + "gl-config/utils/", static="true").data["gl_fields"]
+        self.assertIn("asset_account", [f["name"] for f in gl_fields])
+        for field in gl_fields:
+            self.assertEqual(field["required"], not AssetCategoryGLConfig._meta.get_field(field["name"]).blank)
+        config = self.get(C + "utils/", static="true").data
+        self.assertEqual(config["code_formats"], dict(CompanyAccountingConfig.CODE_FORMAT_CHOICES))
+        self.assertEqual(config["spacing_strategies"], dict(CompanyAccountingConfig.SPACING_STRATEGY_CHOICES))
+        period = self.get(A + "fiscal-period/utils/", static="true").data
+        self.assertEqual(set(period["period_statuses"]), {"OPEN", "CLOSED", "LOCKED"})
+        receipt = self.get(A + "receipt/utils/", static="true").data
+        self.assertEqual(set(receipt), {"receipt_statuses", "receipt_types", "receipt_methods", "companies"})
+
+    def test_account_pickers_offer_only_accounts_an_entry_may_use(self):
+        from accounting.models import Account
+        for code, name, atype, extra in [("1000", "Assets", "ASSET", {"is_header": True}),
+                                         ("1100", "Cash at Bank", "ASSET", {}),
+                                         ("1200", "Old Bank", "ASSET", {"is_active": False}),
+                                         ("2100", "AIT Payable", "LIABILITY", {})]:
+            Account.objects.create(company=self.company_01, code=code, name=name, account_type=atype,
+                                   normal_balance="DEBIT" if atype == "ASSET" else "CREDIT",
+                                   created_by_user_type='SYSTEM', updated_by_user_type='SYSTEM', **extra)
+        C = U + "accounting-configuration/"
+        for path, key, codes in [(C + "tax-code/utils/", "gl_accounts", ["1100", "2100"]),
+                                 (C + "subledger-policy/utils/", "gl_accounts", ["1100", "2100"]),
+                                 (C + "gl-config/utils/", "gl_accounts", ["1100", "2100"]),
+                                 (C + "treasury-config/utils/", "gl_accounts", ["1100", "2100"]),
+                                 (A + "receipt/utils/", "accounts", ["1100", "2100"]),
+                                 # A bank account may only be tagged with an ASSET account.
+                                 (A + "bank-account/utils/", "gl_accounts", ["1100"])]:
+            with self.subTest(path=path):
+                r = self.get(path, **{key: "true", "company_id": self.co})
+                self.assertEqual([a["code"] for a in r.data[key]["results"]], codes)
+
+    def test_branches_narrow_to_their_bank(self):
+        from accounting.bank_management.models import Bank, BankBranch
+        banks = [Bank.objects.create(company=self.company_01, name=n, short_name=n, created_by=self.employee_01)
+                 for n in ("AAA", "BBB")]
+        for bank in banks:
+            BankBranch.objects.create(bank=bank, branch_name=f"{bank.name} Main", branch_code="01")
+        path = A + "bank-account/utils/"
+        r = self.get(path, branches="true", company_id=self.co)
+        self.assertEqual(r.data["branches"]["count"], 2)
+        r = self.get(path, branches="true", company_id=self.co, bank_id=str(banks[0].pk))
+        self.assertEqual([b["branch_name"] for b in r.data["branches"]["results"]], ["AAA Main"])
+        self.assertEqual(self.get(path, branches="true", company_id=self.co, bank_id="x").status_code, 400)
+
+    def test_payments_and_cheques_offer_only_usable_rows(self):
+        import datetime
+        from accounting.models import Account, Journal
+        from cost_center.models import CostCenter
+        from accounting.bank_management.models import Bank, BankAccount
+        from accounting.cheque_management.models import Cheque
+        from accounting.payment_management.models import Payment, PaymentStatus
+        today = datetime.date(2026, 1, 1)
+        bank = Bank.objects.create(company=self.company_01, name="AAA", short_name="AAA", created_by=self.employee_01)
+        account = BankAccount(bank=bank, company=self.company_01, branch_name="Main", account_number="1",
+                              address="x", city="x", zip_code="1", created_by=self.employee_01)
+        BankAccount.objects.bulk_create([account])
+        currency = Currency.objects.filter(company=self.company_01).first()
+        Payment.objects.bulk_create([
+            Payment(company=self.company_01, payment_no=status, status=status, amount=1, bank_account=account,
+                    currency=currency, payment_date=today) for status in PaymentStatus.values])
+        r = self.get(A + "eft/utils/", payments="true", company_id=self.co)
+        self.assertEqual({p["status"] for p in r.data["payments"]["results"]}, {"APPROVED", "RELEASED", "POSTED"})
+
+        ledger = Account.objects.create(company=self.company_01, code="1100", name="Cash at Bank", account_type="ASSET",
+                                        normal_balance="DEBIT", created_by_user_type='SYSTEM',
+                                        updated_by_user_type='SYSTEM')
+        journal = Journal.objects.create(company=self.company_01, code="CHQ", name="Cheques",
+                                         default_currency=currency)
+        center = CostCenter.objects.create(company=self.company_01, cost_center_name="HQ")
+        Cheque.objects.bulk_create([
+            Cheque(company=self.company_01, cheque_number=f"{direction}-{status}", direction=direction, status=status,
+                   amount=1, cheque_date=today, received_or_issued_date=today, clearing_date=today,
+                   bank_account=account, account=ledger, journal_type=journal, cost_center=center,
+                   project=Project.objects.get(project_code="ACC-PRJ-01"))
+            for direction, status in [("RECEIVED", "RECEIVED"), ("RECEIVED", "BOUNCED"), ("RECEIVED", "CANCELLED"),
+                                      ("ISSUED", "ISSUED")]])
+        r = self.get(A + "receipt/utils/", cheques="true", company_id=self.co)
+        self.assertEqual([c["cheque_number"] for c in r.data["cheques"]["results"]], ["RECEIVED-RECEIVED"])
+
+    # Lists added with a company check: no company is a 400, someone else's a 403.
+    SCOPED = {
+        U + "accounting-configuration/utils/": ["currencies"],
+        U + "accounting-configuration/cost-center/utils/": ["cost_center_types"],
+        U + "accounting-configuration/subledger-policy/utils/": ["gl_accounts"],
+        U + "accounting-configuration/gl-config/utils/": ["gl_accounts"],
+        U + "accounting-configuration/treasury-config/utils/": ["gl_accounts", "journals"],
+        A + "fx-rate/utils/": ["currencies"],
+        A + "fiscal-period/utils/": ["fiscal_years"],
+        A + "receipt/utils/": ["bank_accounts", "accounts", "cost_centers", "subsidiary_entities", "cheques"],
+        A + "bank-account/utils/": ["gl_accounts", "currencies", "branches"],
+        A + "eft/utils/": ["payments"],
+    }
+
+    def test_new_lists_need_a_company_the_user_may_see(self):
+        for path, keys in self.SCOPED.items():
+            for key in keys:
+                with self.subTest(path=path, key=key):
+                    self.assertEqual(self.get(path, **{key: "true"}).status_code, 400)
+                    r = self.get(path, **{key: "true", "company_id": str(uuid.uuid4())})
+                    self.assertEqual(r.status_code, 403, r.data)
+
+    def test_utils_refuse_a_user_without_the_permission(self):
+        self.mock_permission.return_value = False
+        self.mock_permissions_map.side_effect = lambda *a, **kw: {}
+        for path in [*self.SCOPED, U + "coa-entity/utils/", A + "currencies/utils/", A + "fiscal-year/utils/",
+                     U + "accounting-configuration/subsidiary-entity/utils/"]:
+            with self.subTest(path=path):
+                self.assertEqual(self.get(path, static="true").status_code, 403)
+
     # ── every endpoint answers its flags with pages ───────────────────────────
 
     ENDPOINTS = {
         U + "account/utils/": [],
-        U + "accounting-configuration/utils/": ["fiscal_years"],
-        U + "accounting-configuration/cost-center/utils/": ["employees", "projects", "locations"],
+        U + "accounting-configuration/utils/": ["fiscal_years", "currencies"],
+        U + "accounting-configuration/subledger-policy/utils/": ["gl_accounts"],
+        U + "accounting-configuration/subsidiary-entity/utils/": [],
+        U + "accounting-configuration/gl-config/utils/": ["gl_accounts"],
+        U + "accounting-configuration/treasury-config/utils/": ["gl_accounts", "journals"],
+        A + "currencies/utils/": [],
+        A + "fx-rate/utils/": ["currencies"],
+        A + "fiscal-year/utils/": [],
+        A + "fiscal-period/utils/": ["fiscal_years"],
+        A + "receipt/utils/": ["bank_accounts", "accounts", "cost_centers", "subsidiary_entities", "cheques"],
+        U + "accounting-configuration/cost-center/utils/": ["employees", "projects", "locations", "cost_center_types"],
         U + "accounting-configuration/tax-code/utils/": ["gl_accounts"],
         U + "coa-entity/utils/": [],
         U + "journal-entries/utils/": ["company_journals", "company_fiscal_period", "company_currency"],
-        U + "journal-lines/utils/": ["accounts", "cost_centers"],
+        U + "journal-lines/utils/": ["accounts", "cost_centers", "subsidiary_entities"],
         U + "journal/utils/": ["company_currency"],
         A + "bank/utils/": ["banks"],
         A + "bank-branch/utils/": ["banks"],
-        A + "bank-account/utils/": ["banks"],
+        A + "bank-account/utils/": ["banks", "gl_accounts", "currencies", "branches"],
         A + "reconciliation/utils/": ["bank_accounts"],
-        A + "eft/utils/": ["bank_accounts"],
+        A + "eft/utils/": ["bank_accounts", "payments"],
         A + "cash-management/utils/": ["bank_accounts"],
         A + "cheque-book/utils/": ["bank_accounts"],
         A + "cheque/utils/": ["deposit_slips", "bank_accounts", "accounts", "journals", "cost_center",
