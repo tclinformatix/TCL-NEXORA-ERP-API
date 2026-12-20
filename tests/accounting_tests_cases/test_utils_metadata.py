@@ -105,12 +105,35 @@ class AccountingUtilsMetadataTests(PlanningAPITestBase):
         r = self.get(path, cheque_leafs="true", company_id=self.co, cheque_book_id=str(uuid.uuid4()))
         self.assertTrue(_is_page(r.data["cheque_leafs"]))
 
+    def test_tax_code_static_serves_every_tax_type(self):
+        from accounting.tax_management.models import TaxType
+        r = self.get(U + "accounting-configuration/tax-code/utils/", static="true")
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(set(r.data), {"tax_types", "companies"})
+        self.assertEqual(r.data["tax_types"], dict(TaxType.choices))
+
+    def test_tax_code_gl_accounts_are_searched_and_scoped(self):
+        from accounting.models import Account
+        for code, name, atype, nb in [("1100", "Input VAT Receivable", "ASSET", "DEBIT"),
+                                      ("2100", "AIT Payable", "LIABILITY", "CREDIT")]:
+            Account.objects.create(company=self.company_01, code=code, name=name, account_type=atype,
+                                   normal_balance=nb, created_by_user_type='SYSTEM',
+                                   updated_by_user_type='SYSTEM')
+        path = U + "accounting-configuration/tax-code/utils/"
+        r = self.get(path, gl_accounts="true", company_id=self.co, gl_accounts_search="VAT")
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual([a["code"] for a in r.data["gl_accounts"]["results"]], ["1100"])
+        self.assertEqual(self.get(path, gl_accounts="true").status_code, 400)
+        r = self.get(path, gl_accounts="true", company_id=str(uuid.uuid4()))
+        self.assertEqual(r.status_code, 403, r.data)
+
     # ── every endpoint answers its flags with pages ───────────────────────────
 
     ENDPOINTS = {
         U + "account/utils/": [],
         U + "accounting-configuration/utils/": ["fiscal_years"],
         U + "accounting-configuration/cost-center/utils/": ["employees", "projects", "locations"],
+        U + "accounting-configuration/tax-code/utils/": ["gl_accounts"],
         U + "coa-entity/utils/": [],
         U + "journal-entries/utils/": ["company_journals", "company_fiscal_period", "company_currency"],
         U + "journal-lines/utils/": ["accounts", "cost_centers"],
