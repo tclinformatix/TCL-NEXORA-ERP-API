@@ -16,6 +16,7 @@ looked up unscoped, exactly as before, and logged once so the gap is visible.
 import logging
 from functools import lru_cache
 
+from django.core.exceptions import ValidationError
 from django.db import models
 
 from snapshot.models import CompanyModelSnapShot
@@ -85,3 +86,58 @@ def company_accessible(request, company_id):
     if company_id in (None, ''):
         return False
     return any(str(company.pk) == str(company_id) for company in user_companies(request))
+
+
+def company_of_project(project):
+    """The company that owns ``project``, or None when it has no project type."""
+    return getattr(getattr(project, 'project_type', None), 'company', None)
+
+
+def require_project_access(companies, project):
+    """Raise unless the company that owns ``project`` is one of ``companies``."""
+    owner = company_of_project(project)
+    if owner is not None and str(owner.pk) not in {str(company.pk) for company in companies}:
+        raise ValidationError('You do not have access to this company')
+
+
+def company_of_warehouse(warehouse):
+    """The company that owns ``warehouse`` (it has no company of its own), or None for an unlinked central store."""
+    owner = company_of_project(getattr(warehouse, 'project', None))
+    if owner is not None:
+        return owner
+    cost_center = getattr(warehouse, 'cost_center', None)
+    if cost_center is None:
+        return None
+    if cost_center.company_id:
+        return cost_center.company
+    return getattr(cost_center.cost_center_type, 'company', None)
+
+
+def document_company(request, *owners):
+    """
+    The company a new document belongs to.
+
+    ``owners`` are the companies of the records it is raised against (its warehouse,
+    requisition, item...); None means that record names no company. They decide,
+    because a form may not send the company picked on the page. With no owner, the
+    picked company is used, else the caller's own.
+    """
+    from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+
+    owners = {owner.pk: owner for owner in owners if owner is not None}
+    if len(owners) > 1:
+        raise ValidationError('The selected records belong to different companies.')
+    if not owners:
+        return UserAccessServiceUtils(request).get_scoped_company()
+
+    company = next(iter(owners.values()))
+    if not company_accessible(request, company.pk):
+        raise ValidationError('You do not have access to this company')
+    params = getattr(request, 'query_params', {})
+    data = getattr(request, 'data', None)
+    sources = [params] + ([data] if isinstance(data, dict) else [])
+    for source in sources:
+        for key in ('company', 'company_uuid', 'company_id'):
+            if source.get(key) and str(source.get(key)) != str(company.pk):
+                raise ValidationError('The selected records belong to another company.')
+    return company

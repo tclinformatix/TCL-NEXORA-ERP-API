@@ -9,6 +9,7 @@ production_environment = {
     'production': 'prod',
     'test': 'test',
     'true_test': 'true_test',
+    'staging': 'staging',
 }.get(os.environ.get('PROJECT_ENVIRONMENT'), 'dev')
 
 os.environ.setdefault('DJANGO_SETTINGS_MODULE', f'nexora_erp.settings.{production_environment}')

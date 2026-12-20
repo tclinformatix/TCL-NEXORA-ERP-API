@@ -12,7 +12,7 @@ from snapshot.serializers import CompanyModelSnapshotSerializer,CompanyModelSnap
 from ...serializers import (CompanyAccountingConfigSerializer,CompanyAccountingConfigCreateUpdateSerializer,FiscalYearSerializer,
                             )
 from accounting.subsidiary_ledger_management.models import (AccountSubLedgerPolicy,SubsidiaryEntity)
-from accounting.tax_management.models import TaxCode
+from accounting.tax_management.models import TaxCode, TaxType
 
 from ..utility_funcs.fiscal_year_funcs import FiscalYearUtils
 from audit.models import CRUDLog
@@ -87,6 +87,24 @@ class CompanyAccountingConfigUtils:
                              LocationModelSnapshot.objects.filter(company_reference_id=company.reference_id)
                              .order_by('location_name'),
                              ['id', 'location_name'], ['location_name'])
+        return builder.build()
+
+    def tax_code_utility_information(self):
+        """
+        MetadataBuilder contract: ``?static=true`` -> ``tax_types`` and ``companies``;
+        ``?gl_accounts=true`` -> the company's posting accounts, paged and searched with
+        ``gl_accounts_search``. Accounts need a ``company_id`` the user may see.
+        """
+        builder = MetadataBuilder(self.request)
+        all_companies = self.user_access_service_utils.get_user_company()[1]
+        if builder.wants('static'):
+            builder.add_choices('tax_types', TaxType.choices)
+            builder.add_companies(all_companies)
+        if builder.wants('gl_accounts'):
+            company_id = builder.require_company()
+            if str(company_id) not in {str(c.id) for c in (all_companies or [])}:
+                raise PermissionDenied("You do not have access to this company.")
+            builder.add_posting_accounts(key='gl_accounts')
         return builder.build()
 
     def _get_user_tracking_data(self):

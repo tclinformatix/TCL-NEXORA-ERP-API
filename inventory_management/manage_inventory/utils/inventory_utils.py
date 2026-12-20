@@ -63,13 +63,6 @@ class InventoryUtils:
             builder.add_item_sub_category()
         return builder.build()
 
-    def _get_company(self):
-        """Get user's company from request"""
-        company = self.user_access_service_utils.get_user_company()[0]
-        if not company:
-            raise ValidationError("User company not found.")
-        return company
-
     def _uom_utility_information(self):
         builder = MetadataBuilder(self.request)
         if builder.wants("static"):
@@ -344,9 +337,10 @@ class InventoryUtils:
     @transaction.atomic
     def create_subcategory(self, payload: dict):
         """Create a new item sub-category"""
-        SystemManager._check_user_company_permission(self.user_companies,self.user_company.id)
         serializer = ItemSubCategoryCreateSerializer(data=payload)
         serializer.is_valid(raise_exception=True)
+        SystemManager._check_user_company_permission(
+            self.user_companies, serializer.validated_data['category'].company_id)
         instance = serializer.save()
         
         # Audit log
@@ -713,10 +707,9 @@ class InventoryUtils:
     @transaction.atomic
     def bulk_activate_items(self, item_ids: list):
         """Bulk activate items"""
-        items = Item.objects.filter(id__in=item_ids)
+        items = Item.objects.filter(id__in=item_ids, company__in=self.user_companies)
         if not items.exists():
             return False, "No items found to activate."
-        SystemManager._check_user_company_permission(self.user_companies,items.first().company.id)
         count = items.update(is_active=True)
         
         # Audit log for each item
@@ -733,12 +726,10 @@ class InventoryUtils:
     @transaction.atomic
     def bulk_deactivate_items(self, item_ids: list):
         """Bulk deactivate items"""
-        company = self._get_company()
-        items = Item.objects.filter(id__in=item_ids, company=company)
+        items = Item.objects.filter(id__in=item_ids, company__in=self.user_companies)
         
         if not items.exists():
             return False, "No items found to deactivate."
-        SystemManager._check_user_company_permission(self.user_companies,items.first().company.id)
         count = items.update(is_active=False)
         
         # Audit log for each item

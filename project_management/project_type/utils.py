@@ -57,10 +57,10 @@ class ProjectTypeUtils:
             
             SystemManager._check_user_company_permission(self.user_companies,company_id)
             
+            # Not scoped by location: a type has none until a project uses it.
             queryset = ProjectType.objects.filter(
-                company__id=company_id,
-                project__project_location__in=self.user_locations
-            ).select_related('company').order_by('type_name','-created_at').distinct()
+                company__id=company_id
+            ).select_related('company').order_by('type_name','-created_at')
 
             if search:
                 queryset = queryset.filter(

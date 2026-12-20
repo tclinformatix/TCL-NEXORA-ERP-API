@@ -224,6 +224,74 @@ class TestAccountViewset(TestBaseDatabase):
         response = self.client.delete(f'{self.base_url}{self.child_account.id}/delete-account/')
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
 
+    # MULTI-COMPANY TESTS
+    def _post_account(self, company):
+        return self.client.post(f'{self.base_url}create-account/', {
+            # Same shape as the chart of accounts page sends
+            'code': '',
+            'name': 'Other Company Account',
+            'account_type': 'ASSET',
+            'normal_balance': 'DEBIT',
+            'parent': '',
+            'description': '',
+            'is_active': True,
+            'company': str(company.id),
+        }, format='json')
+
+    def _configure_company_02(self):
+        CompanyAccountingConfig.objects.create(
+            company=self.company_02,
+            currency=Currency.objects.create(
+                company=self.company_02, code='BDT', name='Taka', symbol='৳', precision=2
+            ),
+            code_format='HIERARCHICAL',
+            spacing_strategy='INTELLIGENT',
+            max_hierarchy_depth=5,
+            enforce_parent_type_match=False
+        )
+
+    @patch('system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company')
+    def test_account_lifecycle_in_selected_company(self, mock_get_user_company):
+        """Create, edit and delete work in an allowed company other than the user's own"""
+        self._configure_company_02()
+        # A super user has no own company (None)
+        for own_company in (self.company_01, None):
+            with self.subTest(own_company=own_company):
+                mock_get_user_company.return_value = (own_company, [self.company_01, self.company_02])
+                response = self._post_account(self.company_02)
+                self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
+                account = Account.objects.get(name='Other Company Account')
+                self.assertEqual(account.company, self.company_02)
+
+                response = self.client.put(
+                    f'{self.base_url}{account.id}/update-account/', {'name': 'Renamed'}, format='json'
+                )
+                self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+                response = self.client.delete(f'{self.base_url}{account.id}/delete-account/')
+                self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+
+    @patch('system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company')
+    def test_account_in_inaccessible_company_rejected(self, mock_get_user_company):
+        """A company outside the user's access cannot be created in, edited or deleted from"""
+        self._configure_company_02()
+        mock_get_user_company.return_value = (self.company_01, [self.company_01])
+        response = self._post_account(self.company_02)
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertFalse(Account.objects.filter(name='Other Company Account').exists())
+
+        account = Account.objects.create(
+            company=self.company_02, name='Foreign', account_type='ASSET', normal_balance='DEBIT',
+            created_by_user_type='CLI', updated_by_user_type='CLI'
+        )
+        url = f'{self.base_url}{account.id}'
+        self.assertEqual(
+            self.client.put(f'{url}/update-account/', {'name': 'X'}, format='json').status_code,
+            status.HTTP_400_BAD_REQUEST
+        )
+        self.assertEqual(
+            self.client.delete(f'{url}/delete-account/').status_code, status.HTTP_400_BAD_REQUEST
+        )
+
     # GET HIERARCHY TESTS
     @patch('system_manager.utils.user_access_service_utils.UserAccessServiceUtils.get_user_company')
     def test_get_hierarchy_success(self,mock_get_user_company):

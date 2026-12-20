@@ -12,15 +12,15 @@ from accounting.models import Account
 
 from ..services.asset_posting_service import AssetPostingService
 from ..models import Asset, AssetFuelLog, AssetWorkOrder, AssetStatus
-from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
+from system_manager.utils.company_scope import user_companies
 
 logger = logging.getLogger(__name__)
 
 
-def _get_asset(pk, company):
+def _get_asset(pk, companies):
     try:
         return Asset.objects.select_related("category", "category__accounting_profile").get(
-            pk=pk, company=company
+            pk=pk, company__in=companies
         )
     except Asset.DoesNotExist:
         raise ValidationError(f"Asset with id {pk} not found.")
@@ -31,13 +31,6 @@ def _get_account(account_id):
         return Account.objects.get(pk=account_id)
     except Account.DoesNotExist:
         raise ValidationError(f"Account with id {account_id} not found.")
-
-
-def _get_user_company(request):
-    company = UserAccessServiceUtils(request).get_user_company()[0]
-    if not company:
-        raise ValidationError("No company found for this user.")
-    return company
 
 
 def _parse_date(value, field_name="date"):
@@ -75,8 +68,7 @@ class AssetPostingViewSet(viewsets.ViewSet):
           - amount (optional):         Decimal — defaults to asset.purchase_cost
         """
         try:
-            company = _get_user_company(request)
-            asset   = _get_asset(asset_pk, company)
+            asset   = _get_asset(asset_pk, user_companies(request))
 
             data            = request.data
             credit_account  = _get_account(data.get("credit_account"))
@@ -119,8 +111,7 @@ class AssetPostingViewSet(viewsets.ViewSet):
           - post_date (required):           YYYY-MM-DD — typically month-end
         """
         try:
-            company = _get_user_company(request)
-            asset   = _get_asset(asset_pk, company)
+            asset   = _get_asset(asset_pk, user_companies(request))
 
             data   = request.data
             amount = data.get("depreciation_amount")
@@ -163,8 +154,7 @@ class AssetPostingViewSet(viewsets.ViewSet):
           - post_date (optional):      YYYY-MM-DD — defaults to fuel_log.fuel_date
         """
         try:
-            company = _get_user_company(request)
-            asset   = _get_asset(asset_pk, company)
+            asset   = _get_asset(asset_pk, user_companies(request))
 
             data           = request.data
             credit_account = _get_account(data.get("credit_account"))
@@ -218,8 +208,7 @@ class AssetPostingViewSet(viewsets.ViewSet):
           - post_date (optional):      YYYY-MM-DD — defaults to work_order.completed_at
         """
         try:
-            company = _get_user_company(request)
-            asset   = _get_asset(asset_pk, company)
+            asset   = _get_asset(asset_pk, user_companies(request))
 
             data           = request.data
             credit_account = _get_account(data.get("credit_account"))
@@ -277,8 +266,7 @@ class AssetPostingViewSet(viewsets.ViewSet):
           - final_status (optional):            DISPOSED | SOLD — defaults to DISPOSED
         """
         try:
-            company = _get_user_company(request)
-            asset   = _get_asset(asset_pk, company)
+            asset   = _get_asset(asset_pk, user_companies(request))
 
             data = request.data
 
@@ -337,8 +325,7 @@ class AssetPostingViewSet(viewsets.ViewSet):
         """
         try:
             from ..models import AssetGLLink
-            company = _get_user_company(request)
-            asset   = _get_asset(asset_pk, company)
+            asset   = _get_asset(asset_pk, user_companies(request))
 
             links = (
                 AssetGLLink.objects

@@ -131,7 +131,12 @@ class ERPSignatoryApprovalUtils:
             content_type = ContentType.objects.get(pk=task_content_type_id)
 
             task = content_type.get_object_for_this_type(pk=task_object_id)
-            engine = ERPSignatoryEngine.objects.get(task_content_type=content_type,company__reference_id=employee.company_reference_id)
+            # The engine the task went through, not the one of the approver's home company.
+            approval = ERPSignatoryApproval.objects.filter(
+                task_content_type=content_type, task_object_id=str(task_object_id), layer__isnull=False,
+            ).select_related('layer__engine').first()
+            engine = approval.layer.engine if approval else ERPSignatoryEngine.objects.get(
+                task_content_type=content_type,company__reference_id=employee.company_reference_id)
 
             queryset = self.get_lower_layer_approvals_for_a_task(task,engine)
             serializer = ERPSignatoryApprovalListSerializer(queryset, many=True)

@@ -687,13 +687,10 @@ class GRNApprovalService:
         from procurement.purchase_payable.models import (
             PurchasePayableRecord, PurchasePayableLineItem, PayableStatus, ProcurementAccountingConfig,
         )
-        from snapshot.models import CompanyModelSnapShot
+        from inventory_management.manage_material_recieve.utils.grn_creation_service import GRNCreationService
 
         po = grn.purchase_order
-        purchaser = po.purchaser
-        company = CompanyModelSnapShot.objects.filter(
-            reference_id=purchaser.company_reference_id
-        ).first() if purchaser else None
+        company = GRNCreationService.resolve_grn_company(grn)
 
         config = ProcurementAccountingConfig.objects.get(company=company)
 

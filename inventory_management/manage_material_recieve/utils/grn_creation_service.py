@@ -203,19 +203,17 @@ class GRNCreationService:
         ``resolve_grn_company``: a PO raised from a requisition belongs to that
         requisition's project company (and is limited to ``user_locations`` when given);
         a PO with no requisition — direct, RFQ, or mirrored inter-company — belongs to
-        its purchaser's company. ``prefix`` is the path to the GRN, e.g. ``'grn__'``.
+        the PO's own company. ``prefix`` is the path to the GRN, e.g. ``'grn__'``.
         """
         from django.db.models import Q
-        from snapshot.models import CompanyModelSnapShot
         req = f'{prefix}purchase_order__requisition__requisition_no__project__'
         via_requisition = Q(**{f'{req}project_type__company__id': company_id})
         if user_locations is not None:
             via_requisition &= Q(**{f'{req}project_location__in': user_locations})
-        reference_id = CompanyModelSnapShot.objects.filter(pk=company_id).values_list('reference_id', flat=True).first()
         no_requisition = Q(**{f'{prefix}purchase_order__isnull': False,
                               f'{prefix}purchase_order__requisition__isnull': True,
-                              f'{prefix}purchase_order__purchaser__company_reference_id': reference_id})
-        return via_requisition | no_requisition if reference_id else via_requisition
+                              f'{prefix}purchase_order__company_id': company_id})
+        return via_requisition | no_requisition
 
     @staticmethod
     def resolve_grn_company(grn):
@@ -229,8 +227,12 @@ class GRNCreationService:
         no project chain to walk. Both paths are tried, in the order that gives
         the most specific answer first, and ``None`` is a legitimate result the
         caller must handle.
+
+        A posted receipt stays with the company it was posted to, so that what
+        follows it (QC, bill, reversal) lands in the same books.
         """
-        from snapshot.models import CompanyModelSnapShot
+        if getattr(grn, 'journal_entry_id', None):
+            return grn.journal_entry.company
 
         if grn.source_type == GoodsReceiptNoteSource.REQUISITION_GENERAL:
             try:
@@ -238,7 +240,11 @@ class GRNCreationService:
             except AttributeError:
                 return None
 
-        po = grn.purchase_order
+        return GRNCreationService.resolve_po_company(grn.purchase_order) or _warehouse_company(grn)
+
+    @staticmethod
+    def resolve_po_company(po):
+        """The requisition's project company, else the PO's own — never the purchaser's home company."""
         requisition = getattr(po, 'requisition', None)
         # `PurchaseOrder.requisition` is the requisition *wrapper*; the header it
         # points at is `.requisition_no`.
@@ -249,20 +255,7 @@ class GRNCreationService:
             except AttributeError:
                 pass
 
-        purchaser = getattr(po, 'purchaser', None)
-        company_ref_id = getattr(purchaser, 'company_reference_id', None)
-        if company_ref_id:
-            company = CompanyModelSnapShot.objects.filter(
-                reference_id=company_ref_id,
-            ).first()
-            if company is not None:
-                return company
-
-        # Last resort: where the goods physically landed. Reached by a PO with no
-        # linked requisition whose purchaser has no company snapshot — rare, but
-        # returning None there would leave the receipt's QC inspection with no
-        # company and therefore invisible to every company-scoped list.
-        return _warehouse_company(grn)
+        return getattr(po, 'company', None)
 
     @staticmethod
     def resolve_transport_rate(company, currency_id, as_of):

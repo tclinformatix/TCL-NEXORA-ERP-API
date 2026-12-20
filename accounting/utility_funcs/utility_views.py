@@ -67,8 +67,23 @@ class AccountingUtilityViewset(viewsets.ViewSet):
         except Exception as e:
             message = flatten_error(e)
             logger.error(f"Error fetching accounting config cost center utility informations: {message}",exc_info=True)
-            return Response({'error':f"Error while fetching accounting config cost center utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR) 
-        
+            return Response({'error':f"Error while fetching accounting config cost center utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @require_hrm_permission('accounting-configuration', 'view')
+    @action(detail=False,methods=['GET'],url_path='accounting-configuration/tax-code/utils',permission_classes=[IsAuthenticated])
+    def get_accounting_configuration_tax_code_utility_informations(self,request):
+        try:
+            informations=self.accounting_config_utils.tax_code_utility_information()
+            return Response(data=informations,status=status.HTTP_200_OK)
+        except DjangoValidationError as e:
+            return Response({'error': e.messages[0] if getattr(e, 'messages', None) else str(e)}, status=400)
+        except PermissionDenied as e:
+            return Response({'error':flatten_error(e)},status=status.HTTP_403_FORBIDDEN)
+        except Exception as e:
+            message = flatten_error(e)
+            logger.error(f"Error fetching accounting config tax code utility informations: {message}",exc_info=True)
+            return Response({'error':f"Error while fetching accounting config tax code utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
     @require_hrm_permission('chart-of-accounts', 'view')
     @action(detail=False,methods=['GET'],url_path='account/utils',permission_classes=[IsAuthenticated])
     def get_account_utility_informations(self,request):

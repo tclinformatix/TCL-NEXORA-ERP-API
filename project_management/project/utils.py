@@ -16,6 +16,7 @@ from system_manager.utils.user_access_service_utils import UserAccessServiceUtil
 from system_manager.utils.system_manager_utils import SystemManager
 from system_manager.utils.pagination_utils import Pagination
 from system_manager.utils.metadata_builder import MetadataBuilder
+from system_manager.utils.company_scope import require_project_access
 import logging
 logger = logging.getLogger(__name__)
 
@@ -111,7 +112,7 @@ class ProjectUtils:
         if project_types == "true":
             builder.add_project_types()
         if location == "true":
-            builder.add_location()
+            builder.add_location(user_locations_only=True)
         if project == "true":
             builder.add_projects()
         if project_work == "true":
@@ -176,16 +177,21 @@ class ProjectUtils:
         except Exception:
             raise
 
+    def _check_location(self, location):
+        """Project lists are limited to the user's locations, so a project saved
+        anywhere else would be hidden from the person who saved it."""
+        if location is not None:
+            SystemManager._check_user_location_permission(self.user_locations, location.id)
+
     @transaction.atomic
     def create_project(self, payload):
         """Create a new project"""
         try:
-            if not self.user_company:
-                raise ValidationError("Permission Denied: No Company Found")
-            SystemManager._check_user_company_permission(self.user_companies,self.user_company.pk)
             serializer = ProjectCreateSerializer(data=payload)
             serializer.is_valid(raise_exception=True)
+            self._check_location(serializer.validated_data.get('project_location'))
             instance = serializer.save()
+            require_project_access(self.user_companies, instance)
             
             # Log audit action
             self.audit_logger.log_action(
@@ -208,6 +214,9 @@ class ProjectUtils:
             previous_data = ProjectDetailSerializer(project).data
             serializer = ProjectUpdateSerializer(project, data=payload, partial=True)
             serializer.is_valid(raise_exception=True)
+            location = serializer.validated_data.get('project_location')
+            if location is not None and location.pk != project.project_location_id:
+                self._check_location(location)
             instance = serializer.save()
             
             # Log audit action
