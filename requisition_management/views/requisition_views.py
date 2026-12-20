@@ -467,7 +467,7 @@ class RequisitionViewSet(viewsets.ViewSet):
         from requisition_management.serializers.requisition_serializers import RequisitionLineQuantityAdjustmentSerializer
         # Same visibility as the requisition's detail page (company + locations).
         try:
-            visible = self.requisition_utils._get_base_queryset().filter(id=pk).exists()
+            visible = self.requisition_utils._get_base_queryset(any_company=True).filter(id=pk).exists()
         except DjangoValidationError as e:   # no company / locations for this user
             return Response({'error': _flatten_validation_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
         if not visible:

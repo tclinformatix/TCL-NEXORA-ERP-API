@@ -83,12 +83,13 @@ class TermsandConditionsUtils:
     @transaction.atomic
     def create_terms(self):
         try:
-            SystemManager._check_user_company_permission(self.user_companies, self.user_company.pk)
             serializer = TermsandConditionsCreateSerializer(
                 data=self.request.data,
                 context={'request': self.request},
             )
             serializer.is_valid(raise_exception=True)
+            SystemManager._check_user_company_permission(
+                self.user_companies, serializer.validated_data['company'].pk)
             instance = serializer.save()
 
             self.audit_logger.log_action(request=self.request, action='CREATE', instance=instance)

@@ -11,6 +11,7 @@ from authentication.permissions import IsAuthenticated
 from system_manager.error_flattener import flatten_error
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from system_manager.utils.metadata_builder import MetadataBuilder
+from system_manager.utils.company_scope import scoped_get
 from audit.utils import get_model_class_history
 from audit.mixins import AuditLogMixin
 
@@ -41,10 +42,6 @@ class ChequePrintTemplateViewSet(viewsets.ViewSet):
     @property
     def user_companies(self):
         return self.user_access_service_utils.get_user_company()[1]
-    
-    @property
-    def user_company(self):
-        return self.user_access_service_utils.get_user_company()[0]
     
     @property
     def user_access_service_utils(self):
@@ -89,7 +86,7 @@ class ChequePrintTemplateViewSet(viewsets.ViewSet):
     @action(detail=True, methods=['GET'], url_path='get')
     def get_one(self, request, pk=None):
         try:
-            obj = ChequePrintTemplate.objects.get(pk=pk, company=self.user_company)
+            obj = scoped_get(request, ChequePrintTemplate, pk=pk)
             return Response({'data': ChequePrintTemplateSerializer(obj).data})
         except ChequePrintTemplate.DoesNotExist:
             return Response({'error': 'Template not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
@@ -100,7 +97,7 @@ class ChequePrintTemplateViewSet(viewsets.ViewSet):
         try:
             serializer = ChequePrintTemplateSerializer(data=request.data)
             serializer.is_valid(raise_exception=True)
-            obj = serializer.save(company=self.user_company)
+            obj = serializer.save(company=self.user_access_service_utils.get_scoped_company())
             AuditLogMixin().log_action(
                 request=request,
                 action='CREATE',
@@ -117,14 +114,14 @@ class ChequePrintTemplateViewSet(viewsets.ViewSet):
     @action(detail=True, methods=['PUT', 'PATCH'], url_path='update')
     def update_template(self, request, pk=None):
         try:
-            obj = ChequePrintTemplate.objects.get(pk=pk, company=self.user_company)
+            obj = scoped_get(request, ChequePrintTemplate, pk=pk)
         except ChequePrintTemplate.DoesNotExist:
             return Response({'error': 'Template not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
         try:
             old_data = {f: str(getattr(obj, f, '')) for f in request.data.keys() if hasattr(obj, f)}
             serializer = ChequePrintTemplateSerializer(obj, data=request.data, partial=True)
             serializer.is_valid(raise_exception=True)
-            serializer.save()
+            serializer.save(company=obj.company)
             if old_data:
                 AuditLogMixin().log_action(
                     request=request,
@@ -142,7 +139,7 @@ class ChequePrintTemplateViewSet(viewsets.ViewSet):
     @action(detail=True, methods=['DELETE'], url_path='delete')
     def delete_template(self, request, pk=None):
         try:
-            obj = ChequePrintTemplate.objects.get(pk=pk, company=self.user_company)
+            obj = scoped_get(request, ChequePrintTemplate, pk=pk)
         except ChequePrintTemplate.DoesNotExist:
             return Response({'error': 'Template not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
         try:
@@ -162,7 +159,7 @@ class ChequePrintTemplateViewSet(viewsets.ViewSet):
     @action(detail=True, methods=['POST'], url_path='set-default')
     def set_default(self, request, pk=None):
         try:
-            obj = ChequePrintTemplate.objects.get(pk=pk, company=self.user_company)
+            obj = scoped_get(request, ChequePrintTemplate, pk=pk)
             obj.is_default = True
             obj.save()  # model.save() unsets siblings within the same (company, bank) scope
             AuditLogMixin().log_action(
@@ -180,7 +177,7 @@ class ChequePrintTemplateViewSet(viewsets.ViewSet):
     @action(detail=True, methods=['GET'], url_path='test-print')
     def test_print(self, request, pk=None):
         try:
-            obj = ChequePrintTemplate.objects.get(pk=pk, company=self.user_company)
+            obj = scoped_get(request, ChequePrintTemplate, pk=pk)
         except ChequePrintTemplate.DoesNotExist:
             return Response({'error': 'Template not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
         try:

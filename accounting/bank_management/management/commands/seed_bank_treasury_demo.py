@@ -16,7 +16,7 @@ import json
 from datetime import date
 from decimal import Decimal
 
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils import timezone
 
@@ -40,19 +40,32 @@ REF = "BTDEMO"
 class Command(BaseCommand):
     help = "Seed idempotent demo data for the Bank & Treasury suite and print IDs."
 
+    def add_arguments(self, parser):
+        parser.add_argument('--company', help='reference_id of an existing company to seed, '
+                                              'instead of creating the demo one.')
+
     @transaction.atomic
     def handle(self, *args, **options):
         today = date.today()
 
-        company, _ = CompanyModelSnapShot.objects.get_or_create(
-            reference_id=REF,
-            defaults={"company_name": "Bank Treasury Demo Co", "company_short_name": "BTD"},
-        )
-        employee, _ = EmployeeModelSnapshot.objects.get_or_create(
-            employee_id="BTDEMP01",
-            defaults={"company_reference_id": REF, "employee_full_name": "Treasury Demo User",
-                      "employee_status": "active"},
-        )
+        if options.get('company'):
+            company = CompanyModelSnapShot.objects.filter(reference_id=options['company']).first()
+            if company is None:
+                raise CommandError(f"No company with reference_id {options['company']!r}")
+            employee = EmployeeModelSnapshot.objects.filter(
+                company_reference_id=company.reference_id).order_by('employee_id').first()
+            if employee is None:
+                raise CommandError(f"No employees for company {company.company_name!r}")
+        else:
+            company, _ = CompanyModelSnapShot.objects.get_or_create(
+                reference_id=REF,
+                defaults={"company_name": "Bank Treasury Demo Co", "company_short_name": "BTD"},
+            )
+            employee, _ = EmployeeModelSnapshot.objects.get_or_create(
+                employee_id="BTDEMP01",
+                defaults={"company_reference_id": REF, "employee_full_name": "Treasury Demo User",
+                          "employee_status": "active"},
+            )
         currency, _ = Currency.objects.get_or_create(
             company=company, code="BDT", defaults={"name": "Taka", "symbol": "৳", "precision": 2},
         )
@@ -198,7 +211,7 @@ class Command(BaseCommand):
         ids = {
             "base_url": "http://localhost:8000",
             "company_id": str(company.pk),
-            "company_reference_id": REF,
+            "company_reference_id": company.reference_id,
             "employee_id": employee.employee_id,
             "currency_id": str(currency.pk),
             "cost_center_id": str(cost_center.pk),
@@ -269,7 +282,7 @@ class Command(BaseCommand):
                 po = PurchaseOrder(
                     company=company,
                     po_no="BTD-PO-001", supplier=supplier, purchase_currency=currency,
-                    exchange_currency=currency, exchange_rate=Decimal("1.000000"), purchaser=employee,
+                    exchange_currency=currency, exchange_rate=Decimal("1.000"), purchaser=employee,
                     created_by=employee, expected_delivery_date=today + timedelta(days=7),
                     delivery_address="Dhaka", status=PurchaseOrderStatusChoices.FULLY_RECEIVED)
                 po.save()

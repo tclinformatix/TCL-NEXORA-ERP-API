@@ -34,10 +34,7 @@ class SubsidiaryLedgerReportUtils:
     def _get_user_company(self) -> CompanyModelSnapShot:
         """Get the user's company from request"""
         try:
-            company = self.user_access_service_utils.get_user_company()[0]
-            if not company:
-                raise ValidationError("User company not found.")
-            return company
+            return self.user_access_service_utils.get_scoped_company()
         except CompanyModelSnapShot.DoesNotExist:
             raise ValidationError("Active company not found for user.")
         except Exception:
