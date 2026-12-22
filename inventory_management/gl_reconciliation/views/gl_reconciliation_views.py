@@ -97,7 +97,7 @@ class InventoryGLReconciliationViewSet(viewsets.ViewSet):
         recon, error = self.utils.get_reconciliation(pk)
         if error:
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
-        return Response({'data': InventoryGLReconciliationDetailSerializer(recon).data})
+        return Response(InventoryGLReconciliationDetailSerializer(recon).data)
 
     @require_hrm_permission(_FEATURE, 'create')
     @action(detail=False, methods=['POST'], url_path='create', permission_classes=[IsAuthenticated])

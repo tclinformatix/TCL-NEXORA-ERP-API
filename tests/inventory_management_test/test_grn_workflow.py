@@ -348,7 +348,7 @@ class TestGRNCRUD(GRNWorkflowBase):
         grn_id = resp.data["data"]["id"]
         resp = self.client.get(f"/api/inventory-management/receiving/grn/{grn_id}/detail/")
         self.assertEqual(resp.status_code, 200)
-        self.assertEqual(resp.data["data"]["id"], grn_id)
+        self.assertEqual(resp.data["id"], grn_id)
 
     def test_05_update_grn_header(self):
         """PATCH update on DRAFT GRN changes remarks."""
