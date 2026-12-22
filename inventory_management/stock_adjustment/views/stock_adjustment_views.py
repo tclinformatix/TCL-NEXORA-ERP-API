@@ -85,7 +85,7 @@ class StockAdjustmentViewSet(viewsets.ViewSet):
         adjustment, error = self.utils.get_adjustment(pk)
         if error:
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
-        return Response({'data': StockAdjustmentDetailSerializer(adjustment,context={'request':self.request}).data})
+        return Response(StockAdjustmentDetailSerializer(adjustment, context={'request': self.request}).data)
 
     @require_hrm_permission('stock-adjustment', 'create')
     @action(detail=False, methods=['POST'], url_path='create', permission_classes=[IsAuthenticated])

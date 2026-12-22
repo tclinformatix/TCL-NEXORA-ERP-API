@@ -153,7 +153,7 @@ class GRNViewSet(viewsets.ViewSet):
         grn, error = self._get_grn(pk)
         if error:
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
-        return Response({'data': GRNDetailSerializer(grn,context={'request':request}).data})
+        return Response(GRNDetailSerializer(grn,context={'request':request}).data)
 
     @require_hrm_permission('manage-meterials-received', 'view')
     @action(detail=True, methods=['GET'], url_path='material-issues',

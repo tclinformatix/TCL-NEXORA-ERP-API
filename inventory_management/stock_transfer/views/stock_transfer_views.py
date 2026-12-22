@@ -107,7 +107,7 @@ class StockTransferViewSet(viewsets.ViewSet):
         transfer, error = self.utils.get_transfer(pk)
         if error:
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
-        return Response({'data': StockTransferDetailSerializer(transfer,context={'request':request}).data})
+        return Response(StockTransferDetailSerializer(transfer,context={'request':request}).data)
 
     @require_hrm_permission('stock-transfer', 'create')
     @action(detail=False, methods=['POST'], url_path='create', permission_classes=[IsAuthenticated])

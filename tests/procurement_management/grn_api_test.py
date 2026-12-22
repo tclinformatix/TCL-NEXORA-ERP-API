@@ -400,7 +400,7 @@ class GRNTestRunner:
         # Verify status
         r = self._call("GET", f"inventory-management/receiving/grn/{self.grn_id}/detail/",
                        label="3.2 Verify PENDING_INSPECTION status")
-        data = (r["response"].get("data") or {}) if isinstance(r["response"], dict) else {}
+        data = r["response"] if isinstance(r["response"], dict) else {}
         status = data.get("status")
         if status != "PENDING_INSPECTION":
             print(f"  [WARN] Expected PENDING_INSPECTION, got: {status}")
@@ -432,7 +432,7 @@ class GRNTestRunner:
         # Verify
         r = self._call("GET", f"inventory-management/receiving/grn/{self.grn_id}/detail/",
                        label="4.2 Verify INSPECTED status")
-        data = (r["response"].get("data") or {}) if isinstance(r["response"], dict) else {}
+        data = r["response"] if isinstance(r["response"], dict) else {}
         if data.get("status") != "INSPECTED":
             print(f"  [WARN] Expected INSPECTED, got: {data.get('status')}")
 
@@ -485,7 +485,7 @@ class GRNTestRunner:
         if self.grn_id:
             r = self._call("GET", f"inventory-management/receiving/grn/{self.grn_id}/detail/",
                            label="6.2 Verify GRN status = APPROVED")
-            data = (r["response"].get("data") or {}) if isinstance(r["response"], dict) else {}
+            data = r["response"] if isinstance(r["response"], dict) else {}
             status = data.get("status")
             print(f"    GRN status = {status}")
 
@@ -576,7 +576,7 @@ class GRNTestRunner:
         r = self._call("GET",
                        f"inventory-management/receiving/grn/{self.grn_id_for_reverse}/detail/",
                        label="8.2 Verify GRN is_reversed = True")
-        data = (r["response"].get("data") or {}) if isinstance(r["response"], dict) else {}
+        data = r["response"] if isinstance(r["response"], dict) else {}
         print(f"    GRN status={data.get('status')} is_reversed={data.get('is_reversed')}")
 
         # 8.3 Verify stock ledger has reversal entries
