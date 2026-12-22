@@ -41,6 +41,7 @@ class OpeningStockDetailSerializer(serializers.ModelSerializer):
     warehouse_name = serializers.CharField(source='warehouse.name', read_only=True)
     warehouse_code = serializers.CharField(source='warehouse.code',read_only=True)
     cost_center_name = serializers.CharField(source='cost_center.cost_center_name', read_only=True)
+    equity_account_name = serializers.CharField(source='equity_account.name', read_only=True, default=None)
     warehouse_project = serializers.SerializerMethodField()
     warehouse_project_name = serializers.SerializerMethodField()
     journal_doc_no = serializers.CharField(source='journal_entry.doc_no', read_only=True, default=None)
@@ -55,7 +56,7 @@ class OpeningStockDetailSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'opening_no', 'company', 'status', 'status_display',
             'warehouse', 'warehouse_name','warehouse_code', 'warehouse_project', 'warehouse_project_name',
-            'cost_center', 'cost_center_name', 'equity_account',
+            'cost_center', 'cost_center_name', 'equity_account', 'equity_account_name',
             'opening_date',
             'approved_by', 'approved_at', 'rejected_by', 'rejected_at', 'rejection_reason',
             'journal_entry', 'journal_doc_no', 'journal_entry_status', 'opening_value_base', 'is_reversed', 'reversal_of',

@@ -80,7 +80,7 @@ class OpeningStockViewSet(viewsets.ViewSet):
         opening, error = self.utils.get_opening(pk)
         if error:
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
-        return Response({'data': OpeningStockDetailSerializer(opening, context={'request': request}).data})
+        return Response(OpeningStockDetailSerializer(opening, context={'request': request}).data)
 
     @require_hrm_permission('opening-stock', 'create')
     @action(detail=False, methods=['POST'], url_path='create', permission_classes=[IsAuthenticated])
