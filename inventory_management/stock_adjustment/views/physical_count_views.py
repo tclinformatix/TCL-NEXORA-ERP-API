@@ -75,7 +75,7 @@ class PhysicalCountViewSet(viewsets.ViewSet):
         count, error = self.utils.get_count(pk)
         if error:
             return Response({'error': error}, status=STATUS.HTTP_404_NOT_FOUND)
-        return Response({'data': PhysicalCountDetailSerializer(count).data})
+        return Response(PhysicalCountDetailSerializer(count).data)
 
     @require_hrm_permission('physical-count', 'create')
     @action(detail=False, methods=['POST'], url_path='create', permission_classes=[IsAuthenticated])
