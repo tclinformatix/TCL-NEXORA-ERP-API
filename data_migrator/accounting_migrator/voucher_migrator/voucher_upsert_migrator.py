@@ -29,6 +29,7 @@ from decimal import Decimal
 from ...base.quantities import QUANTUM, ZERO as _ZERO, dec as _dec, money
 from ...base.mapping_store import MappingStore, is_pending
 from ...base.upsert_migrator import SkipRow, UpsertMigrator, as_aware
+from .payroll_overlap.decisions import load_decisions, superseded_note
 
 ACCOUNTS_MODULE = 'accounting_foundation'
 PROJECT_MODULE = 'project_cost_center'
@@ -80,8 +81,14 @@ class VoucherUpsertMigrator(UpsertMigrator):
         #: written in post_migrate — see UpsertMigrator.backdate.
         self._created_dates = {}
         #: VoucherIds that still have a postable line in KGeCom — anything mapped
-        #: and not in here was deleted at the source (see archive_source_deleted).
+        #: and not in here was deleted at the source, or is superseded by Nexora's
+        #: own payroll (see archive_source_deleted).
         self._postable_ids = set()
+        #: The approved payroll-overlap decisions (payroll_overlap/decisions.py),
+        #: loaded by fetch_source.
+        self.decisions = None
+        #: ReconciledLine pks wave 12 migrated (see _refuse_if_reconciled_in_nexora).
+        self._migrated_ticks = None
         #: running tallies for the wave report
         self.plugged = []
         self.drafted = []
@@ -230,9 +237,18 @@ class VoucherUpsertMigrator(UpsertMigrator):
             line = dict(zip(line_columns, raw))
             by_voucher.setdefault(int(line['VoucherId']), []).append(line)
 
+        # Payroll Nexora already recorded comes out of the source here, before
+        # hashing, so an edited voucher looks changed and is rebuilt through
+        # LINES_CHANGED, and a superseded one is skipped and archived. Wave 12's
+        # line bridge applies the same decisions, so line positions agree.
+        self.decisions = load_decisions(live=not self.dry_run, log=self.log)
+
         for voucher in vouchers:
             old_id = int(voucher['VoucherId'])
-            voucher['_lines'] = by_voucher.get(old_id, [])
+            voucher['_lines'] = self.decisions.apply(old_id, by_voucher.get(old_id, []))
+            superseded = self.decisions.superseded(old_id)
+            if superseded:
+                voucher['_superseded'] = superseded_note(superseded)
             self._created_dates[old_id] = self._creation_stamp(voucher)
             if voucher['_lines']:
                 self._postable_ids.add(str(old_id))
@@ -266,6 +282,13 @@ class VoucherUpsertMigrator(UpsertMigrator):
 
         old_id = int(row['VoucherId'])
         lines = row.get('_lines') or []
+        if row.get('_superseded'):
+            raise SkipRow(
+                'superseded by Nexora payroll — the same accrual, payment, advance '
+                'or loan is already a Nexora voucher (22_PAYROLL_OVERLAP_2026_12.md)',
+                voucher_id=old_id, voucher_no=row.get('VoucherNo'),
+                nexora=row['_superseded'],
+            )
         if not lines:
             raise SkipRow(
                 'voucher has no postable lines after removing '
@@ -526,8 +549,39 @@ class VoucherUpsertMigrator(UpsertMigrator):
         """
         changed = super().diff(obj, self._model_payload(payload))
         if self._lines_moved(obj, payload):
+            self._refuse_if_reconciled_in_nexora(obj)
             changed.append(LINES_CHANGED)
         return changed
+
+    def _refuse_if_reconciled_in_nexora(self, obj):
+        """
+        Refuse to rebuild the lines of an entry someone reconciled in Nexora.
+
+        ``apply_update`` deletes and rewrites every line, and a bank tick
+        (``ReconciledLine.journal_line``) is deleted with its line — CASCADE —
+        while a statement match is silently unlinked (SET_NULL). Ticks wave 12
+        migrated from KGeCom are recreated by wave 12 later in the same run; a
+        tick or match made by a person in Nexora is not, and would vanish
+        without a trace. So such an entry is skipped as an error, in a dry run
+        too, for a human to look at.
+        """
+        from accounting.bank_reconciliation.models import ReconciledLine
+
+        if self._migrated_ticks is None:
+            store = MappingStore('bank_reconciliation')
+            store.load('reconciled_lines')
+            self._migrated_ticks = {str(v) for v in store.as_dict('reconciled_lines').values() if v}
+        ticks = {str(pk) for pk in ReconciledLine.objects.filter(
+            journal_line__entry=obj).values_list('pk', flat=True)}
+        own = ticks - self._migrated_ticks
+        matched = obj.lines.filter(recon_matches__isnull=False).exists() or \
+            obj.lines.filter(recon_statement_lines__isnull=False).exists()
+        if own or matched:
+            raise SkipRow(
+                'KGeCom changed the lines of an entry that was reconciled in Nexora; '
+                'rebuilding would delete that reconciliation — left as it is for review',
+                doc_no=obj.doc_no, nexora_ticks=len(own), statement_matches=matched,
+            )
 
     def _expected_lines(self, payload):
         """The rows ``write_lines`` would store, plug included."""
@@ -604,24 +658,34 @@ class VoucherUpsertMigrator(UpsertMigrator):
             (old_pk, new_pk) for old_pk, new_pk in self.store.as_dict(self.entity).items()
             if new_pk and not is_pending(new_pk) and str(old_pk) not in self._postable_ids
         ]
-        archived = 0
+        archived = superseded = 0
         for old_pk, new_pk in withdrawn:
             entry = JournalEntry.objects.filter(pk=new_pk).first()
             if entry is None or entry.status == 'ARCHIVED':
                 continue
-            self.warn({'VoucherId': old_pk}, 'voucher deleted in KGeCom after it was migrated — archived',
+            decision = self.decisions.superseded(old_pk) if self.decisions else None
+            if decision:
+                reason = 'superseded by Nexora payroll after it was migrated — archived'
+                note = (f"KGeCom voucher {old_pk} records what Nexora payroll already "
+                        f"recorded as {superseded_note(decision)}.")
+            else:
+                reason = 'voucher deleted in KGeCom after it was migrated — archived'
+                note = f"KGeCom voucher {old_pk} was deleted at the source."
+            self.warn({'VoucherId': old_pk}, reason,
                       voucher_id=old_pk, doc_no=entry.doc_no, previous_status=entry.status)
+            superseded += bool(decision)
             if self.dry_run:
                 archived += 1
                 continue
             entry.status = 'ARCHIVED'
-            entry.narration = (f"{entry.narration or ''}\n[Archived by migration] "
-                               f"KGeCom voucher {old_pk} was deleted at the source.").strip()
+            entry.narration = f"{entry.narration or ''}\n[Archived by migration] {note}".strip()
             entry.save(update_fields=['status', 'narration'])
             archived += 1
         if archived:
-            self.log(f"[{self.module}.{self.entity}] archived {archived} entr(y/ies) "
-                     f"deleted in KGeCom")
+            self.log(f"[{self.module}.{self.entity}] archived {archived} entr(y/ies): "
+                     f"{superseded} superseded by Nexora payroll, "
+                     f"{archived - superseded} deleted in KGeCom")
+        self.stats['superseded_archived'] = superseded
         return archived
 
     def post_migrate(self):

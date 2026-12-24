@@ -41,21 +41,36 @@ class StockVerification:
     def log(self, message):
         (self._stdout.write if self._stdout is not None else print)(message)
 
+    # Scoped to the migration's company: a database holding another company's
+    # stock (staging's demo company since 2026-12) must not move these figures.
+    @staticmethod
+    def _company():
+        from ..config import DataMigratorConfiguration
+        return DataMigratorConfiguration.COMPANY
+
+    def _ledger(self):
+        from inventory_management.stock_management.models import InventoryStockLedger
+        return InventoryStockLedger.objects.filter(company=self._company())
+
+    def _balances(self):
+        from inventory_management.stock_management.models import WarehouseStockBalance
+        return WarehouseStockBalance.objects.filter(company=self._company())
+
     # -------------------------------------------------------------------- run
 
     def verify(self):
         from inventory_management.stock_management.models import (
             InventoryStockLedger, WarehouseStockBalance)
 
-        position = WarehouseStockBalance.objects.aggregate(
+        position = self._balances().aggregate(
             q=Sum('quantity'), v=Sum('total_value'))
-        received = InventoryStockLedger.objects.aggregate(
+        received = self._ledger().aggregate(
             q=Sum('quantity_in'), v=Sum('total_cost'))
-        issued = InventoryStockLedger.objects.filter(
+        issued = self._ledger().filter(
             quantity_out__gt=0).aggregate(q=Sum('quantity_out'), v=Sum('total_cost'))
         received_value = (received['v'] or _ZERO) - (issued['v'] or _ZERO)
 
-        buckets = WarehouseStockBalance.objects.count()
+        buckets = self._balances().count()
         qty_off, value_off, worst = self._reconcile_buckets()
 
         self.stats = {
@@ -116,7 +131,7 @@ class StockVerification:
             InventoryStockLedger, WarehouseStockBalance)
 
         signed: dict = {}
-        for row in InventoryStockLedger.objects.values(
+        for row in self._ledger().values(
                 'item_id', 'warehouse_id', 'stock_status', 'movement_type'
         ).annotate(cost=Sum('total_cost'), qin=Sum('quantity_in'),
                    qout=Sum('quantity_out')):
@@ -131,7 +146,7 @@ class StockVerification:
 
         qty_off = value_off = 0
         worst = []
-        for balance in WarehouseStockBalance.objects.all():
+        for balance in self._balances():
             key = (str(balance.item_id), str(balance.warehouse_id),
                    balance.stock_status)
             expected = signed.get(key, {'cost': _ZERO, 'quantity': _ZERO})

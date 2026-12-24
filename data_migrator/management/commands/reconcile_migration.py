@@ -63,16 +63,34 @@ class Command(BaseCommand):
         self._render(results, failures_only=options['failures_only'])
         self._render_runs()
         self._render_open_items()
+        self._render_account_differences()
 
         failed = [r for r in results if not r.ok]
         if failed:
             self.stdout.write(self.style.ERROR(
                 f"\n{len(failed)} of {len(results)} checks FAILED\n"))
-            return
+            # The docstring always promised this; until 2026-12 it returned 0.
+            raise SystemExit(1)
         self.stdout.write(self.style.SUCCESS(
             f"\nAll {len(results)} checks passed.\n"))
 
     # ----------------------------------------------------------------- render
+
+    def _render_account_differences(self):
+        from accounting.models import Account
+
+        from ...base.ledger_checks import account_differences
+        differences = account_differences()
+        if not differences:
+            return
+        names = {str(a.pk): f"{a.code} {a.name}" for a in
+                 Account.objects.filter(pk__in=[k for k in differences if k and k != 'None'])}
+        self.stdout.write(self.style.MIGRATE_LABEL('\nACCOUNTS DIFFERING FROM KGECOM'))
+        ranked = sorted(differences.items(), key=lambda item: -abs(item[1][1] - item[1][0]))
+        for account, (expected, actual) in ranked[:40]:
+            self.stdout.write(
+                f"  {names.get(account, str(account))[:50]:<52}{expected:>18,.3f}"
+                f"{actual:>18,.3f}{actual - expected:>16,.3f}")
 
     def _render(self, results, *, failures_only):
         for section in SECTIONS:
@@ -191,7 +209,7 @@ _SECTION_BY_CLASS = {'Coverage': 'coverage', 'Money': 'money',
 
 
 def _section_of(check):
-    return _SECTION_BY_CLASS[type(check).__name__]
+    return getattr(check, 'section', None) or _SECTION_BY_CLASS[type(check).__name__]
 
 
 def _fmt(value):

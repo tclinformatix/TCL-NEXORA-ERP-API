@@ -110,5 +110,1845 @@
     "date": "2026-09-23",
     "system_source": "PAYROLL_DISB",
     "external_id": "PAYROLL_DISB:300:7a6602349c96"
+  },
+  {
+    "journal_entry_id": "7e2d506e-73db-4f05-9af7-e3d226030ac4",
+    "old_doc_no": "BPV-2609-0034",
+    "new_doc_no": "BPV-2609-0052",
+    "date": "2026-09-27",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:300:87150ff16099"
+  },
+  {
+    "journal_entry_id": "977e0816-b615-468e-9fe4-709dcb695abc",
+    "old_doc_no": "BPV-2610-0001",
+    "new_doc_no": "BPV-2610-0049",
+    "date": "2026-10-08",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:300:945255a558b0"
+  },
+  {
+    "journal_entry_id": "4ef03a0f-6724-4ffd-b5e0-9b73fc081e66",
+    "old_doc_no": "BPV-2610-0002",
+    "new_doc_no": "BPV-2610-0050",
+    "date": "2026-10-08",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:300:07cee01e9947"
+  },
+  {
+    "journal_entry_id": "74933bec-a646-4500-852b-6dda7327eae9",
+    "old_doc_no": "BPV-2611-0001",
+    "new_doc_no": "BPV-2611-0062",
+    "date": "2026-11-05",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:300:240ce9ec2902"
+  },
+  {
+    "journal_entry_id": "c6267b40-076d-4f2c-b7bf-c953fd2e0d18",
+    "old_doc_no": "BPV-2611-0002",
+    "new_doc_no": "BPV-2611-0063",
+    "date": "2026-11-05",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:301:088840aae17f"
+  },
+  {
+    "journal_entry_id": "e78af47d-5ba9-46e1-b66a-1626971bdb57",
+    "old_doc_no": "BPV-2611-0017",
+    "new_doc_no": "BPV-2611-0064",
+    "date": "2026-11-05",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:06cce4cc3182"
+  },
+  {
+    "journal_entry_id": "da245533-7b51-44bb-884d-9cb98ba24ccb",
+    "old_doc_no": "BPV-2611-0003",
+    "new_doc_no": "BPV-2611-0065",
+    "date": "2026-11-12",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:300:19b4b4a3749b"
+  },
+  {
+    "journal_entry_id": "73e0cf6e-ddc0-44c0-8861-d93883e93e8c",
+    "old_doc_no": "BPV-2611-0004",
+    "new_doc_no": "BPV-2611-0066",
+    "date": "2026-11-12",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:300:ffb89b634d33"
+  },
+  {
+    "journal_entry_id": "f3bc8eff-9d18-4aa6-9fb9-edfe390900e0",
+    "old_doc_no": "BPV-2611-0005",
+    "new_doc_no": "BPV-2611-0067",
+    "date": "2026-11-12",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:300:44489ffdecfe"
+  },
+  {
+    "journal_entry_id": "d1712c11-18de-4b73-8009-62c59b7e9c13",
+    "old_doc_no": "BPV-2611-0006",
+    "new_doc_no": "BPV-2611-0068",
+    "date": "2026-11-12",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:300:1079af2fb269"
+  },
+  {
+    "journal_entry_id": "4985eaf6-cbfa-4800-a42b-1ee5639b23db",
+    "old_doc_no": "BPV-2611-0007",
+    "new_doc_no": "BPV-2611-0069",
+    "date": "2026-11-12",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:300:a7e31b1ebd93"
+  },
+  {
+    "journal_entry_id": "324a8978-6ea6-4e07-93ea-04d1a73fa051",
+    "old_doc_no": "BPV-2611-0008",
+    "new_doc_no": "BPV-2611-0070",
+    "date": "2026-11-12",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:300:01e0797e6bb7"
+  },
+  {
+    "journal_entry_id": "f3f08b04-d2b7-4711-b1e0-c1d1daa5d6ba",
+    "old_doc_no": "BPV-2611-0009",
+    "new_doc_no": "BPV-2611-0071",
+    "date": "2026-11-12",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:300:136116e4bf6d"
+  },
+  {
+    "journal_entry_id": "698630c8-936e-479e-8277-d2e67303178a",
+    "old_doc_no": "BPV-2611-0010",
+    "new_doc_no": "BPV-2611-0072",
+    "date": "2026-11-12",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:300:89d6a9493140"
+  },
+  {
+    "journal_entry_id": "9bfdb4c6-a170-43ed-aba2-7e8469330fdb",
+    "old_doc_no": "BPV-2611-0011",
+    "new_doc_no": "BPV-2611-0073",
+    "date": "2026-11-12",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:300:d90d5e31254e"
+  },
+  {
+    "journal_entry_id": "94ad22f5-f8f0-437c-a312-84ea04555707",
+    "old_doc_no": "BPV-2611-0012",
+    "new_doc_no": "BPV-2611-0074",
+    "date": "2026-11-12",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:300:b2d2c5ebeac2"
+  },
+  {
+    "journal_entry_id": "a337d14f-2d47-4d99-96e7-471b46b14cf7",
+    "old_doc_no": "BPV-2611-0013",
+    "new_doc_no": "BPV-2611-0075",
+    "date": "2026-11-12",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:300:bb1991ac0669"
+  },
+  {
+    "journal_entry_id": "99f255aa-dc45-4817-b1d6-031bf6a1be49",
+    "old_doc_no": "BPV-2611-0014",
+    "new_doc_no": "BPV-2611-0076",
+    "date": "2026-11-12",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:301:13b48f39bd1b"
+  },
+  {
+    "journal_entry_id": "4b37a5ed-e922-44e4-8171-bb76c742db80",
+    "old_doc_no": "BPV-2611-0015",
+    "new_doc_no": "BPV-2611-0077",
+    "date": "2026-11-12",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:301:b2936d783710"
+  },
+  {
+    "journal_entry_id": "359881a2-c19f-49d8-807b-571c5be7ffe8",
+    "old_doc_no": "BPV-2611-0016",
+    "new_doc_no": "BPV-2611-0078",
+    "date": "2026-11-12",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:300:4f7ac6c059e0"
+  },
+  {
+    "journal_entry_id": "371edb58-533f-479f-a082-f1f659070074",
+    "old_doc_no": "CPV-2608-0292",
+    "new_doc_no": "CPV-2608-0296",
+    "date": "2026-08-06",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:13"
+  },
+  {
+    "journal_entry_id": "62a51ef9-fd74-487b-9d51-ca3f16bb1c4c",
+    "old_doc_no": "CPV-2608-0277",
+    "new_doc_no": "CPV-2608-0297",
+    "date": "2026-08-09",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:298:00b57be4b81b"
+  },
+  {
+    "journal_entry_id": "00494852-afe5-44bf-8ac0-b538375da4a6",
+    "old_doc_no": "CPV-2608-0286",
+    "new_doc_no": "CPV-2608-0298",
+    "date": "2026-08-09",
+    "system_source": "EMP_LOAN_DISB",
+    "external_id": "EMP_LOAN_DISB:26"
+  },
+  {
+    "journal_entry_id": "4aa91e51-52d2-4e21-a9e2-e5e9a65d477c",
+    "old_doc_no": "CPV-2608-0291",
+    "new_doc_no": "CPV-2608-0299",
+    "date": "2026-08-09",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:12:CANCELLED:4aa91e51-52d2-4e21-a9e2-e5e9a65d477c"
+  },
+  {
+    "journal_entry_id": "88a1a6ed-fdbf-4a13-bd80-d213abd3f0c1",
+    "old_doc_no": "CPV-2608-0287",
+    "new_doc_no": "CPV-2608-0300",
+    "date": "2026-08-11",
+    "system_source": "EMP_LOAN_DISB",
+    "external_id": "EMP_LOAN_DISB:27"
+  },
+  {
+    "journal_entry_id": "3705f654-3cd2-4a2a-9150-685b45bff612",
+    "old_doc_no": "CPV-2608-0294",
+    "new_doc_no": "CPV-2608-0301",
+    "date": "2026-08-13",
+    "system_source": "EMP_LOAN_DISB",
+    "external_id": "EMP_LOAN_DISB:e04b41e046ce"
+  },
+  {
+    "journal_entry_id": "f0f751b3-8f79-4c0f-8838-10f099e8f313",
+    "old_doc_no": "CPV-2608-0278",
+    "new_doc_no": "CPV-2608-0302",
+    "date": "2026-08-16",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:300:f40bb923ebd3"
+  },
+  {
+    "journal_entry_id": "a9e4f284-fb8e-4996-bdfc-a08b66fe41f6",
+    "old_doc_no": "CPV-2608-0283",
+    "new_doc_no": "CPV-2608-0303",
+    "date": "2026-08-16",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:6"
+  },
+  {
+    "journal_entry_id": "005ff706-7e05-4737-bde6-c35c549b092d",
+    "old_doc_no": "CPV-2608-0295",
+    "new_doc_no": "CPV-2608-0304",
+    "date": "2026-08-16",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:300:bbf2005c6924"
+  },
+  {
+    "journal_entry_id": "64c8b938-bd24-43a3-9326-733b1437dbfd",
+    "old_doc_no": "CPV-2608-0297",
+    "new_doc_no": "CPV-2608-0305",
+    "date": "2026-08-16",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:507121de45c7"
+  },
+  {
+    "journal_entry_id": "7aaa0e65-60de-4a89-b9b6-aea5decba518",
+    "old_doc_no": "CPV-2608-0298",
+    "new_doc_no": "CPV-2608-0306",
+    "date": "2026-08-16",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:301:fe179eb88c02"
+  },
+  {
+    "journal_entry_id": "dc0d67cd-628f-4d73-94e6-1e3205c43654",
+    "old_doc_no": "CPV-2608-0288",
+    "new_doc_no": "CPV-2608-0307",
+    "date": "2026-08-17",
+    "system_source": "EMP_LOAN_DISB",
+    "external_id": "EMP_LOAN_DISB:29"
+  },
+  {
+    "journal_entry_id": "8df73aaf-965c-440c-885b-81451c770b47",
+    "old_doc_no": "CPV-2608-0293",
+    "new_doc_no": "CPV-2608-0308",
+    "date": "2026-08-17",
+    "system_source": "EMP_LOAN_DISB",
+    "external_id": "EMP_LOAN_DISB:5cd2665c0ae6"
+  },
+  {
+    "journal_entry_id": "d055e1d1-3124-4187-b9bd-5c05b1408ec4",
+    "old_doc_no": "CPV-2608-0282",
+    "new_doc_no": "CPV-2608-0309",
+    "date": "2026-08-19",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:4"
+  },
+  {
+    "journal_entry_id": "7b769b0d-f1f1-4634-b1fc-b563d3b92dfa",
+    "old_doc_no": "CPV-2608-0284",
+    "new_doc_no": "CPV-2608-0310",
+    "date": "2026-08-19",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:7"
+  },
+  {
+    "journal_entry_id": "42251cfe-87bd-4e2d-a51c-ce58999f848e",
+    "old_doc_no": "CPV-2608-0279",
+    "new_doc_no": "CPV-2608-0311",
+    "date": "2026-08-20",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:300:20239c05fda1"
+  },
+  {
+    "journal_entry_id": "2093b0c2-064a-4d3d-b2f1-1dde72deba9f",
+    "old_doc_no": "CPV-2608-0290",
+    "new_doc_no": "CPV-2608-0312",
+    "date": "2026-08-20",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:11"
+  },
+  {
+    "journal_entry_id": "ea170933-9526-4724-89f1-df9241df3816",
+    "old_doc_no": "CPV-2608-0280",
+    "new_doc_no": "CPV-2608-0313",
+    "date": "2026-08-24",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:300:cc5ccb4f0ea8"
+  },
+  {
+    "journal_entry_id": "15b5e011-7a28-4f5b-9ac3-51624b93bb96",
+    "old_doc_no": "CPV-2608-0289",
+    "new_doc_no": "CPV-2608-0314",
+    "date": "2026-08-25",
+    "system_source": "EMP_LOAN_DISB",
+    "external_id": "EMP_LOAN_DISB:30"
+  },
+  {
+    "journal_entry_id": "097ccb01-3386-401c-ab8d-e7128a5dffd4",
+    "old_doc_no": "CPV-2608-0285",
+    "new_doc_no": "CPV-2608-0315",
+    "date": "2026-08-26",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:8"
+  },
+  {
+    "journal_entry_id": "4745da83-8d91-438a-9660-7b0baa6aa304",
+    "old_doc_no": "CPV-2608-0281",
+    "new_doc_no": "CPV-2608-0316",
+    "date": "2026-08-27",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:300:5ca6c7f55384"
+  },
+  {
+    "journal_entry_id": "24313141-fbc4-40c3-9a7c-0ab4e46c00ab",
+    "old_doc_no": "CPV-2608-0296",
+    "new_doc_no": "CPV-2608-0317",
+    "date": "2026-08-27",
+    "system_source": "EMP_LOAN_DISB",
+    "external_id": "EMP_LOAN_DISB:fbd952b62860"
+  },
+  {
+    "journal_entry_id": "dcc1e836-b726-4e9e-87a2-fd12c535de0d",
+    "old_doc_no": "CPV-2609-0220",
+    "new_doc_no": "CPV-2609-0284",
+    "date": "2026-09-02",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:300:82780f79829c"
+  },
+  {
+    "journal_entry_id": "1729341b-0b3f-424e-9bfb-cffa485a73aa",
+    "old_doc_no": "CPV-2609-0240",
+    "new_doc_no": "CPV-2609-0285",
+    "date": "2026-09-02",
+    "system_source": "EMP_LOAN_DISB",
+    "external_id": "EMP_LOAN_DISB:44b24e9f6364"
+  },
+  {
+    "journal_entry_id": "b9aa9f4e-da2b-492a-808e-315f00eec858",
+    "old_doc_no": "CPV-2609-0241",
+    "new_doc_no": "CPV-2609-0286",
+    "date": "2026-09-06",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:301:458901cc41f3"
+  },
+  {
+    "journal_entry_id": "a2e11f4c-54b0-4d1d-ab7d-df401834d028",
+    "old_doc_no": "CPV-2609-0221",
+    "new_doc_no": "CPV-2609-0287",
+    "date": "2026-09-09",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:300:f40863e95c3a"
+  },
+  {
+    "journal_entry_id": "4a5bc65f-7c31-4e41-820e-e788677c435a",
+    "old_doc_no": "CPV-2609-0231",
+    "new_doc_no": "CPV-2609-0288",
+    "date": "2026-09-09",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:21"
+  },
+  {
+    "journal_entry_id": "2b95c013-ce08-4961-bf8c-02999a7b015d",
+    "old_doc_no": "CPV-2609-0242",
+    "new_doc_no": "CPV-2609-0289",
+    "date": "2026-09-09",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:301:bf013d571d73"
+  },
+  {
+    "journal_entry_id": "c543d388-b9d3-4b7f-aba3-70ebb86177e8",
+    "old_doc_no": "CPV-2609-0222",
+    "new_doc_no": "CPV-2609-0290",
+    "date": "2026-09-10",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:300:d1cab26c106f"
+  },
+  {
+    "journal_entry_id": "7a758d18-03b9-4af7-a9c1-b8223c8cae03",
+    "old_doc_no": "CPV-2609-0229",
+    "new_doc_no": "CPV-2609-0291",
+    "date": "2026-09-10",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:19"
+  },
+  {
+    "journal_entry_id": "3b1b8264-2cdf-4e22-bb99-94cc8ceaa775",
+    "old_doc_no": "CPV-2609-0234",
+    "new_doc_no": "CPV-2609-0292",
+    "date": "2026-09-10",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:24"
+  },
+  {
+    "journal_entry_id": "7bd499cc-e66b-4008-b53a-71b7d1cd01e9",
+    "old_doc_no": "CPV-2609-0243",
+    "new_doc_no": "CPV-2609-0293",
+    "date": "2026-09-10",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:301:a5b922b342bc"
+  },
+  {
+    "journal_entry_id": "a688a0b8-61c2-49a8-8568-961a0f3e9215",
+    "old_doc_no": "CPV-2609-0223",
+    "new_doc_no": "CPV-2609-0294",
+    "date": "2026-09-13",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:300:af875d270213"
+  },
+  {
+    "journal_entry_id": "6c046ec8-bb90-47cc-9ca8-6ad0050393d5",
+    "old_doc_no": "CPV-2609-0244",
+    "new_doc_no": "CPV-2609-0295",
+    "date": "2026-09-13",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:301:a269ccbf6ba7"
+  },
+  {
+    "journal_entry_id": "27284854-1d48-46cb-8e04-93f25e42f3e2",
+    "old_doc_no": "CPV-2609-0224",
+    "new_doc_no": "CPV-2609-0296",
+    "date": "2026-09-14",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:300:f9bea849a850"
+  },
+  {
+    "journal_entry_id": "96963f2f-66ee-449e-90a8-23a874e1c4d8",
+    "old_doc_no": "CPV-2609-0232",
+    "new_doc_no": "CPV-2609-0297",
+    "date": "2026-09-15",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:22"
+  },
+  {
+    "journal_entry_id": "b961582a-4107-4764-93b0-e9f78b4e267f",
+    "old_doc_no": "CPV-2609-0236",
+    "new_doc_no": "CPV-2609-0298",
+    "date": "2026-09-15",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:300:0a0945c00a9c"
+  },
+  {
+    "journal_entry_id": "776babca-42dd-48d8-8f75-fad3701bf935",
+    "old_doc_no": "CPV-2609-0239",
+    "new_doc_no": "CPV-2609-0299",
+    "date": "2026-09-15",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:300:27b7f5264ace"
+  },
+  {
+    "journal_entry_id": "9fc21e9f-c05a-42e5-8e65-3c93829aa161",
+    "old_doc_no": "CPV-2609-0251",
+    "new_doc_no": "CPV-2609-0300",
+    "date": "2026-09-20",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:a904b63ae0a8"
+  },
+  {
+    "journal_entry_id": "6d4848c0-4f5b-4d19-931f-569949e3fc38",
+    "old_doc_no": "CPV-2609-0225",
+    "new_doc_no": "CPV-2609-0301",
+    "date": "2026-09-22",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:300:78a0773b8876"
+  },
+  {
+    "journal_entry_id": "086d1990-a6d2-4451-87fb-41b85df22d27",
+    "old_doc_no": "CPV-2609-0245",
+    "new_doc_no": "CPV-2609-0302",
+    "date": "2026-09-22",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:301:c8c20b72966a"
+  },
+  {
+    "journal_entry_id": "b8f1ca1d-bfa2-445f-abbc-aa5ff27ebfd0",
+    "old_doc_no": "CPV-2609-0226",
+    "new_doc_no": "CPV-2609-0303",
+    "date": "2026-09-23",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:300:7a6602349c96"
+  },
+  {
+    "journal_entry_id": "2063a471-c643-4703-bd0f-12296b69d888",
+    "old_doc_no": "CPV-2609-0246",
+    "new_doc_no": "CPV-2609-0304",
+    "date": "2026-09-23",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:301:98214944347b"
+  },
+  {
+    "journal_entry_id": "e1ab0414-2e5f-489a-8c3c-843be4738e5b",
+    "old_doc_no": "CPV-2609-0235",
+    "new_doc_no": "CPV-2609-0305",
+    "date": "2026-09-24",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:300:0edadd6c941a"
+  },
+  {
+    "journal_entry_id": "089d5862-69b3-4313-9458-00b2ce1a9788",
+    "old_doc_no": "CPV-2609-0247",
+    "new_doc_no": "CPV-2609-0306",
+    "date": "2026-09-24",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:301:ad09f420b712"
+  },
+  {
+    "journal_entry_id": "9bf7c7dd-b293-43af-a5c1-bca61532ad14",
+    "old_doc_no": "CPV-2609-0252",
+    "new_doc_no": "CPV-2609-0307",
+    "date": "2026-09-24",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:06768e7c76ca"
+  },
+  {
+    "journal_entry_id": "e70c4630-25b9-4b37-9e87-963e6d42521a",
+    "old_doc_no": "CPV-2609-0254",
+    "new_doc_no": "CPV-2609-0308",
+    "date": "2026-09-24",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:6ef4d09687d0"
+  },
+  {
+    "journal_entry_id": "16c9b590-2fe0-442d-87c5-052803011075",
+    "old_doc_no": "CPV-2609-0227",
+    "new_doc_no": "CPV-2609-0309",
+    "date": "2026-09-26",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:9"
+  },
+  {
+    "journal_entry_id": "4a4542de-ee0f-4f32-9986-4a1ad5eaea83",
+    "old_doc_no": "CPV-2609-0228",
+    "new_doc_no": "CPV-2609-0310",
+    "date": "2026-09-26",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:14:CANCELLED:4a4542de-ee0f-4f32-9986-4a1ad5eaea83"
+  },
+  {
+    "journal_entry_id": "7b06b5c7-5434-4a85-ba39-8f2f55e501ad",
+    "old_doc_no": "CPV-2609-0230",
+    "new_doc_no": "CPV-2609-0311",
+    "date": "2026-09-26",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:20"
+  },
+  {
+    "journal_entry_id": "a9091101-f2f4-4efb-9078-ffa911cf3334",
+    "old_doc_no": "CPV-2609-0233",
+    "new_doc_no": "CPV-2609-0312",
+    "date": "2026-09-26",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:23"
+  },
+  {
+    "journal_entry_id": "f3bccce3-9add-4b6e-b189-064b9395c59e",
+    "old_doc_no": "CPV-2609-0237",
+    "new_doc_no": "CPV-2609-0313",
+    "date": "2026-09-26",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:300:da45e14a8c93"
+  },
+  {
+    "journal_entry_id": "16cb91c0-900c-42e7-bdd7-e2ee87a10e4b",
+    "old_doc_no": "CPV-2609-0248",
+    "new_doc_no": "CPV-2609-0314",
+    "date": "2026-09-26",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:301:b178fd1ed898"
+  },
+  {
+    "journal_entry_id": "6f3b9485-9a10-48e1-86f8-12dcfbf88fe0",
+    "old_doc_no": "CPV-2609-0249",
+    "new_doc_no": "CPV-2609-0315",
+    "date": "2026-09-27",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:301:16327a0ffa71"
+  },
+  {
+    "journal_entry_id": "ca6dcc20-3a4a-4acd-957a-35c380bba492",
+    "old_doc_no": "CPV-2609-0238",
+    "new_doc_no": "CPV-2609-0316",
+    "date": "2026-09-29",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:300:579b91a39b28"
+  },
+  {
+    "journal_entry_id": "ebf1dc01-1fa6-4f8c-814f-57c7e46b4047",
+    "old_doc_no": "CPV-2609-0250",
+    "new_doc_no": "CPV-2609-0317",
+    "date": "2026-09-29",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:301:f704e616d305"
+  },
+  {
+    "journal_entry_id": "d6bd0add-768b-4fee-bb98-c9f57ba17150",
+    "old_doc_no": "CPV-2609-0253",
+    "new_doc_no": "CPV-2609-0318",
+    "date": "2026-09-29",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:2397eb824ccb"
+  },
+  {
+    "journal_entry_id": "f2ed5efe-91e6-4b6c-b42d-a8934d78109a",
+    "old_doc_no": "CPV-2610-0010",
+    "new_doc_no": "CPV-2610-0331",
+    "date": "2026-10-05",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:25"
+  },
+  {
+    "journal_entry_id": "f26e6ffd-d607-49e7-abe4-bd6f27b190a6",
+    "old_doc_no": "CPV-2610-0014",
+    "new_doc_no": "CPV-2610-0332",
+    "date": "2026-10-05",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:300:41946d0fb173"
+  },
+  {
+    "journal_entry_id": "4940796e-6311-4424-9feb-0e583c5bd3ea",
+    "old_doc_no": "CPV-2610-0024",
+    "new_doc_no": "CPV-2610-0333",
+    "date": "2026-10-05",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:301:4ea52b0dd521"
+  },
+  {
+    "journal_entry_id": "4f55ffa1-e902-486c-9094-e0294957a73b",
+    "old_doc_no": "CPV-2610-0053",
+    "new_doc_no": "CPV-2610-0334",
+    "date": "2026-10-05",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:49d0fb11c86d:CANCELLED:4f55ffa1-e902-486c-9094-e0294957a73b"
+  },
+  {
+    "journal_entry_id": "5ef18cc7-2336-48f0-b966-da393e53ddca",
+    "old_doc_no": "CPV-2610-0003",
+    "new_doc_no": "CPV-2610-0335",
+    "date": "2026-10-06",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:10"
+  },
+  {
+    "journal_entry_id": "bcc8cd07-1381-40f5-a534-cd857e45e6f2",
+    "old_doc_no": "CPV-2610-0006",
+    "new_doc_no": "CPV-2610-0336",
+    "date": "2026-10-06",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:15"
+  },
+  {
+    "journal_entry_id": "591b2524-67af-495d-a1f4-a744689cf1d9",
+    "old_doc_no": "CPV-2610-0007",
+    "new_doc_no": "CPV-2610-0337",
+    "date": "2026-10-06",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:16"
+  },
+  {
+    "journal_entry_id": "2a969607-9d4d-4310-a617-bf7e642ce584",
+    "old_doc_no": "CPV-2610-0008",
+    "new_doc_no": "CPV-2610-0338",
+    "date": "2026-10-06",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:17"
+  },
+  {
+    "journal_entry_id": "5a2add36-697b-436c-b697-1a079147c5f4",
+    "old_doc_no": "CPV-2610-0009",
+    "new_doc_no": "CPV-2610-0339",
+    "date": "2026-10-06",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:18"
+  },
+  {
+    "journal_entry_id": "212c7928-91ad-4340-bb5f-0f3e9e1e488c",
+    "old_doc_no": "CPV-2610-0033",
+    "new_doc_no": "CPV-2610-0340",
+    "date": "2026-10-06",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:0ca938f49fb7"
+  },
+  {
+    "journal_entry_id": "3a6ea428-5248-4ab1-8210-11126b5870e3",
+    "old_doc_no": "CPV-2610-0046",
+    "new_doc_no": "CPV-2610-0341",
+    "date": "2026-10-06",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:2233:84be0f34d85f"
+  },
+  {
+    "journal_entry_id": "5cd09a8b-9d6b-4b59-99ec-fc69c5ed166b",
+    "old_doc_no": "CPV-2610-0004",
+    "new_doc_no": "CPV-2610-0342",
+    "date": "2026-10-07",
+    "system_source": "EMP_LOAN_DISB",
+    "external_id": "EMP_LOAN_DISB:28"
+  },
+  {
+    "journal_entry_id": "d3838c0e-aa29-49ff-a986-1146fc29c718",
+    "old_doc_no": "CPV-2610-0001",
+    "new_doc_no": "CPV-2610-0343",
+    "date": "2026-10-08",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:3"
+  },
+  {
+    "journal_entry_id": "3788e1c0-900d-4ad3-927b-3558ca7b3d8e",
+    "old_doc_no": "CPV-2610-0005",
+    "new_doc_no": "CPV-2610-0344",
+    "date": "2026-10-08",
+    "system_source": "EMP_LOAN_DISB",
+    "external_id": "EMP_LOAN_DISB:31"
+  },
+  {
+    "journal_entry_id": "014eedd5-ae79-438d-8eca-00688a8a897d",
+    "old_doc_no": "CPV-2610-0012",
+    "new_doc_no": "CPV-2610-0345",
+    "date": "2026-10-08",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:300:9f37db211d1c"
+  },
+  {
+    "journal_entry_id": "8c6cab1b-170d-4317-b09f-b0ce637ddb54",
+    "old_doc_no": "CPV-2610-0023",
+    "new_doc_no": "CPV-2610-0346",
+    "date": "2026-10-08",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:301:6eaaab7d058f"
+  },
+  {
+    "journal_entry_id": "e05127c0-da50-4fe5-9598-7f4ba46d3974",
+    "old_doc_no": "CPV-2610-0025",
+    "new_doc_no": "CPV-2610-0347",
+    "date": "2026-10-08",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:301:742cdbdcf555"
+  },
+  {
+    "journal_entry_id": "8c808359-a8b1-4d80-9d4a-25b8fb1578e4",
+    "old_doc_no": "CPV-2610-0034",
+    "new_doc_no": "CPV-2610-0348",
+    "date": "2026-10-08",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:6a8aadb74bf9"
+  },
+  {
+    "journal_entry_id": "367af929-c117-42ca-9121-96fcf2624bdc",
+    "old_doc_no": "CPV-2610-0035",
+    "new_doc_no": "CPV-2610-0349",
+    "date": "2026-10-08",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:a61f060a8568"
+  },
+  {
+    "journal_entry_id": "95c751ef-ea64-46b9-b4b2-3ca93c1d1b1b",
+    "old_doc_no": "CPV-2610-0043",
+    "new_doc_no": "CPV-2610-0350",
+    "date": "2026-10-08",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:910cefc1f734"
+  },
+  {
+    "journal_entry_id": "3d083062-cc27-4e48-8d16-279a6fecde00",
+    "old_doc_no": "CPV-2610-0047",
+    "new_doc_no": "CPV-2610-0351",
+    "date": "2026-10-08",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:2233:b63f488ce548"
+  },
+  {
+    "journal_entry_id": "b3430a2d-d73d-43a7-b4a8-fae8b5350c00",
+    "old_doc_no": "CPV-2610-0002",
+    "new_doc_no": "CPV-2610-0352",
+    "date": "2026-10-10",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:5"
+  },
+  {
+    "journal_entry_id": "9e67935b-d6e5-448e-a1cf-03bcf2cac5c5",
+    "old_doc_no": "CPV-2610-0036",
+    "new_doc_no": "CPV-2610-0353",
+    "date": "2026-10-10",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:faea059c8695"
+  },
+  {
+    "journal_entry_id": "1466a27a-97e4-44af-878d-caf5c4d06d61",
+    "old_doc_no": "CPV-2610-0026",
+    "new_doc_no": "CPV-2610-0354",
+    "date": "2026-10-11",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:301:d019800f994b"
+  },
+  {
+    "journal_entry_id": "a61b3d85-a5fb-4e83-ad30-27a0ee2e44f5",
+    "old_doc_no": "CPV-2610-0027",
+    "new_doc_no": "CPV-2610-0355",
+    "date": "2026-10-14",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:301:449de50c7a07"
+  },
+  {
+    "journal_entry_id": "19be3419-a5ba-46b5-9007-3aa2df689937",
+    "old_doc_no": "CPV-2610-0013",
+    "new_doc_no": "CPV-2610-0356",
+    "date": "2026-10-15",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:300:d8cb6ad2548c"
+  },
+  {
+    "journal_entry_id": "a3ec67bb-f247-4e9a-bf37-a5a391902e57",
+    "old_doc_no": "CPV-2610-0017",
+    "new_doc_no": "CPV-2610-0357",
+    "date": "2026-10-15",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:300:60df337beb39"
+  },
+  {
+    "journal_entry_id": "b42b73c4-4478-4591-b6f6-9bb8fc63e9b9",
+    "old_doc_no": "CPV-2610-0028",
+    "new_doc_no": "CPV-2610-0358",
+    "date": "2026-10-15",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:301:c66a551f8b0d"
+  },
+  {
+    "journal_entry_id": "93556025-a21d-492a-b0bf-2a138811f0b1",
+    "old_doc_no": "CPV-2610-0037",
+    "new_doc_no": "CPV-2610-0359",
+    "date": "2026-10-15",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:e3365c01060f"
+  },
+  {
+    "journal_entry_id": "15a66406-1527-496d-a68b-b48c94f684ad",
+    "old_doc_no": "CPV-2610-0020",
+    "new_doc_no": "CPV-2610-0360",
+    "date": "2026-10-16",
+    "system_source": "EMP_LOAN_DISB",
+    "external_id": "EMP_LOAN_DISB:38"
+  },
+  {
+    "journal_entry_id": "6cb479b7-f997-46cf-bc82-fa867b7adc1a",
+    "old_doc_no": "CPV-2610-0015",
+    "new_doc_no": "CPV-2610-0361",
+    "date": "2026-10-19",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:300:b6cb1c6ca85b"
+  },
+  {
+    "journal_entry_id": "2c6c4182-a468-4629-b6fd-527d7e126875",
+    "old_doc_no": "CPV-2610-0016",
+    "new_doc_no": "CPV-2610-0362",
+    "date": "2026-10-19",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:300:8a66a5ed63ca"
+  },
+  {
+    "journal_entry_id": "50ceeafd-487d-4c9d-a03c-dde17839709f",
+    "old_doc_no": "CPV-2610-0029",
+    "new_doc_no": "CPV-2610-0363",
+    "date": "2026-10-19",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:301:dd1bcf8ce047"
+  },
+  {
+    "journal_entry_id": "605bec0b-60ab-4b0c-8266-c80bd0552a2c",
+    "old_doc_no": "CPV-2610-0038",
+    "new_doc_no": "CPV-2610-0364",
+    "date": "2026-10-19",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:a1120e4a41f4"
+  },
+  {
+    "journal_entry_id": "d04a8b2d-faf9-4162-9f53-aed4b17dda22",
+    "old_doc_no": "CPV-2610-0044",
+    "new_doc_no": "CPV-2610-0365",
+    "date": "2026-10-19",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:2d176949a0a9"
+  },
+  {
+    "journal_entry_id": "f2a43b76-ba31-4d3a-b013-121fc36f19e2",
+    "old_doc_no": "CPV-2610-0049",
+    "new_doc_no": "CPV-2610-0366",
+    "date": "2026-10-19",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:c5ca00841b81"
+  },
+  {
+    "journal_entry_id": "7cee47b4-ccfc-4da4-82a1-dce157ba2cce",
+    "old_doc_no": "CPV-2610-0050",
+    "new_doc_no": "CPV-2610-0367",
+    "date": "2026-10-19",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:168bf6454053"
+  },
+  {
+    "journal_entry_id": "4996ac81-8f6c-45a5-8075-079b50c9ba9a",
+    "old_doc_no": "CPV-2610-0051",
+    "new_doc_no": "CPV-2610-0368",
+    "date": "2026-10-19",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:5cabcc8ef013"
+  },
+  {
+    "journal_entry_id": "1acf7825-a374-4f2c-9673-107f0feac1c5",
+    "old_doc_no": "CPV-2610-0011",
+    "new_doc_no": "CPV-2610-0369",
+    "date": "2026-10-24",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:300:d88afe1d5600"
+  },
+  {
+    "journal_entry_id": "44570a88-9b12-40cc-8a06-268e6f520355",
+    "old_doc_no": "CPV-2610-0045",
+    "new_doc_no": "CPV-2610-0370",
+    "date": "2026-10-25",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:301:32189935678d"
+  },
+  {
+    "journal_entry_id": "9f9766da-103f-469b-a769-3d28445d240f",
+    "old_doc_no": "CPV-2610-0019",
+    "new_doc_no": "CPV-2610-0371",
+    "date": "2026-10-26",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:300:56a090bd68db"
+  },
+  {
+    "journal_entry_id": "f8eeaf36-1479-49f3-b903-ed86974446da",
+    "old_doc_no": "CPV-2610-0030",
+    "new_doc_no": "CPV-2610-0372",
+    "date": "2026-10-26",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:301:792802c4b803"
+  },
+  {
+    "journal_entry_id": "2b13dc93-7908-4b04-8f23-140662968f36",
+    "old_doc_no": "CPV-2610-0039",
+    "new_doc_no": "CPV-2610-0373",
+    "date": "2026-10-26",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:f983c09a2a18"
+  },
+  {
+    "journal_entry_id": "b3fa3638-a940-453b-827e-ed17e445cbcf",
+    "old_doc_no": "CPV-2610-0040",
+    "new_doc_no": "CPV-2610-0374",
+    "date": "2026-10-26",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:fa62f687c213"
+  },
+  {
+    "journal_entry_id": "099e464d-fe8d-4516-9ba4-9868f67f0a90",
+    "old_doc_no": "CPV-2610-0018",
+    "new_doc_no": "CPV-2610-0375",
+    "date": "2026-10-27",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:300:add60d445095"
+  },
+  {
+    "journal_entry_id": "caa6aa47-04f4-4e0a-aa46-5a5924639dff",
+    "old_doc_no": "CPV-2610-0031",
+    "new_doc_no": "CPV-2610-0376",
+    "date": "2026-10-28",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:301:d4c14ce9ca90"
+  },
+  {
+    "journal_entry_id": "91cc7695-cfbf-4d23-b4fc-4ebdab95edd1",
+    "old_doc_no": "CPV-2610-0048",
+    "new_doc_no": "CPV-2610-0377",
+    "date": "2026-10-28",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:2233:1a0f876abf74"
+  },
+  {
+    "journal_entry_id": "ed929774-3a72-4b7b-8292-ff6b7eadb976",
+    "old_doc_no": "CPV-2610-0032",
+    "new_doc_no": "CPV-2610-0378",
+    "date": "2026-10-29",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:301:a505fcbce555"
+  },
+  {
+    "journal_entry_id": "b0ed1213-de14-4a09-b386-097718ae8029",
+    "old_doc_no": "CPV-2610-0041",
+    "new_doc_no": "CPV-2610-0379",
+    "date": "2026-10-29",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:ca171f33d137"
+  },
+  {
+    "journal_entry_id": "979cd267-c10c-4b8b-88f7-8d904cac2f50",
+    "old_doc_no": "CPV-2610-0042",
+    "new_doc_no": "CPV-2610-0380",
+    "date": "2026-10-29",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:28d810e170a2"
+  },
+  {
+    "journal_entry_id": "59f54f33-23db-4ba6-9de1-39ce277d2bde",
+    "old_doc_no": "CPV-2610-0052",
+    "new_doc_no": "CPV-2610-0381",
+    "date": "2026-10-29",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:2e1db8b8f105"
+  },
+  {
+    "journal_entry_id": "9096e4cb-b87f-49cc-9fc1-8bc8501ea4ae",
+    "old_doc_no": "CPV-2610-0021",
+    "new_doc_no": "CPV-2610-0382",
+    "date": "2026-10-31",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:300:14de4ee6af8a"
+  },
+  {
+    "journal_entry_id": "cd709df2-3bb9-4505-b907-feb639d0c1db",
+    "old_doc_no": "CPV-2610-0022",
+    "new_doc_no": "CPV-2610-0383",
+    "date": "2026-10-31",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:ab4c07ffe125"
+  },
+  {
+    "journal_entry_id": "5c841c21-5fd2-4b66-90a6-324f4693cd01",
+    "old_doc_no": "CPV-2611-0040",
+    "new_doc_no": "CPV-2611-0253",
+    "date": "2026-11-03",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:8140:23dee2139e94"
+  },
+  {
+    "journal_entry_id": "5f2d9ab8-d115-41af-80a0-8e76cac1f263",
+    "old_doc_no": "CPV-2611-0002",
+    "new_doc_no": "CPV-2611-0254",
+    "date": "2026-11-04",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:1ebb0bd4ddf2"
+  },
+  {
+    "journal_entry_id": "6a752fcc-3f19-420b-95fd-6e31e6a6886b",
+    "old_doc_no": "CPV-2611-0011",
+    "new_doc_no": "CPV-2611-0255",
+    "date": "2026-11-04",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:301:41a0ab059c0c"
+  },
+  {
+    "journal_entry_id": "947e2208-762c-4dfb-a3de-36d4ef03f9dd",
+    "old_doc_no": "CPV-2611-0020",
+    "new_doc_no": "CPV-2611-0256",
+    "date": "2026-11-04",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:2233:d1d158b93e03"
+  },
+  {
+    "journal_entry_id": "638fe757-b50d-40a6-998b-574c94844d36",
+    "old_doc_no": "CPV-2611-0041",
+    "new_doc_no": "CPV-2611-0257",
+    "date": "2026-11-04",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:8140:09b8d3ba1259"
+  },
+  {
+    "journal_entry_id": "3a41a5d7-ae06-4653-a809-39ba401ff11b",
+    "old_doc_no": "CPV-2611-0003",
+    "new_doc_no": "CPV-2611-0258",
+    "date": "2026-11-05",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:d6dddb732808"
+  },
+  {
+    "journal_entry_id": "460b5d4d-75bf-4cee-82cb-a72636616226",
+    "old_doc_no": "CPV-2611-0004",
+    "new_doc_no": "CPV-2611-0259",
+    "date": "2026-11-05",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:5ca52f6e7e1e"
+  },
+  {
+    "journal_entry_id": "e8cc0e4d-38ea-471a-a4e6-cea1d7bb578e",
+    "old_doc_no": "CPV-2611-0006",
+    "new_doc_no": "CPV-2611-0260",
+    "date": "2026-11-05",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:301:62656eb5d213"
+  },
+  {
+    "journal_entry_id": "a1dfffff-47cf-42fe-a78b-66c0fc0d55e5",
+    "old_doc_no": "CPV-2611-0008",
+    "new_doc_no": "CPV-2611-0261",
+    "date": "2026-11-05",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:301:e715561617d5"
+  },
+  {
+    "journal_entry_id": "4cdc50e4-e28f-40f9-a466-eeeeff9fe37a",
+    "old_doc_no": "CPV-2611-0009",
+    "new_doc_no": "CPV-2611-0262",
+    "date": "2026-11-05",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:301:d612ce668d2d"
+  },
+  {
+    "journal_entry_id": "f5a0d846-66e3-42ef-82de-1310aa1347fe",
+    "old_doc_no": "CPV-2611-0021",
+    "new_doc_no": "CPV-2611-0263",
+    "date": "2026-11-05",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:2233:1268d73884d5"
+  },
+  {
+    "journal_entry_id": "183aae8b-aee0-4adc-b681-18bd3cf28fc8",
+    "old_doc_no": "CPV-2611-0027",
+    "new_doc_no": "CPV-2611-0264",
+    "date": "2026-11-05",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:031a927c73d1"
+  },
+  {
+    "journal_entry_id": "91941bbb-4498-40d0-81dd-744256bcc634",
+    "old_doc_no": "CPV-2611-0042",
+    "new_doc_no": "CPV-2611-0265",
+    "date": "2026-11-05",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:8140:0e2cb410ac10"
+  },
+  {
+    "journal_entry_id": "64f0e336-c660-4bc1-9d75-c72cd1b5407b",
+    "old_doc_no": "CPV-2611-0005",
+    "new_doc_no": "CPV-2611-0266",
+    "date": "2026-11-08",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:ebc365e50a0c"
+  },
+  {
+    "journal_entry_id": "8ff9c325-0090-4613-a749-0f05d4174d5d",
+    "old_doc_no": "CPV-2611-0028",
+    "new_doc_no": "CPV-2611-0267",
+    "date": "2026-11-09",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:a18b05927686"
+  },
+  {
+    "journal_entry_id": "769836c6-af0e-4ce7-af0a-a297090e93a3",
+    "old_doc_no": "CPV-2611-0010",
+    "new_doc_no": "CPV-2611-0268",
+    "date": "2026-11-10",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:301:a5f8dae2cbe3"
+  },
+  {
+    "journal_entry_id": "3fb13e93-154e-4c4b-bdf5-9695efd74bef",
+    "old_doc_no": "CPV-2611-0015",
+    "new_doc_no": "CPV-2611-0269",
+    "date": "2026-11-10",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:301:8068a3a6616a"
+  },
+  {
+    "journal_entry_id": "0e600e0f-2280-4343-9db1-e2b2136fd794",
+    "old_doc_no": "CPV-2611-0033",
+    "new_doc_no": "CPV-2611-0270",
+    "date": "2026-11-10",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:df5c4087690a"
+  },
+  {
+    "journal_entry_id": "aa7d6620-c69a-4709-9ffb-a8a15268f8ab",
+    "old_doc_no": "CPV-2611-0007",
+    "new_doc_no": "CPV-2611-0271",
+    "date": "2026-11-11",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:60ce6e711423"
+  },
+  {
+    "journal_entry_id": "91777fe8-af95-4435-b153-087522986b8a",
+    "old_doc_no": "CPV-2611-0043",
+    "new_doc_no": "CPV-2611-0272",
+    "date": "2026-11-11",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:2b880544bfa0"
+  },
+  {
+    "journal_entry_id": "afb0623c-f6be-476b-b4c9-82f3f1bab410",
+    "old_doc_no": "CPV-2611-0022",
+    "new_doc_no": "CPV-2611-0273",
+    "date": "2026-11-12",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:2233:7af999d6ae47"
+  },
+  {
+    "journal_entry_id": "17670473-0898-4634-9611-261fcd552a64",
+    "old_doc_no": "CPV-2611-0030",
+    "new_doc_no": "CPV-2611-0274",
+    "date": "2026-11-12",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:a1d80761476b"
+  },
+  {
+    "journal_entry_id": "e286886f-1f8f-470f-a162-cb6cab95b9d6",
+    "old_doc_no": "CPV-2611-0038",
+    "new_doc_no": "CPV-2611-0275",
+    "date": "2026-11-12",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:0195fb64fb46"
+  },
+  {
+    "journal_entry_id": "6a9f2f0c-803e-462e-ab24-62581081d3f7",
+    "old_doc_no": "CPV-2611-0016",
+    "new_doc_no": "CPV-2611-0276",
+    "date": "2026-11-15",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:301:f7056ba6a072"
+  },
+  {
+    "journal_entry_id": "c08bea47-7625-4f82-a99c-d3b00ddc0b2a",
+    "old_doc_no": "CPV-2611-0023",
+    "new_doc_no": "CPV-2611-0277",
+    "date": "2026-11-15",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:2233:a871cdb848aa"
+  },
+  {
+    "journal_entry_id": "0060f0c4-c910-4b16-871e-813da4ccd8b9",
+    "old_doc_no": "CPV-2611-0039",
+    "new_doc_no": "CPV-2611-0278",
+    "date": "2026-11-15",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:85"
+  },
+  {
+    "journal_entry_id": "af33da77-101d-40f5-a728-e5946e750098",
+    "old_doc_no": "CPV-2611-0017",
+    "new_doc_no": "CPV-2611-0279",
+    "date": "2026-11-16",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:301:1eade2f34d08"
+  },
+  {
+    "journal_entry_id": "3d5f9f1e-95c9-4e7e-9c9b-6ca03a2a263c",
+    "old_doc_no": "CPV-2611-0024",
+    "new_doc_no": "CPV-2611-0280",
+    "date": "2026-11-16",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:2233:313ac7ee37b6"
+  },
+  {
+    "journal_entry_id": "3f498d90-a0e4-4c1f-83fa-0f4d50e3e1e1",
+    "old_doc_no": "CPV-2611-0044",
+    "new_doc_no": "CPV-2611-0281",
+    "date": "2026-11-16",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:2233:d5b667f9696c"
+  },
+  {
+    "journal_entry_id": "14e5d875-ccfa-42f6-b55d-41f41722ceab",
+    "old_doc_no": "CPV-2611-0012",
+    "new_doc_no": "CPV-2611-0282",
+    "date": "2026-11-17",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:15f982a244ca"
+  },
+  {
+    "journal_entry_id": "efe53210-ca5b-4809-93d9-7eb3b712b87b",
+    "old_doc_no": "CPV-2611-0013",
+    "new_doc_no": "CPV-2611-0283",
+    "date": "2026-11-17",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:cb229feae310"
+  },
+  {
+    "journal_entry_id": "0be0e236-f84e-4f56-8f4a-018b4ca8b387",
+    "old_doc_no": "CPV-2611-0014",
+    "new_doc_no": "CPV-2611-0284",
+    "date": "2026-11-17",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:e3a2e71eb7fc"
+  },
+  {
+    "journal_entry_id": "7a78da56-8f60-4b92-ae76-925a922bd420",
+    "old_doc_no": "CPV-2611-0018",
+    "new_doc_no": "CPV-2611-0285",
+    "date": "2026-11-17",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:301:4e02f68038e2"
+  },
+  {
+    "journal_entry_id": "4c1d83a9-0609-4ceb-b0d5-2bebf6f3fd6d",
+    "old_doc_no": "CPV-2611-0019",
+    "new_doc_no": "CPV-2611-0286",
+    "date": "2026-11-18",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:301:5134af0639a9"
+  },
+  {
+    "journal_entry_id": "a749f754-b9a0-483f-9cef-20c8951ab365",
+    "old_doc_no": "CPV-2611-0025",
+    "new_doc_no": "CPV-2611-0287",
+    "date": "2026-11-18",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:2233:a81d989ccec4"
+  },
+  {
+    "journal_entry_id": "2a85369e-fa3e-4002-a53d-ef0ec5e7843e",
+    "old_doc_no": "CPV-2611-0029",
+    "new_doc_no": "CPV-2611-0288",
+    "date": "2026-11-18",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:4d1d5ad6745b"
+  },
+  {
+    "journal_entry_id": "e20a7915-2560-4d53-936b-69e8261435b3",
+    "old_doc_no": "CPV-2611-0026",
+    "new_doc_no": "CPV-2611-0289",
+    "date": "2026-11-19",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:2233:c15f2c8d5b77"
+  },
+  {
+    "journal_entry_id": "2712bdb5-822b-404c-af9d-3ea9a2c0b582",
+    "old_doc_no": "CPV-2611-0031",
+    "new_doc_no": "CPV-2611-0290",
+    "date": "2026-11-24",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:2233:4a8451b544d7"
+  },
+  {
+    "journal_entry_id": "062c65dd-f4ee-4bc7-9aea-cb5dbc5b88a7",
+    "old_doc_no": "CPV-2611-0032",
+    "new_doc_no": "CPV-2611-0291",
+    "date": "2026-11-25",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:2233:d2b24aeeeea0"
+  },
+  {
+    "journal_entry_id": "8a8658da-28a0-4aa5-86a7-6f510023e1e4",
+    "old_doc_no": "CPV-2611-0034",
+    "new_doc_no": "CPV-2611-0292",
+    "date": "2026-11-30",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:67"
+  },
+  {
+    "journal_entry_id": "9e07ac50-29e4-406a-87f0-11dad94f3885",
+    "old_doc_no": "CPV-2611-0035",
+    "new_doc_no": "CPV-2611-0293",
+    "date": "2026-11-30",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:2233:74b1c73ee9e4"
+  },
+  {
+    "journal_entry_id": "24c5ed54-aae4-4186-b94e-eb82353cf4a0",
+    "old_doc_no": "CPV-2611-0036",
+    "new_doc_no": "CPV-2611-0294",
+    "date": "2026-11-30",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:68"
+  },
+  {
+    "journal_entry_id": "696f77d4-327f-40eb-a2d2-8e2fd995183a",
+    "old_doc_no": "CPV-2611-0037",
+    "new_doc_no": "CPV-2611-0295",
+    "date": "2026-11-30",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:301:74b1c73ee9e4"
+  },
+  {
+    "journal_entry_id": "ab52cb55-a6b6-469c-b12c-5549296f00bd",
+    "old_doc_no": "CPV-2612-0001",
+    "new_doc_no": "CPV-2612-0088",
+    "date": "2026-12-01",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:2233:c4486a26959a"
+  },
+  {
+    "journal_entry_id": "93d3fff5-22ff-4daf-b493-1c3ff77d699b",
+    "old_doc_no": "CPV-2612-0002",
+    "new_doc_no": "CPV-2612-0089",
+    "date": "2026-12-01",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:301:57e2d4b45ce0"
+  },
+  {
+    "journal_entry_id": "4b3ca394-8e4e-491e-bfe8-2cebf82d2da8",
+    "old_doc_no": "CPV-2612-0003",
+    "new_doc_no": "CPV-2612-0090",
+    "date": "2026-12-01",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:301:acf738e3c560"
+  },
+  {
+    "journal_entry_id": "d29aaba8-edbc-4ed1-9e5b-84fa3dc401df",
+    "old_doc_no": "CPV-2612-0004",
+    "new_doc_no": "CPV-2612-0091",
+    "date": "2026-12-01",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:301:d03ab50a0376"
+  },
+  {
+    "journal_entry_id": "31a8f071-44de-4779-953a-5ba557b589a6",
+    "old_doc_no": "CPV-2612-0005",
+    "new_doc_no": "CPV-2612-0092",
+    "date": "2026-12-01",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:301:d8852f66669d"
+  },
+  {
+    "journal_entry_id": "2d4953fb-3371-42e0-aabb-a15279838437",
+    "old_doc_no": "CPV-2612-0006",
+    "new_doc_no": "CPV-2612-0093",
+    "date": "2026-12-02",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:69"
+  },
+  {
+    "journal_entry_id": "0439a904-e5b2-40f4-a48f-489ae6d46966",
+    "old_doc_no": "CPV-2612-0007",
+    "new_doc_no": "CPV-2612-0094",
+    "date": "2026-12-03",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:70"
+  },
+  {
+    "journal_entry_id": "02901fec-2761-4c87-9a00-737dc607ac55",
+    "old_doc_no": "CPV-2612-0008",
+    "new_doc_no": "CPV-2612-0095",
+    "date": "2026-12-03",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:2233:7170136fac79"
+  },
+  {
+    "journal_entry_id": "313b7729-1c64-474e-8677-e80fc5b17b58",
+    "old_doc_no": "CPV-2612-0009",
+    "new_doc_no": "CPV-2612-0096",
+    "date": "2026-12-03",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:2233:6698be9a3f50"
+  },
+  {
+    "journal_entry_id": "ab44367c-eeee-415b-8cf1-812eece87db4",
+    "old_doc_no": "CPV-2612-0011",
+    "new_doc_no": "CPV-2612-0097",
+    "date": "2026-12-03",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:72"
+  },
+  {
+    "journal_entry_id": "b44e97ae-e4f5-477c-a688-69bfb9fb8ecd",
+    "old_doc_no": "CPV-2612-0023",
+    "new_doc_no": "CPV-2612-0098",
+    "date": "2026-12-03",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:2233:e4b2c9379b65"
+  },
+  {
+    "journal_entry_id": "11f93336-1b14-45c6-9f82-2871c9ab4f92",
+    "old_doc_no": "CPV-2612-0010",
+    "new_doc_no": "CPV-2612-0099",
+    "date": "2026-12-06",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:71"
+  },
+  {
+    "journal_entry_id": "b5e75744-4ec8-4c79-ba07-c5d251f76206",
+    "old_doc_no": "CPV-2612-0012",
+    "new_doc_no": "CPV-2612-0100",
+    "date": "2026-12-06",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:301:8045c1507b37"
+  },
+  {
+    "journal_entry_id": "c6e5b025-4f0a-45e7-8be7-e94d53053a6f",
+    "old_doc_no": "CPV-2612-0013",
+    "new_doc_no": "CPV-2612-0101",
+    "date": "2026-12-06",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:301:ead85fe64cf3"
+  },
+  {
+    "journal_entry_id": "07d16846-3e6a-4f4c-bd1c-e65b9f4b2673",
+    "old_doc_no": "CPV-2612-0014",
+    "new_doc_no": "CPV-2612-0102",
+    "date": "2026-12-06",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:301:44bcdde5d195"
+  },
+  {
+    "journal_entry_id": "93d9d2cd-3393-470e-828f-93ee5c432864",
+    "old_doc_no": "CPV-2612-0015",
+    "new_doc_no": "CPV-2612-0103",
+    "date": "2026-12-06",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:301:cd99b59082d1"
+  },
+  {
+    "journal_entry_id": "ee641740-ce4b-4ab6-860a-55520b5cea40",
+    "old_doc_no": "CPV-2612-0016",
+    "new_doc_no": "CPV-2612-0104",
+    "date": "2026-12-06",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:301:d7e4530993a9"
+  },
+  {
+    "journal_entry_id": "0174fcc0-c8ff-4a1b-b1ae-7111e948e256",
+    "old_doc_no": "CPV-2612-0017",
+    "new_doc_no": "CPV-2612-0105",
+    "date": "2026-12-06",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:301:e4c48ab4b498"
+  },
+  {
+    "journal_entry_id": "2d049b68-b4f4-4cb2-8b5d-d77379556c7a",
+    "old_doc_no": "CPV-2612-0018",
+    "new_doc_no": "CPV-2612-0106",
+    "date": "2026-12-06",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:301:398a6b94b9b2"
+  },
+  {
+    "journal_entry_id": "1c508bd4-49f0-459d-8968-6ca18e7386bb",
+    "old_doc_no": "CPV-2612-0019",
+    "new_doc_no": "CPV-2612-0107",
+    "date": "2026-12-06",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:2233:d7e4530993a9"
+  },
+  {
+    "journal_entry_id": "ceaf3ef8-bb7f-4e59-9502-b2cb1a3c9830",
+    "old_doc_no": "CPV-2612-0020",
+    "new_doc_no": "CPV-2612-0108",
+    "date": "2026-12-06",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:2233:e4c48ab4b498"
+  },
+  {
+    "journal_entry_id": "52b14ac7-b876-4c94-9278-f84bdcef4406",
+    "old_doc_no": "CPV-2612-0021",
+    "new_doc_no": "CPV-2612-0109",
+    "date": "2026-12-06",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:2233:c89a19f0b904"
+  },
+  {
+    "journal_entry_id": "abb78ede-b170-4f58-8b74-238361c87688",
+    "old_doc_no": "CPV-2612-0022",
+    "new_doc_no": "CPV-2612-0110",
+    "date": "2026-12-06",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:2233:398a6b94b9b2"
+  },
+  {
+    "journal_entry_id": "8aded6f7-7529-40c0-8278-95e233c56b4f",
+    "old_doc_no": "CPV-2612-0024",
+    "new_doc_no": "CPV-2612-0111",
+    "date": "2026-12-06",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:73"
+  },
+  {
+    "journal_entry_id": "349e3065-cb7b-4dc0-b3f3-bd6f5ba42dfc",
+    "old_doc_no": "CPV-2612-0025",
+    "new_doc_no": "CPV-2612-0112",
+    "date": "2026-12-06",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:74"
+  },
+  {
+    "journal_entry_id": "852c2e60-6f73-40f2-8c6f-c633bbbd8f0a",
+    "old_doc_no": "CPV-2612-0026",
+    "new_doc_no": "CPV-2612-0113",
+    "date": "2026-12-06",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:75"
+  },
+  {
+    "journal_entry_id": "066395e6-aff6-4b92-886f-4ba5fefc53f1",
+    "old_doc_no": "CPV-2612-0027",
+    "new_doc_no": "CPV-2612-0114",
+    "date": "2026-12-06",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:76"
+  },
+  {
+    "journal_entry_id": "e0b88dad-9c52-4326-b1e5-377307a01558",
+    "old_doc_no": "CPV-2612-0028",
+    "new_doc_no": "CPV-2612-0115",
+    "date": "2026-12-06",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:77"
+  },
+  {
+    "journal_entry_id": "4c4fde3b-b032-44ce-a564-1d10f4d25e03",
+    "old_doc_no": "CPV-2612-0029",
+    "new_doc_no": "CPV-2612-0116",
+    "date": "2026-12-06",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:78:CANCELLED:4c4fde3b-b032-44ce-a564-1d10f4d25e03"
+  },
+  {
+    "journal_entry_id": "8843580d-d45e-41fc-847b-df8802c4e3bc",
+    "old_doc_no": "CPV-2612-0030",
+    "new_doc_no": "CPV-2612-0117",
+    "date": "2026-12-06",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:301:85d9858ecac4"
+  },
+  {
+    "journal_entry_id": "929cdda2-f825-4f2c-bd96-07fda8772af2",
+    "old_doc_no": "CPV-2612-0031",
+    "new_doc_no": "CPV-2612-0118",
+    "date": "2026-12-06",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:79"
+  },
+  {
+    "journal_entry_id": "74edd9b1-7527-4e0a-9525-bac3f6ec926b",
+    "old_doc_no": "CPV-2612-0032",
+    "new_doc_no": "CPV-2612-0119",
+    "date": "2026-12-06",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:80"
+  },
+  {
+    "journal_entry_id": "9eb14493-7786-4cd0-9242-c0a8d92c9851",
+    "old_doc_no": "CPV-2612-0033",
+    "new_doc_no": "CPV-2612-0120",
+    "date": "2026-12-06",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:81"
+  },
+  {
+    "journal_entry_id": "8268ee64-dfdb-4ae3-a571-f429bef14c19",
+    "old_doc_no": "CPV-2612-0034",
+    "new_doc_no": "CPV-2612-0121",
+    "date": "2026-12-06",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:83"
+  },
+  {
+    "journal_entry_id": "52beee75-76b0-4f7c-8fcf-c62110c92bb3",
+    "old_doc_no": "CPV-2612-0036",
+    "new_doc_no": "CPV-2612-0122",
+    "date": "2026-12-07",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:87"
+  },
+  {
+    "journal_entry_id": "1a38d185-715a-460d-a8cd-21ed248e6a51",
+    "old_doc_no": "CPV-2612-0037",
+    "new_doc_no": "CPV-2612-0123",
+    "date": "2026-12-07",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:88"
+  },
+  {
+    "journal_entry_id": "637ecd6b-d276-4cb8-8e54-2a9dc891d3f9",
+    "old_doc_no": "CPV-2612-0038",
+    "new_doc_no": "CPV-2612-0124",
+    "date": "2026-12-07",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:301:76076feeccb2"
+  },
+  {
+    "journal_entry_id": "1e1eb280-e275-406e-8bc9-c80df8e9997a",
+    "old_doc_no": "CPV-2612-0039",
+    "new_doc_no": "CPV-2612-0125",
+    "date": "2026-12-07",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:89"
+  },
+  {
+    "journal_entry_id": "52179289-de8b-4a0c-97b5-68e0b6e9049a",
+    "old_doc_no": "CPV-2612-0052",
+    "new_doc_no": "CPV-2612-0126",
+    "date": "2026-12-07",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:95"
+  },
+  {
+    "journal_entry_id": "097087c6-d5ad-4d64-963a-c1c71e499fa1",
+    "old_doc_no": "CPV-2612-0040",
+    "new_doc_no": "CPV-2612-0127",
+    "date": "2026-12-08",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:90"
+  },
+  {
+    "journal_entry_id": "8eb21366-0c60-44fa-844c-59403788787c",
+    "old_doc_no": "CPV-2612-0041",
+    "new_doc_no": "CPV-2612-0128",
+    "date": "2026-12-08",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:91"
+  },
+  {
+    "journal_entry_id": "d58f7566-ef4b-4dc6-9c07-9905dc236322",
+    "old_doc_no": "CPV-2612-0035",
+    "new_doc_no": "CPV-2612-0129",
+    "date": "2026-12-09",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:86"
+  },
+  {
+    "journal_entry_id": "cc9a4d6d-a0be-4c2b-b898-6d414bd03fa7",
+    "old_doc_no": "CPV-2612-0042",
+    "new_doc_no": "CPV-2612-0130",
+    "date": "2026-12-10",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:8140:86931e3a91b7"
+  },
+  {
+    "journal_entry_id": "3648eee5-58ac-425c-8896-06de9dadc469",
+    "old_doc_no": "CPV-2612-0043",
+    "new_doc_no": "CPV-2612-0131",
+    "date": "2026-12-10",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:8140:78d4c2524d3d"
+  },
+  {
+    "journal_entry_id": "5056528f-6d00-47fb-98d3-198c9ba3bf25",
+    "old_doc_no": "CPV-2612-0044",
+    "new_doc_no": "CPV-2612-0132",
+    "date": "2026-12-10",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:92"
+  },
+  {
+    "journal_entry_id": "3abbf14b-d1ad-4294-bec3-7fa40e283993",
+    "old_doc_no": "CPV-2612-0045",
+    "new_doc_no": "CPV-2612-0133",
+    "date": "2026-12-10",
+    "system_source": "EMP_ADV_DISB",
+    "external_id": "EMP_ADV_DISB:93"
+  },
+  {
+    "journal_entry_id": "bffa090b-c02c-42e9-a1d1-06e8931dd75f",
+    "old_doc_no": "CPV-2612-0046",
+    "new_doc_no": "CPV-2612-0134",
+    "date": "2026-12-10",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:8140:ad7b89d5d253"
+  },
+  {
+    "journal_entry_id": "f889624c-2e9e-40de-8c27-1d7dd5f831dc",
+    "old_doc_no": "CPV-2612-0047",
+    "new_doc_no": "CPV-2612-0135",
+    "date": "2026-12-10",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:8140:e36d17ffc452"
+  },
+  {
+    "journal_entry_id": "21cb0984-6293-4ef0-968f-efb3d02580bd",
+    "old_doc_no": "CPV-2612-0048",
+    "new_doc_no": "CPV-2612-0136",
+    "date": "2026-12-10",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:8140:49ed8ab16337"
+  },
+  {
+    "journal_entry_id": "991d2269-fe37-46d9-8c1b-207b4df2f026",
+    "old_doc_no": "CPV-2612-0049",
+    "new_doc_no": "CPV-2612-0137",
+    "date": "2026-12-10",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:8140:9ab1e129f743"
+  },
+  {
+    "journal_entry_id": "509b8dff-6411-46e2-99fe-501b2df52366",
+    "old_doc_no": "CPV-2612-0050",
+    "new_doc_no": "CPV-2612-0138",
+    "date": "2026-12-10",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:8140:ac70fadddf0d"
+  },
+  {
+    "journal_entry_id": "05d4ad7d-276a-4793-b282-87c408a4f944",
+    "old_doc_no": "CPV-2612-0051",
+    "new_doc_no": "CPV-2612-0139",
+    "date": "2026-12-10",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:8140:6124b94b22c9"
+  },
+  {
+    "journal_entry_id": "9718655f-1398-47c1-86bd-6bbb8fe3d8b5",
+    "old_doc_no": "CPV-2612-0053",
+    "new_doc_no": "CPV-2612-0140",
+    "date": "2026-12-22",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:2233:2c241127ae4d"
+  },
+  {
+    "journal_entry_id": "101dbcbf-48b6-4f65-bb0d-4432d2b3a5dd",
+    "old_doc_no": "CPV-2612-0054",
+    "new_doc_no": "CPV-2612-0141",
+    "date": "2026-12-22",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:8140:619d3b5facd1"
+  },
+  {
+    "journal_entry_id": "7df07129-e8c6-42c3-a1fb-4e2a5fe77fce",
+    "old_doc_no": "CPV-2612-0055",
+    "new_doc_no": "CPV-2612-0142",
+    "date": "2026-12-23",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:2233:6d56f0506bde"
+  },
+  {
+    "journal_entry_id": "6161c397-5416-4f73-b8b0-38210f80a95a",
+    "old_doc_no": "CPV-2612-0056",
+    "new_doc_no": "CPV-2612-0143",
+    "date": "2026-12-23",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:301:1a96fe538201"
+  },
+  {
+    "journal_entry_id": "c3a7296b-f2ab-4447-af11-e9505289165e",
+    "old_doc_no": "CPV-2612-0057",
+    "new_doc_no": "CPV-2612-0144",
+    "date": "2026-12-23",
+    "system_source": "PAYROLL_DISB",
+    "external_id": "PAYROLL_DISB:301:c4823be90964"
   }
 ]

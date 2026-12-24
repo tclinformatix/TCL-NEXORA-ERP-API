@@ -210,6 +210,32 @@ a bug in the migrator, not good news.
 
 ## 4. Cutover — the part that matters
 
+### Since 2026-12-24: run it on the VPS, and mind Nexora's own payroll
+
+Two things changed with the December re-migration (`22_PAYROLL_OVERLAP_2026_12.md`).
+
+**Where it runs.** Not from a PC through an SSH tunnel: it dropped twice during
+the rehearsal. Everything lives in root-only `/root/kgecom-migration/` on the VPS.
+* `kgecom-mssql`: a SQL Server container holding the KGeCom restore, on
+  127.0.0.1:14330, read through the `db_datareader`-only login `kgecom_reader`.
+* `kgecom-migrator:1`: the migrator image.
+* `erp-api/`: a copy of the reviewed working tree. Re-sync it after any code change.
+* `run-staging.sh <manage.py args>` refuses any database not ending in `-STAGING`.
+* `run-production.sh --signed-off <args>` refuses without the flag, and refuses any database except `TCL-ERP-PROD`.
+* Long jobs run in `tmux`, logging to `logs/`.
+
+A full pass takes about 5 minutes there, against 1.5–2 hours over the tunnel.
+
+**Nexora payroll.** From July 2026 payroll is run in Nexora, and the same items
+were keyed into KGeCom. Before any run that reaches July 2026 or later:
+1. `payroll_overlap --build --remove-bank-cleared`;
+2. review the CSVs;
+3. `payroll_overlap --approve "<name>"`.
+
+A live run refuses an unapproved or altered decisions file. Afterwards, check
+that HRM's `refresh_voucher_statuses` leaves no `ERPVoucherReference.voucher_no`
+different from ERP's `doc_no`. Cancelled references are not refreshed; see §6b of doc 22.
+
 ### The local database is a stale copy
 
 The MSSQL restore on this machine is a **point-in-time snapshot**, not a live

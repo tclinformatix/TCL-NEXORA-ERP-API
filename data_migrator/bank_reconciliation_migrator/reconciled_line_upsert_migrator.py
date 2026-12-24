@@ -52,7 +52,7 @@ class ReconciledLineUpsertMigrator(UpsertMigrator):
 
         self.model = ReconciledLine
         self.resolver = resolver
-        self.bridge = JournalLineBridge(self.cursor, self.config)
+        self.bridge = JournalLineBridge(self.cursor, self.config, live=not self.dry_run)
         self._bank_store = MappingStore(BANK_MODULE)
         self._accounts_store = MappingStore(ACCOUNTS_MODULE)
         #: old BankAccountHeadId -> BankAccount instance

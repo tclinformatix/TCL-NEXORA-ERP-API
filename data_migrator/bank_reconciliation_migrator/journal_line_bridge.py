@@ -73,9 +73,11 @@ class Unresolved(Exception):
 class JournalLineBridge:
     """Resolves voucher details to the journal lines wave 6 wrote for them."""
 
-    def __init__(self, cursor, config):
+    def __init__(self, cursor, config, *, live=False):
         self.cursor = cursor
         self.config = config
+        #: A live wave 12 must use the same approved decisions a live wave 6 did.
+        self.live = live
         #: VoucherDetailId -> (VoucherId, line_no)
         self._position = {}
         #: VoucherDetailId -> (AccountHeadId, debit, credit)
@@ -117,16 +119,37 @@ class JournalLineBridge:
         self._loaded = True
 
     def _read_positions(self):
+        """
+        Positions over the lines wave 6 actually wrote.
+
+        Wave 6 leaves out the payroll lines Nexora already recorded and reduces
+        the cash or bank line that paid them (``payroll_overlap``). Counting
+        positions over the raw source would then shift every later line of
+        those vouchers by one and tick the wrong row, so the same decisions are
+        applied here, through the same function. A removed detail gets no
+        position and resolves as excluded; a reduced one carries its reduced
+        amount, which is what the journal line holds.
+        """
+        from ..accounting_migrator.voucher_migrator.payroll_overlap.decisions import (
+            load_decisions,
+        )
+
+        decisions = load_decisions(live=self.live, log=lambda _msg: None)
         self.cursor.execute(LINE_SQL, (self.config.COMPANY_ID_OLD,))
-        seen = {}
+        by_voucher = {}
         for detail_id, voucher_id, head_id, debit, credit in self.cursor.fetchall():
-            voucher_id = int(voucher_id)
-            seen[voucher_id] = seen.get(voucher_id, 0) + 1
-            detail_id = int(detail_id)
-            self._position[detail_id] = (voucher_id, seen[voucher_id])
-            self._source[detail_id] = (
-                int(head_id) if head_id else None, raw(debit), raw(credit),
-            )
+            by_voucher.setdefault(int(voucher_id), []).append({
+                'VoucherDetailId': int(detail_id), 'AccountHeadId': head_id,
+                'DebitAmount': debit, 'CreditAmount': credit,
+            })
+        for voucher_id, lines in by_voucher.items():
+            for position, line in enumerate(decisions.apply(voucher_id, lines), start=1):
+                head_id = line['AccountHeadId']
+                self._position[line['VoucherDetailId']] = (voucher_id, position)
+                self._source[line['VoucherDetailId']] = (
+                    int(head_id) if head_id else None,
+                    raw(line['DebitAmount']), raw(line['CreditAmount']),
+                )
 
     def _read_target_lines(self, voucher_ids):
         from accounting.models import JournalEntry, JournalLine

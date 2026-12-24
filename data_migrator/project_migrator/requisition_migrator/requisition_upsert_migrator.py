@@ -730,6 +730,7 @@ class RequisitionUpsertMigrator(UpsertMigrator):
             if changed:
                 for name in changed:
                     setattr(line, name, fields[name])
+                changed += self._hold_within_request(detail_id, line)
                 line.full_clean(exclude=LINE_FK_EXCLUDE, validate_unique=False)
                 # Bypass RequisitionLineItem.save(), which re-runs full_clean
                 # with no exclusions and then recomputes the header total.
@@ -816,6 +817,37 @@ class RequisitionUpsertMigrator(UpsertMigrator):
             ).update(line_no=F('line_no') + self.LINE_NO_OFFSET)
             for line in existing.values():
                 line.line_no += self.LINE_NO_OFFSET
+
+    def _hold_within_request(self, detail_id, line):
+        """
+        Keep the fulfilment quantities inside a request KGeCom has since cut.
+
+        After the 2026-10-01 merge KGeCom users lowered quantities on lines that
+        were already ordered (SN2S-REQ-260421-12953: 2.07 -> 2, with 2.07 ordered),
+        and ``clean()`` refuses ordered or received above what is requested — 3
+        requisitions failed on the 2026-12-23 rehearsal. These fields are not
+        wave 8's: wave 10 rewrites ``ordered_quantity`` from every purchase order
+        on each run, capped at the request, and wave 11 does the same for
+        ``received_quantity``. So they are only held at the new request here,
+        for this save, and the waves that own them settle them later in the run.
+        Returns the extra fields to write.
+        """
+        held = []
+        limit = line.requisition_quantity
+        ceilings = [('ordered_quantity', limit)]
+        if line.requisition_item_type == GENERAL:
+            ceilings.append(('received_quantity', limit))
+        else:
+            ceilings.append(('received_quantity', min(limit, line.ordered_quantity or _ZERO)))
+        for name, ceiling in ceilings:
+            value = getattr(line, name, None) or _ZERO
+            if value > ceiling:
+                setattr(line, name, ceiling)
+                held.append(name)
+                self._warn_line(detail_id, f'requisition quantity lowered in KGeCom below {name}; '
+                                           'held at the request until waves 10 and 11 recompute it',
+                                requested=str(limit), previous=str(value))
+        return held
 
     @staticmethod
     def _apply_start_state(line):

@@ -162,3 +162,8 @@ logs/
 *.sql.gz
 *.dump
 *.dump.gz
+
+# Payroll-overlap decisions carry employee names and pay (22_PAYROLL_OVERLAP_2026_12.md):
+# kept on the VPS and in /root/backups, never in git.
+data_migrator/**/payroll_overlap/payroll_overlap_*.json
+data_migrator/**/payroll_overlap/payroll_overlap_*.csv

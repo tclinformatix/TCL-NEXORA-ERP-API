@@ -341,3 +341,21 @@ See `21_MERGE_2026_10_01.md` §3 and §8. Four changes to this wave:
 | 2026-10-01 | Merge into `TCL-ERP-PROD` | 687 created, 4 updated, 342 skipped, 0 failed; 14 natives renumbered |
 | 2026-10-02 | `--refresh` with the line diff | exactly 24 updated, 0 created |
 | 2026-10-02 | Archive pass | 10 archived; bulk line-by-line check: **0 of 9,091 vouchers differ** from KGeCom |
+
+## Amendment 2026-12-23 — Nexora payroll supersedes KGeCom's copy
+
+From July 2026 Nexora's own payroll posts salary accruals, salary payments,
+employee advances and employee loans, and finance kept keying the same items
+into KGeCom. Wave 6 now applies the approved `payroll_overlap_decisions.json`
+in `fetch_source`, *before* hashing:
+
+* **EXCLUDE_VOUCHER**: the voucher is skipped (`superseded by Nexora payroll`), or ARCHIVED if it was migrated before.
+* **EDIT_LINES**: the matched lines are removed and the cash/bank line is reduced by the same amount. The voucher is rebuilt through `LINES_CHANGED`.
+
+`diff()` refuses to rebuild an entry that carries bank ticks made in Nexora
+(`ReconciledLine.journal_line` cascades on delete). Wave 12's line bridge applies
+the same decisions, so line positions agree.
+
+Production result, 2026-12-24: 88 decisions, 1,377 entries created, a re-run of
+0 / 0, every account equal to KGeCom after the decisions.
+See `22_PAYROLL_OVERLAP_2026_12.md`.
