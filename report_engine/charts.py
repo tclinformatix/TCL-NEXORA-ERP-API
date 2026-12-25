@@ -305,9 +305,9 @@ def build_line(rows, label_key, value_key, width=340, height=150, limit=60):
 
     drawing = Drawing(width, height)
     plot = LinePlot()
-    plot.x, plot.y = 44, 24
+    plot.x, plot.y = 44, 29
     plot.width = width - plot.x - 10
-    plot.height = height - 38
+    plot.height = height - 43
     plot.data = [points]
     plot.lines[0].strokeColor = PALETTE[0]
     plot.lines[0].strokeWidth = 1.4
@@ -320,7 +320,7 @@ def build_line(rows, label_key, value_key, width=340, height=150, limit=60):
     # each of those took the label of the point before it.
     plot.xValueAxis.valueSteps = _label_positions(len(rows))
     plot.xValueAxis.labelTextFormat = lambda v: _shorten(
-        str(rows[int(round(v))].get(label_key) or ''), 10)
+        str(rows[int(round(v))].get(label_key) or ''), 15)  # "September 2026", year included
     plot.xValueAxis.labels.angle = 20
     plot.xValueAxis.labels.boxAnchor = 'ne'
     plot.yValueAxis.labels.fontName = _AXIS_LABEL_FONT
