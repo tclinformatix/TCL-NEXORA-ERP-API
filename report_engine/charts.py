@@ -284,6 +284,13 @@ def build_grouped_bar(rows, label_key, series, width=340, height=150, limit=10):
     return drawing
 
 
+def _label_positions(count, most=6):
+    """Evenly spread point positions to label, the first and last always among them."""
+    if count <= most:
+        return list(range(count))
+    return [round(i * (count - 1) / (most - 1)) for i in range(most)]
+
+
 # ── line ─────────────────────────────────────────────────────────────────────
 
 def build_line(rows, label_key, value_key, width=340, height=150, limit=60):
@@ -309,10 +316,11 @@ def build_line(rows, label_key, value_key, width=340, height=150, limit=60):
     plot.xValueAxis.valueMax = max(1, len(points) - 1)
     plot.xValueAxis.visibleTicks = 0
     plot.xValueAxis.labels.fontSize = _AXIS_LABEL_SIZE
-    plot.xValueAxis.labelTextFormat = lambda v: (
-        _shorten(str(rows[int(v)].get(label_key) or ''), 10)
-        if 0 <= int(v) < len(rows) and int(v) % max(1, len(rows) // 6) == 0 else ''
-    )
+    # Ticks only on real points. Left to itself the axis also ticks between them, and
+    # each of those took the label of the point before it.
+    plot.xValueAxis.valueSteps = _label_positions(len(rows))
+    plot.xValueAxis.labelTextFormat = lambda v: _shorten(
+        str(rows[int(round(v))].get(label_key) or ''), 10)
     plot.xValueAxis.labels.angle = 20
     plot.xValueAxis.labels.boxAnchor = 'ne'
     plot.yValueAxis.labels.fontName = _AXIS_LABEL_FONT

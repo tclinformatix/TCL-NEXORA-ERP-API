@@ -21,7 +21,7 @@ from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import inch
 from reportlab.platypus import (
-    SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer, KeepTogether,
+    CondPageBreak, SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer, KeepTogether,
 )
 
 from system_manager.export.pdf.pdf_header_footer.pdf_header_footer_utils import HeaderFooterCanvas
@@ -57,6 +57,12 @@ GROUP_FG = [colors.white, colors.black, colors.black]
 #: while this one still raised. The two copies are meant to stay in step and had
 #: drifted; a 12-month commitment report was a hard 500 here and rendered there.
 SIDE_BY_SIDE_MAX_ROWS = 16
+
+#: Room a section title needs below it to stay on the page: the title band, the column
+#: header and a couple of rows (or the first lines of a note). With less, the section
+#: starts on the next page instead of leaving its title behind.
+TABLE_TITLE_ROOM = 1.5 * inch
+NOTE_TITLE_ROOM = 0.8 * inch
 
 
 def format_value(value, fmt):
@@ -408,9 +414,11 @@ class SectionReportPDFExportUtil(RequisitionPDFExportUtil):
             block.append(table)
         # Keep a short section whole so its heading never orphans; let a long one
         # split rather than shunt half a blank page ahead of it.
-        if len(rows) <= 12:
+        # Beside its chart it cannot split at all, so there it always stays whole.
+        if side_by_side or len(rows) <= 12:
             return [KeepTogether(block), Spacer(1, 0.12 * inch)]
-        return block + [Spacer(1, 0.12 * inch)]
+        room = TABLE_TITLE_ROOM + (drawing.height if drawing is not None else 0)
+        return [CondPageBreak(room), *block, Spacer(1, 0.12 * inch)]
 
     @staticmethod
     def _with_share_column(rows, columns, share_column):
@@ -453,7 +461,8 @@ class SectionReportPDFExportUtil(RequisitionPDFExportUtil):
     def _table_element(self, section):
         rows = section.get('rows') or []
         header = section.get('header')
-        block = [self._build_section_header_table(header), Spacer(1, 0.05 * inch)]
+        block = [CondPageBreak(TABLE_TITLE_ROOM), self._build_section_header_table(header),
+                 Spacer(1, 0.05 * inch)]
         if not rows:
             block.append(Paragraph(section.get('empty_text') or 'No records match the selected filters.',
                                    self.empty_style))
@@ -468,6 +477,7 @@ class SectionReportPDFExportUtil(RequisitionPDFExportUtil):
     def _note_element(self, section):
         elements = []
         if section.get('header'):
+            elements.append(CondPageBreak(NOTE_TITLE_ROOM))
             elements.append(self._build_section_header_table(section['header']))
             elements.append(Spacer(1, 0.04 * inch))
         elements.append(Paragraph(self._escape(section.get('text') or ''), self.note_style))
