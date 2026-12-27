@@ -135,77 +135,6 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
             )
 
     @require_hrm_permission('requisition-list', 'view')
-    @action(detail=False, methods=['GET'], url_path='cost-centers', permission_classes=[IsAuthenticated])
-    def fetch_cost_centers(self, request):
-        """
-        Fetch cost centers for dropdown use.
-
-        Query Parameters:
-            - project: Filter by project UUID (optional)
-        """
-        try:
-            from cost_center.models import CostCenter
-
-            project_id = request.query_params.get('project')
-            queryset = CostCenter.objects.order_by('cost_center_name')
-            if project_id:
-                queryset = queryset.filter(cost_center_project__project_code=project_id)
-
-            data = [
-                {
-                    'id': str(cc.id),
-                    'cost_center_name': cc.cost_center_name,
-                    'short_name': cc.short_name,
-                }
-                for cc in queryset
-            ]
-            return Response(data, status=status.HTTP_200_OK)
-
-        except Exception as e:
-            logger.error(f'Error fetching cost centers: {flatten_error(e)}', exc_info=True)
-            return Response(
-                {'error': f'Error fetching cost centers. {flatten_error(e)}'},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            )
-
-    @require_hrm_permission('requisition-list', 'view')
-    @action(detail=False, methods=['GET'], url_path='project-works', permission_classes=[IsAuthenticated])
-    def fetch_project_works(self, request):
-        """
-        Fetch project works for a given project, scoped to the current user's company.
-
-        Query Parameters:
-            - project: Project code (required)
-        """
-        try:
-            project_code = request.query_params.get('project')
-            if not project_code:
-                return Response(
-                    {'error': "'project' query parameter is required."},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-
-            company = self.requisition_utils._get_user_company()
-
-            from project_management.models import ProjectWorks
-
-            queryset = ProjectWorks.objects.filter(
-                project__project_type__company=company,
-                project__project_code=project_code,
-            ).order_by('project_work_name').values(
-                'project_work_id', 'project_work_name', 'project_work_status'
-            )
-
-            return Response(list(queryset), status=status.HTTP_200_OK)
-
-        except Exception as e:
-            logger.error(f'Error fetching project works: {flatten_error(e)}', exc_info=True)
-            return Response(
-                {'error': f'Error fetching project works. {flatten_error(e)}'},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            )
-    
-    @require_hrm_permission('requisition-list', 'view')
     @action(detail=False,methods=['GET'],url_path='boq-headers',permission_classes=[IsAuthenticated])
     def fetch_boq_headers_by_project_works(self,request):
         """Fetch BOQ Headers by selected Project works."""
@@ -254,28 +183,6 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
                     {'error': f'Error fetching BOQ Line Items. {flatten_error(e)}'},
                     status=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 )
-
-    @require_hrm_permission('requisition-list', 'view')
-    @action(detail=False, methods=['GET'], url_path='projects', permission_classes=[IsAuthenticated])
-    def fetch_projects(self, request):
-        """Fetch projects for the current user's company."""
-        try:
-            company = self.requisition_utils._get_user_company()
-            from project_management.models import Project
-            projects = list(
-                Project.objects.filter(
-                    project_type__company=company
-                ).order_by('project_name').values(
-                    'project_code', 'project_name', 'short_name'
-                )
-            )
-            return Response(projects, status=status.HTTP_200_OK)
-        except Exception as e:
-            logger.error(f'Error fetching projects: {flatten_error(e)}', exc_info=True)
-            return Response(
-                {'error': f'Error fetching projects. {flatten_error(e)}'},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            )
 
     @require_hrm_permission('requisition-list', 'view')
     @action(detail=False, methods=['GET'], url_path='employees', permission_classes=[IsAuthenticated])
@@ -346,42 +253,6 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
         
-    @require_hrm_permission('requisition-list', 'view')
-    @action(detail=False, methods=['GET'], url_path='budgeting-headers', permission_classes=[IsAuthenticated])
-    def fetch_budgeting_headers(self, request):
-        try:
-            from project_management.budgeting_and_estimation.models import BOQBudgetingHeader
-
-            boq_line_pk=request.query_params.get('boq_line_pk')
-            qs = list(BOQBudgetingHeader.objects.filter(boq_header_line__pk=boq_line_pk).order_by('-created_at').values(
-                'id','title','status'
-            ))
-            return qs
-
-        except Exception as e:
-            logger.error(f'Error fetching budgeting headers: {flatten_error(e)}', exc_info=True)
-            return Response(
-                {'error': f'Error fetching budgeting headers. {flatten_error(e)}'},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            )
-        
-    @require_hrm_permission('requisition-list', 'view')
-    @action(detail=False, methods=['GET'], url_path='budgeting-header-items', permission_classes=[IsAuthenticated])
-    def fetch_budgeting_header_items(self, request):
-        try:
-            from project_management.budgeting_and_estimation.models import BOQBudgetingLine
-            budgeting_header_pk = request.query_params.get('budgeting_header_pk')
-            qs = list(BOQBudgetingLine.objects.filter(boq_budgeting_header__pk=budgeting_header_pk).order_by('-created_at').values(
-                'id','version_id','boq_item'
-            ))
-            return qs
-        except Exception as e:
-            logger.error(f'Error fetching budgeting header items: {flatten_error(e)}', exc_info=True)
-            return Response(
-                {'error': f'Error fetching budgeting header items. {flatten_error(e)}'},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            )
-
     @require_hrm_permission('requisition-list', 'view')
     @action(detail=False, methods=['GET'], url_path='items-by-type', permission_classes=[IsAuthenticated])
     def fetch_items_by_type_and_boq_line(self, request):
@@ -487,50 +358,6 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
             )
     
     @require_hrm_permission('requisition-list', 'view')
-    @action(detail=False, methods=['GET'], url_path='budget-commitment-breakdown', permission_classes=[IsAuthenticated])
-    def get_budget_commitment_breakdown(self, request):
-        """
-        Show how the committed quantity is split between APPROVED and SUBMITTED
-        requisitions for a given (project_work, item) pair.
-
-        Query Parameters:
-            project_work_id  – ProjectWorks.project_work_id (required)
-            item_id          – Item UUID (required)
-
-        Response fields:
-            approved_quantity             – total across APPROVED requisitions
-            submitted_quantity            – total across SUBMITTED (pending) requisitions
-            total_committed_quantity      – approved + submitted
-            budget_quantity               – BOQ planned quantity (null if no budget line)
-            remaining_quantity_on_budget  – budget_quantity - total_committed_quantity
-            planned_rate                  – BOQ planned rate
-            unit                          – unit symbol
-            boq_budgeting_line_id         – UUID of matched BOQBudgetingLine
-        """
-        try:
-            project_work_id = request.query_params.get('project_work_id', '').strip()
-            item_id = request.query_params.get('item_id', '').strip()
-
-            if not project_work_id or not item_id:
-                return Response(
-                    {'error': "'project_work_id' and 'item_id' query parameters are required."},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-
-            breakdown = self.requisition_line_item_utils.get_commitment_breakdown_for_item(
-                project_work_id=project_work_id,
-                item_id=item_id,
-            )
-            return Response(breakdown, status=status.HTTP_200_OK)
-
-        except Exception as e:
-            logger.error(f'Error fetching commitment breakdown: {flatten_error(e)}', exc_info=True)
-            return Response(
-                {'error': f'Error fetching commitment breakdown. {flatten_error(e)}'},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            )
-
-    @require_hrm_permission('requisition-list', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-by-params', permission_classes=[IsAuthenticated])
     def fetch_requisitions_by_params(self, request):
         """
@@ -594,57 +421,6 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
             logger.error(f'Error building item history summary: {flatten_error(e)}', exc_info=True)
             return Response(
                 {'error': f'Error building item history summary. {flatten_error(e)}'},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            )
-
-    @require_hrm_permission('requisition-list', 'view')
-    @action(detail=False, methods=['GET'], url_path='budget-stats-for-item', permission_classes=[IsAuthenticated])
-    def get_budget_stats_for_item(self, request):
-        """
-        Return the five key budget variables for a specific (project_work, item)
-        pair before creating a RequisitionLineItem.
-
-        Query Parameters:
-            project_work_id  – ProjectWorks.project_work_id (required)
-            item_id          – Item UUID (required)
-
-        Response fields:
-            budget_quantity               – BOQ planned quantity for the item
-            total_committed_quantity      – sum of SUBMITTED + APPROVED req. quantities
-            approved_quantity             – APPROVED req. quantities only
-            submitted_quantity            – SUBMITTED (pending) req. quantities
-            remaining_quantity_on_budget  – budget_quantity - total_committed_quantity
-            planned_rate                  – BOQ planned rate
-            unit                          – unit symbol
-            boq_budgeting_line_id         – UUID of the matched BOQBudgetingLine
-        """
-        try:
-            project_work_id = request.query_params.get('project_work_id', '').strip()
-            item_id = request.query_params.get('item_id', '').strip()
-
-            if not project_work_id or not item_id:
-                return Response(
-                    {'error': "'project_work_id' and 'item_id' query parameters are required."},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-
-            stats = self.requisition_line_item_utils.get_budget_stats_for_item(
-                project_work_id=project_work_id,
-                item_id=item_id,
-            )
-
-            if stats is None:
-                return Response(
-                    {'budget_stats': None, 'message': 'No approved budget line found for this item.'},
-                    status=status.HTTP_200_OK,
-                )
-
-            return Response({'budget_stats': stats}, status=status.HTTP_200_OK)
-
-        except Exception as e:
-            logger.error(f'Error fetching budget stats for item: {flatten_error(e)}', exc_info=True)
-            return Response(
-                {'error': f'Error fetching budget stats. {flatten_error(e)}'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
