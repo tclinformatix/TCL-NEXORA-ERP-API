@@ -603,43 +603,6 @@ class RequisitionAnalyticsUtils:
             logger.error(f"Error getting pending requisitions summary: {str(e)}", exc_info=True)
             raise
 
-    def get_warehouse_analytics(self, params=None):
-        """
-        Get analytics by warehouse (from_store / to_store).
-        """
-        try:
-            queryset = self._get_base_queryset(params)
-            
-            # By source warehouse
-            # Vendor-purchase requisitions have no source store to group by.
-            from_store_data = queryset.filter(from_store__isnull=False).values(
-                'from_store__id',
-                'from_store__name',
-                'from_store__warehouse_type'
-            ).annotate(
-                count=Count('id'),
-                total_amount=Coalesce(Sum('total_amount'), Decimal('0'))
-            ).order_by('-count')
-            
-            # By destination warehouse
-            to_store_data = queryset.values(
-                'to_store__id',
-                'to_store__name',
-                'to_store__warehouse_type'
-            ).annotate(
-                count=Count('id'),
-                total_amount=Coalesce(Sum('total_amount'), Decimal('0'))
-            ).order_by('-count')
-            
-            return {
-                'from_store_analytics': list(from_store_data),
-                'to_store_analytics': list(to_store_data)
-            }
-            
-        except Exception as e:
-            logger.error(f"Error getting warehouse analytics: {str(e)}", exc_info=True)
-            raise
-
     def get_dashboard_summary(self, params=None):
         """
         Get comprehensive dashboard summary.

@@ -28,12 +28,6 @@ from accounting.payroll_accounting.models import PayrollAccountingConfig
 from accounting.payroll_accounting.serializers.payroll_config_serializers import (
     PayrollAccountingConfigCreateSerializer,
     PayrollAccountingConfigDetailSerializer,
-    PayrollAccountingConfigExpenseCreateSerializer,
-    PayrollAccountingConfigExpenseUpdateSerializer,
-    PayrollAccountingConfigLiabilityCreateSerializer,
-    PayrollAccountingConfigLiabilityUpdateSerializer,
-    PayrollAccountingConfigPaymentCreateSerializer,
-    PayrollAccountingConfigPaymentUpdateSerializer,
     PayrollAccountingConfigUpdateSerializer,
 )
 
@@ -241,23 +235,3 @@ class PayrollAccountingConfigUtils:
             PayrollAccountingConfigCreateSerializer,
         )
 
-    def set_expense_config(self):
-        """Create or update the expense group: payroll journal and the four expense accounts."""
-        return self._apply_update(
-            PayrollAccountingConfigExpenseUpdateSerializer,
-            PayrollAccountingConfigExpenseCreateSerializer,
-        )
-
-    def set_liability_config(self):
-        """Create or update the liability / control group, including the employee control accounts."""
-        return self._apply_update(
-            PayrollAccountingConfigLiabilityUpdateSerializer,
-            PayrollAccountingConfigLiabilityCreateSerializer,
-        )
-
-    def set_payment_config(self):
-        """Create or update the payment group: disbursement journal, bank, cash, cost center."""
-        return self._apply_update(
-            PayrollAccountingConfigPaymentUpdateSerializer,
-            PayrollAccountingConfigPaymentCreateSerializer,
-        )

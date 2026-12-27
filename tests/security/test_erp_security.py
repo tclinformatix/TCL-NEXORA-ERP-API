@@ -361,8 +361,6 @@ class GatedEndpointTests(TestCase):
         for url in (
             '/api/project-management/reports/boq-item-statement/pdf/?boq_item_id=1',
             '/api/project-management/reports/boq-budgeting-header/version-breakdown/pdf/?boq_budgeting_header_id=1',
-            '/api/procurement/transaction-log/fetch/',
-            '/api/procurement/transaction-log/1/procurement-chain/',
         ):
             with self.subTest(url=url):
                 self.assertEqual(self.client.get(url).status_code, 403)

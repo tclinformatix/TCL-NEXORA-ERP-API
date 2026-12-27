@@ -1056,34 +1056,6 @@ class TestRunner:
                    label="11.6 Verify CS-Generated PO is APPROVED")
 
     # ====================================================================
-    # 12. TRANSACTION LOG
-    # ====================================================================
-
-    def test_transaction_log(self):
-        self._folder_start("12. Transaction Log (Audit)")
-
-        # 12.1 List all logs
-        self._call("GET", "procurement/transaction-log/fetch/",
-                   label="12.1 List Transaction Logs")
-
-        # 12.2 Filter by RFQ
-        if self.rfq_id:
-            self._call("GET", "procurement/transaction-log/fetch/",
-                       params={"rfq": self.rfq_id},
-                       label="12.2 Logs filtered by RFQ")
-
-        # 12.3 Filter by PO
-        if self.po_approval_id:
-            self._call("GET", "procurement/transaction-log/fetch/",
-                       params={"purchase_order": self.po_approval_id},
-                       label="12.3 Logs filtered by PO (approved)")
-
-        # 12.4 Full procurement chain timeline
-        if self.rfp_c:
-            self._call("GET", f"procurement/transaction-log/{self.rfp_c}/procurement-chain/",
-                       label="12.4 Full Procurement Chain Timeline")
-
-    # ====================================================================
     # Output
     # ====================================================================
 
@@ -1148,7 +1120,6 @@ class TestRunner:
         self.test_comparison()
         self.test_rfq_from_po()
         self.test_generated_po()
-        self.test_transaction_log()
 
         # 3. Summary
         total  = len(self.logs)

@@ -15,7 +15,6 @@ from .trade_finance.urls import router as trade_finance_router
 from .cash_forecasting.urls import router as forecast_router
 from .fx_management.urls import router as fx_router
 from .payroll_accounting.urls import router as payroll_accounting_router
-from .reports.bank_treasury.urls import router as bt_report_router
 from cost_center.urls import router as cost_center_router
 from .configuration.views.currency_viewset import CurrencyViewSet
 from .configuration.views.fx_rate_viewset import FxRateViewset
@@ -28,12 +27,10 @@ from .journal.views.journal_viewset import JournalViewset
 from .journal.views.journal_entry_viewset import JournalEntryViewset
 from .subsidiary_ledger_management.views.subsidiary_ledger_entity_viewset import SubsidiaryEntityViewSet
 from .subsidiary_ledger_management.views.subsidiary_ledger_policy_viewset import AccountSubLedgerPolicyViewSet
-from .subsidiary_ledger_management.views.subsidiary_ledger_report_viewset import SubsidiaryLedgerReportViewSet
 from .tax_management.views.tax_code_viewset import TaxCodeViewSet
 from .accounting_movement.views.accounting_movement_views import AccountingMovementViewSet
-from .reports.accounting_movement.views.accounting_movement_report_viewset import AccountingMovementReportViewSet
-from .reports.accounting_movement.views.accounting_movement_journal_lines_viewset import AccountingMovementJournalLinesReportViewSet
 from .reports.accounting_movement.views.accounting_movement_report_journal_entry_viewset import AccountingMovementJournalEntryReportViewSet
+from .reports.accounting_movement.views.accounting_movement_report_viewset import AccountingMovementReportViewSet
 
 from .utility_funcs.utility_views import AccountingUtilityViewset
 
@@ -146,11 +143,6 @@ router.register(r'movement',viewset=AccountingMovementViewSet,basename='movement
 # Endpoints:
 #   GET    /accounting/report/movement/export-accounting-movement/           - Export Accounting Movement 
 router.register(r'report/movement',viewset=AccountingMovementReportViewSet,basename='report-movement')
-
-
-router.register(r'report/movement/journal-lines',viewset=AccountingMovementJournalLinesReportViewSet,basename='report-movement-journal-lines')
-
-
 router.register(r'report/movement/journal-entry',viewset=AccountingMovementJournalEntryReportViewSet,basename='report-movement-journal-entry')
 
 
@@ -184,14 +176,6 @@ router.register(r'subledger-policy', AccountSubLedgerPolicyViewSet, basename='su
 #   GET    /subsidiary-entity/entity-types/            - Get available entity types
 router.register(r'subsidiary-entity', SubsidiaryEntityViewSet, basename='subsidiary-entity')
 
-# Ledger Statement and Account Breakdown APIs
-# Using a dedicated viewset for ledger reports
-# Endpoints:
-#   GET    /ledger/subsidiary/{id}/statement/          - Ledger statement for entity
-#   GET    /ledger/account/{id}/breakdown/             - Account breakdown by entity
-router.register(r'ledger/subsidiary', SubsidiaryLedgerReportViewSet, basename='ledger-subsidiary')
-router.register(r'ledger/account', SubsidiaryLedgerReportViewSet, basename='ledger-account')
-
 # =====================================================
 # Tax Codes (VAT input / AIT withholding master)
 # =====================================================
@@ -217,7 +201,6 @@ urlpatterns = [
     # trigger @require_hrm_permission at import time. An unmounted viewset silently
     # vanishes from the permission registry and every non-superuser gets a permanent 403.
     path('', include(payroll_accounting_router.urls)),
-    path('', include(bt_report_router.urls)),
     path('', include(cost_center_router.urls)),
 
     # The reports hub. Its own router (accounting/reports/urls.py) is mounted under a

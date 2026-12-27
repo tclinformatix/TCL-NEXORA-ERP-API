@@ -10,7 +10,6 @@ from .dashboard.views import DashboardViewSet
 from .boq_management.boq_header.views import BOQHeaderViewSet
 from .boq_management.boq_header_lineitem.views import BOQHeaderLineItemViewSet
 from .budgeting_and_estimation.boq_budgeting_header.views import BOQBudgetingHeaderViewSet
-from .budgeting_and_estimation.boq_budgeting_version.views import BOQBudgetVersionViewSet
 from .budgeting_and_estimation.boq_budgeting_line.views import BOQBudgetingLineViewSet
 # Bulk upload viewsets — see bulk_upload/views/*.py. Registered before their
 # base prefix in the router below, or the router resolves "bulk" as a {pk}.
@@ -144,7 +143,6 @@ router.register(r'dashboard', DashboardViewSet, basename='dashboard')
 router.register(r'boq-management/boq-header',BOQHeaderViewSet,basename='boq-header')
 router.register(r'boq-management/boq-header-line-items',BOQHeaderLineItemViewSet,basename='boq-header-line-items')
 router.register(r'budgeting-and-estimation/boq-budgeting-header',BOQBudgetingHeaderViewSet,basename='boq-budgeting-header')
-router.register(r'budgeting-and-estimation/boq-budgeting-version',BOQBudgetVersionViewSet,basename='boq-budget-version')
 router.register(r'budgeting-and-estimation/boq-budgeting-line',BOQBudgetingLineViewSet,basename='boq-budgeting-line')
 
 router.register(r'project-management-utils',ProjectManagementUtilityViewset,basename='project-management-utils')

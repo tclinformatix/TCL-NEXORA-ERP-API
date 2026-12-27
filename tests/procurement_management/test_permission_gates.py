@@ -29,10 +29,6 @@ GATES = [
     ('post', f'/api/procurement/vendor-bill/{ANY_ID}/submit-approval/', {('vendor-bill', 'submit')}),
     ('post', f'/api/procurement/vendor-bill/{ANY_ID}/reverse/', {('vendor-bill', 'reverse')}),
     # Formerly open
-    ('get', '/api/procurement/payable/fetch/',
-     {('vendor-bill', 'view'), ('procurement-reports', 'view'), ('procurement-accounting-config', 'view')}),
-    ('get', f'/api/procurement/payable/{ANY_ID}/detail/',
-     {('vendor-bill', 'view'), ('procurement-reports', 'view'), ('procurement-accounting-config', 'view')}),
     ('get', '/api/procurement/procurement-accounting-config/utils/',
      {('procurement-accounting-config', 'view'), ('procurement-accounting-config', 'create'),
       ('procurement-accounting-config', 'update'), ('accounting-configuration', 'view')}),
@@ -43,9 +39,13 @@ GATES = [
     ('get', '/api/procurement/utils/comparision-cs/utils/',
      {('comparative-statement', 'view'), ('comparative-statement', 'create'), ('comparative-statement', 'update')}),
     ('get', '/api/requisition-management/requisition-management-utils/informations/utils/',
-     {('requisition-list', 'view'), ('approved-requisitions', 'view'), ('daily-site-requisitions', 'view'),
-      ('requisition-summarizer', 'view'), ('top-sheet', 'view'), ('requisition-reports', 'view'),
-      ('raised-requisitions-for-purchase', 'view')}),
+     {('requisition-list', 'view'), ('approved-requisitions', 'view')}),
+    ('get', '/api/requisition-management/requisition-management-utils/lines/informations/utils/',
+     {('requisition-list', 'view')}),
+    ('get', '/api/requisition-management/requisition-management-utils/summary-header/informations/utils/',
+     {('requisition-summarizer', 'view'), ('daily-site-requisitions', 'view'), ('top-sheet', 'view')}),
+    ('get', '/api/procurement/utils/requisition-raised-for-po/utils/',
+     {('raised-requisitions-for-purchase', 'view'), ('raised-requisitions-for-purchase', 'create')}),
     ('get', '/api/requisition-management/item-requisition-history-export/pdf/',
      {('requisition-list', 'view'), ('approved-requisitions', 'view'), ('requisition-reports', 'export')}),
 ]
@@ -75,9 +75,9 @@ class PermissionGateTests(TestCase):
                 self.assertEqual(checked, expected)
 
     def test_one_matching_permission_is_enough(self):
-        def only_reports(**kwargs):
-            return (kwargs['feature'], kwargs['action']) == ('procurement-reports', 'view')
+        def only_accounting(**kwargs):
+            return (kwargs['feature'], kwargs['action']) == ('accounting-configuration', 'view')
 
-        with patch('permission_manager.client.HRMPermissionClient.check_user_permission', side_effect=only_reports):
-            response = self.client.get('/api/procurement/payable/fetch/')
+        with patch('permission_manager.client.HRMPermissionClient.check_user_permission', side_effect=only_accounting):
+            response = self.client.get('/api/procurement/procurement-accounting-config/utils/')
         self.assertNotEqual(response.status_code, 403)

@@ -18,13 +18,10 @@ import logging
 logger=logging.getLogger(__name__)
 
 # Dropdown/lookup data, gated by the pages that load it.
-RAISE_PAGES = [('raised-requisitions-for-purchase', 'view'), ('raised-requisitions-for-purchase', 'create'), ('requisition-list', 'view'), ('approved-requisitions', 'view')]
+RAISE_PAGES = [('raised-requisitions-for-purchase', 'view'), ('raised-requisitions-for-purchase', 'create')]
 
 # Purchase order list, create and edit.
 PO_PAGES = [('purchase-order', 'view'), ('purchase-order', 'create'), ('purchase-order', 'update')]
-
-# Terms are picked on the terms page and on a purchase order.
-TERMS_PAGES = [('terms-and-conditions', 'view'), ('terms-and-conditions', 'create'), ('purchase-order', 'view'), ('purchase-order', 'create'), ('purchase-order', 'update')]
 
 # Request for quotation.
 RFQ_PAGES = [('request-for-quotation', 'view'), ('request-for-quotation', 'create'), ('request-for-quotation', 'update')]
@@ -142,19 +139,6 @@ class ProcurementManagementUtilityViewset(viewsets.ViewSet):
             logger.error(f"Error fetching po utility informations: {message}",exc_info=True)
             return Response({'error':f"Error while fetching po utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
     
-    @require_any_permission(TERMS_PAGES)
-    @action(detail=False,methods=['GET'],url_path='terms-and-conditions/utils',permission_classes=[IsAuthenticated])
-    def get_terms_and_conditions_utility_informations(self,request):
-        try:
-            informations=self.terms_and_conditions.utility_informations()
-            return Response(data=informations,status=status.HTTP_200_OK)
-        except DjangoValidationError as e:
-            return Response({'error': e.messages[0] if getattr(e, 'messages', None) else str(e)}, status=400)
-        except Exception as e:
-            message=flatten_error(e)
-            logger.error(f"Error fetching terms and conditions utility informations: {message}",exc_info=True)
-            return Response({'error':f"Error while fetching terms and conditions utility informations: {message}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-        
     @require_any_permission(RFQ_PAGES)
     @action(detail=False,methods=['GET'],url_path='rfq/utils',permission_classes=[IsAuthenticated])
     def get_rfq_utility_informations(self,request):

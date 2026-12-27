@@ -42,27 +42,6 @@ class AssetFieldRequirementUtils:
         except Exception:
             raise
     
-    def list_requirements(self):
-        """
-        Returns all field requirements for the user's company.
-        Optional query params: category, sub_category
-        """
-        from ..serializers.asset_field_requirement_serializer import AssetFieldRequirementDetailsSerializer
-        company = self._get_user_company()
-        # Fetch from both scope paths, deduplicated
-        cat_qs  = AssetFieldRequirement.objects.filter(category__company=company)
-        sub_qs  = AssetFieldRequirement.objects.filter(sub_category__category__company=company)
-        qs      = (cat_qs | sub_qs).distinct().select_related("category", "sub_category")
-
-        cat_id     = self.request.query_params.get("category")
-        sub_cat_id = self.request.query_params.get("sub_category")
-        if cat_id:
-            qs = qs.filter(category_id=cat_id)
-        if sub_cat_id:
-            qs = qs.filter(sub_category_id=sub_cat_id)
-
-        return AssetFieldRequirementDetailsSerializer(qs, many=True).data
-
     def get_requirement(self, pk):
         from ..serializers.asset_field_requirement_serializer import AssetFieldRequirementDetailsSerializer
         company_ids = {company.id for company in self.user_companies}
@@ -160,71 +139,6 @@ class AssetFieldRequirementUtils:
             logger.info(f"FieldRequirement {pk} updated to {updated.requirement}.")
             return AssetFieldRequirementDetailsSerializer(updated).data
     
-    def bulk_set_requirements(self):
-        """
-        Upsert multiple field requirements for a category (and optional sub_category) in one call.
-
-        Expected body:
-            {
-                "category":    <int>,          # required
-                "sub_category": <int|null>,    # optional
-                "requirements": [
-                    {"field_name": "serial_no",   "requirement": "REQUIRED"},
-                    {"field_name": "purchase_cost","requirement": "OPTIONAL"},
-                    ...
-                ]
-            }
-
-        Returns list of created/updated requirement objects.
-        """
-        from ..serializers.asset_field_requirement_serializer import AssetFieldRequirementCreateSerializer
-        with transaction.atomic():
-            company     = self._get_user_company()
-            data        = self.request.data
-            # URL-injected category takes precedence over body
-            cat_id      = getattr(self.request, "_category_pk", None) or data.get("category")
-            sub_cat_id  = data.get("sub_category")
-            requirements = data.get("requirements", [])
-
-            if not cat_id:
-                raise ValidationError("category is required.")
-            if not isinstance(requirements, list) or len(requirements) == 0:
-                raise ValidationError("requirements must be a non-empty list of {field_name, requirement} objects.")
-
-            # Verify ownership
-            self._get_category(cat_id, company)
-            if sub_cat_id:
-                self._get_sub_category(sub_cat_id, company)
-
-            results = []
-            for item in requirements:
-                field_name  = item.get("field_name")
-                requirement = item.get("requirement")
-                if not field_name or not requirement:
-                    raise ValidationError("Each item must have 'field_name' and 'requirement'.")
-
-                # Upsert: update existing or create new
-                lookup = {"field_name": field_name}
-                if sub_cat_id:
-                    lookup["sub_category_id"] = sub_cat_id
-                    lookup["category"]        = None
-                else:
-                    lookup["category_id"]  = cat_id
-                    lookup["sub_category"] = None
-
-                instance, created = AssetFieldRequirement.objects.update_or_create(
-                    **lookup,
-                    defaults={"requirement": requirement},
-                )
-                action = "CREATE" if created else "UPDATE"
-                self.audit_logger.log_action(request=self.request, action=action, instance=instance)
-                results.append(AssetFieldRequirementCreateSerializer(instance).data)
-
-            logger.info(
-                f"bulk_set_requirements: {len(results)} fields set for category={cat_id} sub_category={sub_cat_id}"
-            )
-            return results
-    
     def delete_requirement(self, pk, category_pk=None, sub_category_pk=None):
         from ..serializers.asset_field_requirement_serializer import AssetFieldRequirementDetailsSerializer
         with transaction.atomic():
@@ -247,49 +161,6 @@ class AssetFieldRequirementUtils:
             )
             instance.delete()
             logger.info(f"FieldRequirement {pk} deleted.")
-    
-    def get_schema(self):
-        """
-        Returns the complete field schema for a category + optional sub-category.
-        Query params: category_id (required), sub_category_id (optional)
-
-        Response shape:
-        {
-            "category_id": 5,
-            "sub_category_id": 12,
-            "schema": {
-                "brand":           "OPTIONAL",
-                "serial_no":       "REQUIRED",
-                "registration_no": "REQUIRED",
-                "land_area":       "HIDDEN",
-                ...
-            }
-        }
-        """
-        company     = self._get_user_company()
-        cat_id      = self.request.query_params.get("category_id")
-        sub_cat_id  = self.request.query_params.get("sub_category_id")
-
-        if not cat_id:
-            raise ValidationError("category_id query param is required.")
-
-        category     = self._get_category(cat_id, company)
-        sub_category = None
-        if sub_cat_id:
-            sub_category = self._get_sub_category(sub_cat_id, company)
-            # Sanity check: sub-category must belong to the provided category
-            if sub_category.category_id != category.id:
-                raise ValidationError(
-                    "The sub-category does not belong to the provided category."
-                )
-
-        schema = AssetFieldRequirement.get_schema_for(category, sub_category)
-
-        return {
-            "category_id":     category.id,
-            "sub_category_id": sub_category.id if sub_category else None,
-            "schema":          schema,
-        }
     
     def get_asset_field_requirement_history(self,pk):
         try:

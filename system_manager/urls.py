@@ -17,8 +17,6 @@ router.register(r'signatory-utils',ERPSignatoryUtilityViewset,basename='signator
 
 
 # test export
-from system_manager.export.pdf.export_pdf.views import PDFExportView
-router.register(r'export',PDFExportView,basename='export')
 
 
 app_name = 'project_management'
