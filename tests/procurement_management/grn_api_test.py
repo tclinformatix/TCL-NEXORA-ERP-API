@@ -505,10 +505,6 @@ class GRNTestRunner:
                    params={"grn": self.grn_id} if self.grn_id else {},
                    label="6.4 Check Stock Ledger (InventoryStockLedger)")
 
-        # 6.5 Purchase payable list
-        self._call("GET", "procurement/payable/fetch/",
-                   label="6.5 Check Purchase Payable Records")
-
         # Keep this GRN for reversal test
         self.grn_id_for_reverse = self.grn_id
 
@@ -584,10 +580,6 @@ class GRNTestRunner:
                    params={"grn": self.grn_id_for_reverse},
                    label="8.3 Stock Ledger Reversal Entries")
 
-        # 8.4 Verify payable is REVERSED
-        self._call("GET", "procurement/payable/fetch/",
-                   label="8.4 Purchase Payable After Reversal")
-
         # 8.5 Try to reverse again (should fail)
         self._call("POST",
                    f"inventory-management/receiving/grn/{self.grn_id_for_reverse}/reverse/",
@@ -626,10 +618,6 @@ class GRNTestRunner:
         # 9.5 Stock ledger list
         self._call("GET", "inventory-management/stock/ledger/",
                    label="9.5 Inventory Stock Ledger")
-
-        # 9.6 Purchase payable list
-        self._call("GET", "procurement/payable/fetch/",
-                   label="9.6 Purchase Payable Records")
 
         # 9.7 Procurement accounting config
         self._call("GET", "procurement/payable/config/",

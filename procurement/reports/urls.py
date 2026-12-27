@@ -9,8 +9,7 @@ Each report exposes the same three endpoints under its slug::
 
 Mounted at ``/api/procurement/reports/``. Distinct from the pre-existing,
 single-document exporters registered directly in ``procurement/urls.py``
-(``reports/purchase-order-export``, ``reports/comparative-statement-export``,
-``reports/payables-report``) — those are untouched by this hub.
+(``reports/purchase-order-export``, ``reports/comparative-statement-export``) — those are untouched by this hub.
 """
 
 from django.urls import include, path

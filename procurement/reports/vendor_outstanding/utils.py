@@ -4,9 +4,7 @@ B3 — Outstanding Vendor Balances.
 A section-report wrapper around ``procurement.reports.payables.utils
 .PayablesReportUtils.ap_aging`` — reuses its aging-bucket logic (real AP from
 posted vendor bills + GR-IR received-not-invoiced) rather than recomputing
-it, so this report and the legacy ``/reports/payables-report/`` endpoint can
-never disagree on a number. That legacy JSON-only endpoint is left in place;
-this just gives the same computation a filterable hub entry with PDF/Excel.
+it, as a filterable hub entry with PDF/Excel.
 
 An "as at" date in the past is the position as it stood then, not today's balances re-aged:
 the aging and the advances / credits columns are both rebuilt from dated documents

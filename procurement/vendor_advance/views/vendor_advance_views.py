@@ -1,10 +1,5 @@
 """
-Vendor credits and Vendor Adjustments — API.
-
-  /procurement/vendor-advance/
-    GET  fetch/                      credits (advances + AP credits), filterable
-    GET  {id}/detail/                one credit with where it was used / refunded
-    GET  usable-for-bill/?bill=      credits that fit a bill, with what each can still give
+Vendor Adjustments — API.
 
   /procurement/vendor-adjustment/
     GET  fetch/  GET {id}/detail/  GET suggest/?bill=
@@ -35,9 +30,7 @@ from procurement.vendor_advance.models import VendorAdvance, VendorAdjustment
 from procurement.vendor_advance.serializers.vendor_advance_serializers import (
     VendorAdvanceSerializer, VendorAdjustmentListSerializer, VendorAdjustmentDetailSerializer,
 )
-from procurement.vendor_advance.utils.vendor_advance_service import (
-    VendorAdvanceService, credit_fits_bill, bill_projects,
-)
+from procurement.vendor_advance.utils.vendor_advance_service import VendorAdvanceService
 from procurement.vendor_advance.utils.vendor_adjustment_service import VendorAdjustmentService
 
 logger = logging.getLogger(__name__)
@@ -63,59 +56,6 @@ class _CompanyScoped:
         if bill is None:
             raise ValidationError('Vendor bill not found, or not accessible for your company.')
         return bill
-
-
-class VendorAdvanceViewSet(_CompanyScoped, viewsets.ViewSet):
-
-    @require_hrm_permission('vendor-advance', 'view')
-    @action(detail=False, methods=['GET'], url_path='fetch', permission_classes=[IsAuthenticated])
-    def fetch(self, request):
-        qs = VendorAdvance.objects.select_related(
-            'supplier', 'purchase_order', 'project', 'currency', 'source_payment', 'source_bill',
-        ).filter(company__in=self._user_companies).order_by('-advance_date', '-created_at')
-        p = request.query_params
-        for key, field in (('company', 'company_id'), ('supplier', 'supplier_id'), ('status', 'status'),
-                           ('kind', 'kind'), ('purchase_order', 'purchase_order_id'), ('project', 'project_id')):
-            if p.get(key):
-                qs = qs.filter(**{field: p[key]})
-        if p.get('open_only') in ('1', 'true', 'True'):
-            qs = qs.filter(status__in=('OPEN', 'PARTIAL'))
-        page = self.paginator.paginate_queryset(qs, request)
-        return self.paginator.get_paginated_response(VendorAdvanceSerializer(page, many=True).data)
-
-    @require_hrm_permission('vendor-advance', 'view')
-    @action(detail=True, methods=['GET'], url_path='detail', permission_classes=[IsAuthenticated])
-    def get_detail(self, request, pk=None):
-        credit = VendorAdvance.objects.filter(pk=pk, company__in=self._user_companies).first()
-        if credit is None:
-            return Response({'error': 'Vendor credit not found.'}, status=STATUS.HTTP_404_NOT_FOUND)
-        data = VendorAdvanceSerializer(credit).data
-        data['available'] = str(VendorAdvanceService().available(credit))
-        data['adjustments'] = [
-            {'adjustment_id': str(l.adjustment_id), 'adjustment_no': l.adjustment.adjustment_no,
-             'status': l.adjustment.status, 'date': l.adjustment.adjustment_date, 'bill_no': l.vendor_bill.bill_no,
-             'amount': str(l.amount), 'ait_released': str(l.ait_released)}
-            for l in credit.adjustment_lines.select_related('adjustment', 'vendor_bill').order_by('adjustment__adjustment_date')
-        ]
-        return Response(data)
-
-    @require_hrm_permission('vendor-advance', 'view')
-    @action(detail=False, methods=['GET'], url_path='usable-for-bill', permission_classes=[IsAuthenticated])
-    def usable_for_bill(self, request):
-        """Credits of the bill's supplier that may settle it, with what each can still give."""
-        try:
-            bill = self._bill(request.query_params.get('bill'))
-        except ValidationError as e:
-            return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
-        service = VendorAdvanceService()
-        projects = bill_projects(bill)
-        rows = []
-        for credit in service.open_credits(bill.company, bill.supplier):
-            data = VendorAdvanceSerializer(credit).data
-            data['available'] = str(service.available(credit))
-            data['blocked_reason'] = credit_fits_bill(credit, bill, projects)
-            rows.append(data)
-        return Response({'results': rows})
 
 
 class VendorAdjustmentViewSet(_CompanyScoped, viewsets.ViewSet):

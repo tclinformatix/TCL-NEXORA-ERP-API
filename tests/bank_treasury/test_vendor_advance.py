@@ -784,21 +784,17 @@ class TestViewsetActionNames(VendorAdvanceBase):
                 'name', 'description', 'queryset', 'serializer_class', 'lookup_field'}
 
     def test_no_action_shadows_a_viewset_attribute(self):
-        from procurement.vendor_advance.views.vendor_advance_views import (
-            VendorAdvanceViewSet, VendorAdjustmentViewSet,
-        )
+        from procurement.vendor_advance.views.vendor_advance_views import VendorAdjustmentViewSet
         offenders = []
-        for viewset in (VendorAdvanceViewSet, VendorAdjustmentViewSet):
+        for viewset in (VendorAdjustmentViewSet,):
             for name in dir(viewset):
                 attr = getattr(viewset, name, None)
                 if getattr(attr, 'mapping', None) is not None and name in self.RESERVED:
                     offenders.append(f'{viewset.__name__}.{name}')
         self.assertEqual(offenders, [])
 
-    def test_the_detail_routes_resolve_to_a_callable(self):
+    def test_the_detail_route_resolves_to_a_callable(self):
         from django.urls import resolve, reverse
         pk = '00000000-0000-0000-0000-000000000000'
-        for name in ('vendor_advance:vendor-adjustment-get-detail',
-                     'vendor_advance:vendor-advance-get-detail'):
-            match = resolve(reverse(name, kwargs={'pk': pk}))
-            self.assertTrue(callable(match.func))
+        match = resolve(reverse('vendor_advance:vendor-adjustment-get-detail', kwargs={'pk': pk}))
+        self.assertTrue(callable(match.func))
