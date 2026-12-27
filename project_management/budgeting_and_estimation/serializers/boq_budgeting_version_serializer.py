@@ -45,32 +45,3 @@ class BOQBudgetVersionDetailSerializer(serializers.ModelSerializer):
         result = BOQBudgetingLine.objects.filter(version_id=obj).aggregate(total=Sum('planned_cost'))
         return result['total'] or 0
         
-############################## BOQBudgetVersion Create Serializer ###############################
-class BOQBudgetVersionCreateSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = BOQBudgetVersion
-        fields = [
-            'budget_header','description','created_by'
-        ]
-
-    def validate_budget_header(self,value):
-        """Validate Boq Budget Header"""
-        if not value:
-            raise serializers.ValidationError("BOQBudget Header is required.")
-        return value
-    
-    def validate_created_by(self,value):
-        """Validate Created by"""
-        if not value:
-            raise serializers.ValidationError("BOQBudgetiung Header needs to be created by a User")
-        return value
-        
-############################## BOQBudgetingHeader Update Serializer ###############################
-class BOQBudgetVersionUpdateSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = BOQBudgetVersion
-        fields = [
-            'description'
-        ]
-
-    
