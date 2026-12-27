@@ -345,7 +345,7 @@ class PaymentService:
     def _initialize_signatory_chain(self, payment, request):
         """Kick off the dynamic signatory approval chain (mirrors JournalEntryUtils.submit_journal).
 
-        If no ERPSignatoryEngine is configured for Payment in this company — or no request
+        If no active ERPSignatoryEngine is configured for Payment in this company — or no request
         context is available — fall back to the lightweight maker-checker (approve/reject below).
         On a resubmission after rejection, the existing chain is reset and re-notified.
         """
@@ -355,16 +355,16 @@ class PaymentService:
         from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 
         content_type = ContentType.objects.get_for_model(payment)
-        try:
-            engine = ERPSignatoryEngine.objects.get(
-                company=payment.company, task_content_type=content_type)
-        except ERPSignatoryEngine.DoesNotExist:
-            return  # no engine → maker-checker fallback
-        if request is None:
-            return  # engine drive needs request context; leave for maker-checker
+        engine = ERPSignatoryEngine.objects.filter(
+            company=payment.company, task_content_type=content_type,
+            is_active=True, location__isnull=True).first()
+        # A payment already under a chain restarts it even when its engine has been paused:
+        # its old rows rule out maker-checker, so without a new round nobody could act on it.
+        has_chain = self._has_signatory_chain(payment)
+        if request is None or (engine is None and not has_chain):
+            return  # no request context or no engine → maker-checker fallback
 
-        if ERPSignatoryApproval.objects.filter(
-                task_content_type=content_type, task_object_id=str(payment.pk)).exists():
+        if has_chain:
             reset, message = ERPSignatoryApproval.reset_all_approvals(payment)
             if not reset:
                 raise ValidationError(message)

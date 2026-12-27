@@ -52,7 +52,8 @@ class AssetRequestApprovalService:
         try:
             engine = ERPSignatoryEngine.objects.get(
                 company=asset_request.company,
-                task_content_type=content_type
+                task_content_type=content_type,
+                is_active=True, location__isnull=True,
             )
         except ERPSignatoryEngine.DoesNotExist:
             raise ValidationError("No default asset signatory engine configured for this company.")

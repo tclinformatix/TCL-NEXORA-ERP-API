@@ -52,6 +52,10 @@ def flatten_error(err: Any, field_sep: str = " | ", msg_sep: str = "; ") -> str:
         return msg
 
     if isinstance(err, ObjectDoesNotExist):
+        from system_manager.signatory_layer.models import ERPSignatoryEngine
+        if isinstance(err, ERPSignatoryEngine.DoesNotExist):
+            return ("No active approval chain is configured for this document in its company. "
+                    "Set one up under Signatory Settings before submitting.")
         return "Requested object was not found."
 
     if isinstance(err, PermissionDenied):

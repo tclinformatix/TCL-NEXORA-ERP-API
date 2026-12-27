@@ -12,7 +12,7 @@ from system_manager.utils.user_access_service_utils import UserAccessServiceUtil
 from system_manager.utils.metadata_builder import MetadataBuilder
 from system_manager.utils.system_manager_utils import SystemManager
 from system_manager.signatory_layer.models import (
-    ERPSignatoryEngine, ERPSignatoryApproval, NOTIFICATION_APPROVAL_LINK_DICT,
+    ERPSignatoryEngine, ERPSignatoryApproval, approval_link,
 )
 
 from project_management.models import Project
@@ -183,7 +183,8 @@ class ScopeUtils:
         company = self._project_company(baseline.project)
         content_type = SystemManager._get_content_type("ScopeBaseline")
         try:
-            engine = ERPSignatoryEngine.objects.get(company=company, task_content_type=content_type)
+            engine = ERPSignatoryEngine.objects.get(company=company, task_content_type=content_type,
+                is_active=True, location__isnull=True)
         except ERPSignatoryEngine.DoesNotExist:
             raise ValidationError("No signatory engine is configured for Scope Baseline approvals for this company.")
 
@@ -421,7 +422,8 @@ class ScopeUtils:
         company = self._project_company(cr.project)
         content_type = SystemManager._get_content_type("ScopeChangeRequest")
         try:
-            engine = ERPSignatoryEngine.objects.get(company=company, task_content_type=content_type)
+            engine = ERPSignatoryEngine.objects.get(company=company, task_content_type=content_type,
+                is_active=True, location__isnull=True)
         except ERPSignatoryEngine.DoesNotExist:
             raise ValidationError("No signatory engine is configured for Scope Change Request approvals for this company.")
 
@@ -459,15 +461,12 @@ class ScopeUtils:
         """Best-effort HRM notification to the employee who should hear about a decision."""
         if not notified_by:
             return
-        path_template = NOTIFICATION_APPROVAL_LINK_DICT.get(model_name)
-        if not path_template:
-            return
         company_snapshot = CompanyModelSnapShot.objects.filter(
             reference_id=notified_by.company_reference_id
         ).first()
         if not company_snapshot:
             return
-        link = path_template.format(project_code=instance.project.project_code, id=instance.pk)
+        link = approval_link(instance, model_name, company_snapshot.id)
         HRMServiceClient().post('sync_provider/send-notification/', {
             'employee_id': notified_by.employee_id,
             'company_id': notified_by.company_reference_id,

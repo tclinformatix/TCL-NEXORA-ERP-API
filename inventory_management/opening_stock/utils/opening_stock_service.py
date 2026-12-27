@@ -73,7 +73,8 @@ class OpeningStockService:
         else:
             company_ref_id = opening.company.reference_id if opening.company_id else None
             engine = ERPSignatoryEngine.objects.get(
-                task_content_type=content_type, company__reference_id=company_ref_id)
+                task_content_type=content_type, company__reference_id=company_ref_id,
+                is_active=True, location__isnull=True)
             ERPSignatoryApproval.create_approvals_for_task(opening, engine, {})
 
     @staticmethod

@@ -114,6 +114,7 @@ class GRNApprovalService:
             engine = ERPSignatoryEngine.objects.get(
                 task_content_type=content_type,
                 company__reference_id=company_ref_id,
+                is_active=True, location__isnull=True,
             )
             ERPSignatoryApproval.create_approvals_for_task(grn, engine, {})
 

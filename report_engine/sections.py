@@ -33,6 +33,8 @@ that never emits a marker (every existing inventory report) renders identically
 to before.
 """
 
+from .formatting import to_decimal
+
 # Column formats understood by both renderers.
 FMT_TEXT = 'text'
 FMT_NUMBER = 'number'      # 3dp, thousands separated
@@ -233,6 +235,22 @@ def find_detail_section(sections):
         if section.get('kind') == 'table':
             return section
     return None
+
+
+def resolve_totals(totals, rows):
+    """
+    Turn a section's ``totals`` spec into figures: ``'sum'`` adds the column up,
+    anything else is already a figure and passes through. Group/subtotal marker
+    rows are never part of a sum, they already carry a subtotal of their own.
+
+    The PDF and the on-screen preview both use this, so they cannot disagree.
+    """
+    plain_rows = [row for row in rows if not is_marker(row)]
+    return {
+        key: (sum((to_decimal(row.get(key)) for row in plain_rows), to_decimal(0))
+              if spec == 'sum' else spec)
+        for key, spec in (totals or {}).items()
+    }
 
 
 def paginate_grouped_rows(rows, page_size):

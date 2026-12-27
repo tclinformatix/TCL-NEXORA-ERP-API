@@ -293,17 +293,19 @@ class JournalEntryUtils:
 
         engine = ERPSignatoryEngine.objects.filter(
             company__id=company_id, task_content_type=content_type,
+            is_active=True, location__isnull=True,
         ).first()
 
         can_post = False
-        if employee_id and engine:
-            can_post = ERPSignatoryLayer.objects.filter(
+        if employee_id:
+            can_post = engine is not None and ERPSignatoryLayer.objects.filter(
                 engine=engine, signatories__employee_id=employee_id,
             ).exists()
             if not can_post:
                 # A layer this user was named on directly — line manager, department head,
-                # project signatory — never appears among the engine's own layers, so the
-                # engine alone would say no. A pending approval addressed to them says
+                # project signatory — never appears among the engine's own layers, and a
+                # paused engine still has approvals running, so the engine alone would
+                # say no. A pending approval addressed to them says
                 # otherwise.
                 #
                 # Two steps rather than a subquery: `task_object_id` is a CharField holding
@@ -936,7 +938,8 @@ class JournalEntryUtils:
 
             #request to signtories
             model = SystemManager._get_content_type("JournalEntry")
-            signatory_engine = ERPSignatoryEngine.objects.filter(company=entry.company,task_content_type=model).first()
+            signatory_engine = ERPSignatoryEngine.objects.filter(company=entry.company,task_content_type=model,
+                is_active=True, location__isnull=True).first()
             if signatory_engine is None:
                 transaction.set_rollback(True)
                 return False, ("No voucher approval chain is configured for this company, so the voucher "

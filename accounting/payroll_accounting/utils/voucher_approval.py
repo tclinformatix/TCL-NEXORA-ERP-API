@@ -68,7 +68,8 @@ def route_for_approval(entry, company, *, submitted_by_employee_id=None,
         engine = (
             ERPSignatoryEngine.objects
             .prefetch_related('layers__signatories')
-            .filter(company=company, task_content_type=content_type)
+            .filter(company=company, task_content_type=content_type,
+                is_active=True, location__isnull=True)
             .first()
         )
         if not engine:

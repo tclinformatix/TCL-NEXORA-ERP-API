@@ -53,7 +53,8 @@ class AssetReturnRequestApprovalService:
         try:
             engine = ERPSignatoryEngine.objects.get(
                 company=asset_return_request.assignment.asset.company,
-                task_content_type=content_type
+                task_content_type=content_type,
+                is_active=True, location__isnull=True,
             )
         except ERPSignatoryEngine.DoesNotExist:
             raise ValidationError("No default asset return request signatory engine configured for this company.")

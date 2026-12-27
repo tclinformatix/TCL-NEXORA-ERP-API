@@ -209,10 +209,14 @@ class VendorAdjustmentService:
         from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval
         from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
         ct = ContentType.objects.get_for_model(adjustment)
-        engine = ERPSignatoryEngine.objects.filter(company=adjustment.company, task_content_type=ct).first()
-        if engine is None or request is None:
+        engine = ERPSignatoryEngine.objects.filter(company=adjustment.company, task_content_type=ct,
+            is_active=True, location__isnull=True).first()
+        # An adjustment already under a chain restarts it even when its engine has been paused:
+        # its old rows rule out maker-checker, so without a new round nobody could act on it.
+        has_chain = VendorAdjustmentService._has_signatory_chain(adjustment)
+        if request is None or (engine is None and not has_chain):
             return
-        if ERPSignatoryApproval.objects.filter(task_content_type=ct, task_object_id=str(adjustment.pk)).exists():
+        if has_chain:
             reset, message = ERPSignatoryApproval.reset_all_approvals(adjustment)
             if not reset:
                 raise ValidationError(message)

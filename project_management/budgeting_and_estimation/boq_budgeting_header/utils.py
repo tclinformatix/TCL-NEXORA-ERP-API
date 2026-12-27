@@ -220,7 +220,8 @@ class BOQBudgetingHeaderUtils:
 
             content_type = ContentType.objects.get_for_model(boq_budgeting_header_version)
             try:
-                engine = ERPSignatoryEngine.objects.get(company=company, task_content_type=content_type)
+                engine = ERPSignatoryEngine.objects.get(company=company, task_content_type=content_type,
+                    is_active=True, location__isnull=True)
             except ERPSignatoryEngine.DoesNotExist:
                 raise ValidationError(
                     "No signatory engine is configured for BOQ Budgeting for this company. "

@@ -170,6 +170,7 @@ class ContractUtils(_BaseConstructionUtils):
                 engine = ERPSignatoryEngine.objects.get(
                     task_content_type=content_type,
                     company__reference_id=company_ref_id,
+                    is_active=True, location__isnull=True,
                 )
             except ERPSignatoryEngine.DoesNotExist:
                 raise ValidationError(
@@ -195,7 +196,7 @@ class ContractUtils(_BaseConstructionUtils):
         if not notified_by:
             return
 
-        path_template = NOTIFICATION_APPROVAL_LINK_DICT.get('Contracts')
+        path_template = NOTIFICATION_APPROVAL_LINK_DICT.get('Contract')
         if not path_template:
             return
 

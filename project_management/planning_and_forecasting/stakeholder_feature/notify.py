@@ -16,6 +16,13 @@ from django.utils.timezone import now
 logger = logging.getLogger(__name__)
 
 
+def project_page_link(document, page):
+    """``page`` under the document's project workspace, or '' when it belongs to no project."""
+    from system_manager.signatory_layer.models import project_code_of
+    code = project_code_of(document)
+    return f"planning-forecasting/projects/{code}/{page}" if code else ''
+
+
 def dispatch_notification(recipient_employee, title, body=None, category='system',
                           link=None, content_object=None, channel='hrm'):
     """

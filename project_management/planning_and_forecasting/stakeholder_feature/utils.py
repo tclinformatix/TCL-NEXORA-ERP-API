@@ -18,7 +18,7 @@ from system_manager.utils.pagination_utils import Pagination
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from system_manager.utils.metadata_builder import MetadataBuilder
 from system_manager.utils.system_manager_utils import SystemManager
-from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval,NOTIFICATION_APPROVAL_LINK_DICT
+from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval,approval_link
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 from django.utils.text import capfirst
 from snapshot.models import CompanyModelSnapShot, EmployeeModelSnapshot
@@ -49,7 +49,7 @@ from ..serializers.stakeholder_serializer import (
     DocumentReviewListSerializer, DocumentReviewDetailSerializer, DocumentReviewWriteSerializer,
     DocumentSignatureSerializer, StakeholderEscalationSerializer,
 )
-from .notify import dispatch_notification
+from .notify import dispatch_notification, project_page_link
 from snapshot.serializers import CompanyModelSnapshotListSerializer
 
 import hashlib
@@ -938,7 +938,8 @@ class DecisionLogUtils(_BaseStakeholderUtils):
         decision.save()
         content_type = SystemManager._get_content_type("DecisionLog")
         try:
-            engine = ERPSignatoryEngine.objects.get(company=decision.company, task_content_type=content_type)
+            engine = ERPSignatoryEngine.objects.get(company=decision.company, task_content_type=content_type,
+                is_active=True, location__isnull=True)
         except ERPSignatoryEngine.DoesNotExist:
             raise ValidationError("No signatory engine is configured for Decision approval for this company.")
 
@@ -974,15 +975,12 @@ class DecisionLogUtils(_BaseStakeholderUtils):
         """Best-effort HRM notification to the employee who should hear about a decision."""
         if not notified_by:
             return
-        path_template = NOTIFICATION_APPROVAL_LINK_DICT.get(model_name)
-        if not path_template:
-            return
         company_snapshot = CompanyModelSnapShot.objects.filter(
             reference_id=notified_by.company_reference_id
         ).first()
         if not company_snapshot:
             return
-        link = path_template.format(project_code=instance.project.project_code, id=instance.pk)
+        link = approval_link(instance, model_name, company_snapshot.id)
         HRMServiceClient().post('sync_provider/send-notification/', {
             'employee_id': notified_by.employee_id,
             'company_id': notified_by.company_reference_id,
@@ -1143,8 +1141,6 @@ class DocumentReviewUtils(_BaseStakeholderUtils):
             raise ValidationError("None of the supplied signers were found.")
 
         created = 0
-        link = (f"project-management/stakeholder-management/document-reviews/"
-                f"{review.pk}?company_id={review.company_id}")
         for signer in signers:
             signature, was_created = DocumentSignature.objects.get_or_create(
                 review=review, signer=signer, defaults={'signature_status': 'pending'})
@@ -1154,7 +1150,7 @@ class DocumentReviewUtils(_BaseStakeholderUtils):
                     recipient_employee=signer,
                     title=f"Signature requested: {review.title}",
                     body=f"You are requested to sign '{review.title}' (v{review.version}).",
-                    category='approval', link=link, content_object=review,
+                    category='approval', content_object=review,
                 )
         review.status = 'in_review'
         review.save(update_fields=['status', 'updated_at'])
@@ -1307,8 +1303,7 @@ class StakeholderEscalationUtils(_BaseStakeholderUtils):
 
     def _notify_target(self, escalation):
         if escalation.escalated_to_id:
-            link = (f"project-management/stakeholder-management/escalations/"
-                    f"{escalation.pk}?company_id={escalation.company_id}")
+            link = project_page_link(escalation, f"escalations/{escalation.pk}")
             dispatch_notification(
                 recipient_employee=escalation.escalated_to,
                 title=f"Escalation ({escalation.severity})",
