@@ -345,6 +345,19 @@ class TestSubmitPOCeiling(POReqQtyValidationBase):
         po.refresh_from_db()
         self.assertEqual(po.status, PurchaseOrderStatusChoices.PENDING_APPROVAL)
 
+    def test_submit_on_a_paused_engine_is_refused_and_undone(self):
+        """A paused engine takes no new POs, and the PO is not left pending with no approver."""
+        from django.db import transaction
+        type(self.po_engine).objects.filter(pk=self.po_engine.pk).update(is_active=False)
+        po = self._make_po("PO-SUB-PAUSED")
+        self._make_po_line(po, Decimal("80.000"), req_line=self.req_line)
+        with transaction.atomic():
+            response = self._submit_po_via_utils(po)
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('approval chain', response.data['error'])
+        po.refresh_from_db()
+        self.assertEqual(po.status, PurchaseOrderStatusChoices.DRAFT)
+
     def test_submit_exceeding_limit_blocked(self):
         """Submitting a PO whose qty exceeds requisition_quantity returns 400."""
         po = self._make_po("PO-SUB-002")

@@ -133,10 +133,14 @@ class ReceiptService:
 
         content_type = ContentType.objects.get_for_model(receipt)
         engine = ERPSignatoryEngine.objects.filter(company=receipt.company, task_content_type=content_type,
-                                                   is_active=True).first()
-        if engine is None or request is None:
+                                                   is_active=True,
+                                                   location__isnull=True).first()
+        # A receipt already under a chain restarts it even when its engine has been paused:
+        # its old rows rule out maker-checker, so without a new round nobody could act on it.
+        has_chain = self._has_signatory_chain(receipt)
+        if request is None or (engine is None and not has_chain):
             return  # maker-checker
-        if self._has_signatory_chain(receipt):
+        if has_chain:
             reset, message = ERPSignatoryApproval.reset_all_approvals(receipt)
             if not reset:
                 raise ValidationError(message)

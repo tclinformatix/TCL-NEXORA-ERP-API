@@ -260,7 +260,8 @@ class QCInspectionService:
         else:
             # The inspection's own company: a multi-company submitter must not route it through their home chain.
             try:
-                engine = ERPSignatoryEngine.objects.get(task_content_type=content_type, company=qc.company)
+                engine = ERPSignatoryEngine.objects.get(task_content_type=content_type, company=qc.company,
+                    is_active=True, location__isnull=True)
             except ERPSignatoryEngine.DoesNotExist:
                 raise ValidationError(
                     'Signatory settings are not configured for QC Inspection in this company. '

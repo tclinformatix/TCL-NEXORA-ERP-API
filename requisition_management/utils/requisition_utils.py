@@ -514,7 +514,8 @@ class RequisitionUtils:
                 # First submission — sequence 1 submitter (auto-approved) + engine layers
                 engine = ERPSignatoryEngine.objects.get(
                     company=company,
-                    task_content_type=content_type
+                    task_content_type=content_type,
+                    is_active=True, location__isnull=True,
                 )
                 context = self.erp_signatory_approval_utils._prepare_context(engine, requisition,content_type)
                 context['project'] = requisition.project

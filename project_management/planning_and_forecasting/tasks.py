@@ -176,11 +176,12 @@ def risk_review_reminder_task(self, as_of=None):
     Best-effort HRM notifications — never raises. Returns the count notified.
     """
     from .models import Risk
+    from .stakeholder_feature.notify import project_page_link
     from sync_consumer.utils import HRMServiceClient
 
     today = date.fromisoformat(as_of) if as_of else now().date()
     open_statuses = ('identified', 'assessed', 'planned', 'in_treatment', 'occurred')
-    due = (Risk.objects.select_related('owner', 'company')
+    due = (Risk.objects.select_related('owner', 'company', 'project')
            .filter(next_review_date__isnull=False, next_review_date__lte=today,
                    status__in=open_statuses, owner__isnull=False))
     notified = 0
@@ -190,7 +191,7 @@ def risk_review_reminder_task(self, as_of=None):
             client.post('sync_provider/send-notification/', {
                 'employee_id': risk.owner.employee_id,
                 'company_id': risk.owner.company_reference_id,
-                'link': f"project-management/risk-management/register/{risk.pk}?company_id={risk.company_id}",
+                'link': project_page_link(risk, f"risks/{risk.pk}"),
                 'title': f"Risk review due: {risk.risk_ref}",
                 'description': f"Risk {risk.risk_ref} ({risk.priority}) is due for review on {risk.next_review_date}.",
             })
@@ -250,9 +251,6 @@ def communication_activity_dispatch_task(self, as_of=None):
     activities_processed = 0
     for activity in due.iterator(chunk_size=200):
         activities_processed += 1
-        company_id = activity.plan.company_id
-        link = (f"project-management/stakeholder-management/communication-plans/"
-                f"{activity.plan_id}?company_id={company_id}")
         for stakeholder in activity.audience.all():
             # External stakeholders have no ERP employee; they are reached by email
             # only (out of scope for the HRM in-app channel) — skip the dispatch.
@@ -263,7 +261,7 @@ def communication_activity_dispatch_task(self, as_of=None):
                 title=f"{activity.title}",
                 body=f"Scheduled communication ({activity.get_channel_display()}) from plan "
                      f"'{activity.plan.name}'.",
-                category='comm_activity', link=link, content_object=activity,
+                category='comm_activity', content_object=activity,
             )
             dispatched += 1
 
@@ -286,13 +284,13 @@ def meeting_action_item_reminder_task(self, as_of=None):
     notify their owner (best-effort via HRM). Returns counts.
     """
     from .models import MeetingActionItem
-    from .stakeholder_feature.notify import dispatch_notification
+    from .stakeholder_feature.notify import dispatch_notification, project_page_link
 
     today = date.fromisoformat(as_of) if as_of else now().date()
     overdue = (MeetingActionItem.objects
                .filter(due_date__isnull=False, due_date__lt=today,
                        status__in=('open', 'in_progress'))
-               .select_related('meeting', 'meeting__company', 'owner'))
+               .select_related('meeting', 'meeting__company', 'meeting__project', 'owner'))
 
     flagged = 0
     notified = 0
@@ -301,9 +299,7 @@ def meeting_action_item_reminder_task(self, as_of=None):
         item.save(update_fields=['status', 'updated_at'])
         flagged += 1
         if item.owner_id:
-            company_id = item.meeting.company_id
-            link = (f"project-management/stakeholder-management/meetings/"
-                    f"{item.meeting_id}?company_id={company_id}")
+            link = project_page_link(item.meeting, f"meetings/{item.meeting_id}")
             dispatch_notification(
                 recipient_employee=item.owner,
                 title="Action item overdue",
@@ -369,11 +365,10 @@ def quality_overdue_reminder_task(self, as_of=None):
         capa.save(update_fields=['status', 'updated_at'])
         capa_flagged += 1
         if capa.owner_id:
-            link = f"project-management/quality-planning/capa/{capa.pk}?company_id={capa.company_id}"
             dispatch_notification(
                 recipient_employee=capa.owner, title=f"CAPA overdue: {capa.capa_ref}",
                 body=f"CAPA {capa.capa_ref} is overdue (due {capa.due_date}).",
-                category='escalation', link=link, content_object=capa)
+                category='escalation', content_object=capa)
             capa_notified += 1
 
     overdue_defects = (Defect.objects
@@ -381,11 +376,10 @@ def quality_overdue_reminder_task(self, as_of=None):
                                status__in=defect_state.OPEN_STATUSES, assigned_to__isnull=False)
                        .select_related('assigned_to', 'company'))
     for defect in overdue_defects.iterator(chunk_size=200):
-        link = f"project-management/quality-planning/defects/{defect.pk}?company_id={defect.company_id}"
         dispatch_notification(
             recipient_employee=defect.assigned_to, title=f"Defect overdue: {defect.defect_ref}",
             body=f"Defect {defect.defect_ref} is overdue (due {defect.due_date}).",
-            category='escalation', link=link, content_object=defect)
+            category='escalation', content_object=defect)
         defect_notified += 1
 
     return {'capa_flagged': capa_flagged, 'capa_notified': capa_notified,
@@ -562,7 +556,6 @@ def run_scheduled_report(self, schedule_id):
                                             format=fmt)
         except Exception as e:  # pragma: no cover - rendering is best-effort for delivery
             logger.warning(f"Scheduled render failed for {schedule_id} ({fmt}): {e}")
-        link = f"project-management/reports/{snap.id}/get-snapshot?export_format={fmt}"
         for ref in (schedule.recipients or []):
             employee = EmployeeModelSnapshot.objects.filter(employee_id=ref).first()
             if not employee:
@@ -571,7 +564,7 @@ def run_scheduled_report(self, schedule_id):
                 recipient_employee=employee,
                 title=f"Report ready: {schedule.report_definition.title}",
                 body=f"Scheduled report '{schedule.name}' ({fmt.upper()}) generated on {snap.as_of_date}.",
-                category='system', link=link, content_object=snap)
+                category='system', content_object=snap)
             delivered += 1
 
     schedule.last_run_at = now()

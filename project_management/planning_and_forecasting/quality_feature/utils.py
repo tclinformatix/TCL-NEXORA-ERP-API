@@ -21,7 +21,7 @@ from system_manager.utils.pagination_utils import Pagination
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from system_manager.utils.metadata_builder import MetadataBuilder
 from system_manager.utils.system_manager_utils import SystemManager
-from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval,NOTIFICATION_APPROVAL_LINK_DICT
+from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval,approval_link
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 from sync_consumer.utils import HRMServiceClient
 from snapshot.models import CompanyModelSnapShot, EmployeeModelSnapshot
@@ -594,14 +594,11 @@ class DefectUtils(_BaseQualityUtils):
         recipient = defect.assigned_to or defect.reported_by
         if not recipient:
             return
-        link = (f"project-management/quality-planning/defects/{defect.pk}"
-                f"?company_id={defect.company_id}")
         dispatch_notification(
             recipient_employee=recipient,
             title=f"{defect.get_severity_display()} defect {reason}: {defect.defect_ref}",
             body=defect.title,
             category='escalation',
-            link=link,
             content_object=defect,
         )
 
@@ -1317,7 +1314,8 @@ class NCRUtils(_BaseQualityUtils):
 
         content_type = SystemManager._get_content_type("NonConformanceReport")
         try:
-            engine = ERPSignatoryEngine.objects.get(company=ncr.company, task_content_type=content_type)
+            engine = ERPSignatoryEngine.objects.get(company=ncr.company, task_content_type=content_type,
+                is_active=True, location__isnull=True)
         except ERPSignatoryEngine.DoesNotExist:
             raise ValidationError("No signatory engine is configured for NCR disposition for this company.")
 
@@ -1350,15 +1348,12 @@ class NCRUtils(_BaseQualityUtils):
     def _notify_requester(instance, notified_by, model_name, title, description):
         if not notified_by:
             return
-        path_template = NOTIFICATION_APPROVAL_LINK_DICT.get(model_name)
-        if not path_template:
-            return
         company_snapshot = CompanyModelSnapShot.objects.filter(
             reference_id=notified_by.company_reference_id
         ).first()
         if not company_snapshot:
             return
-        link = path_template.format(id=instance.pk, company_id=company_snapshot.id)
+        link = approval_link(instance, model_name, company_snapshot.id)
         HRMServiceClient().post('sync_provider/send-notification/', {
             'employee_id': notified_by.employee_id,
             'company_id': notified_by.company_reference_id,
@@ -1413,7 +1408,7 @@ class NCRUtils(_BaseQualityUtils):
         ncr.status = 'capa_pending' if ncr.disposition in NCR_CAPA_DISPOSITIONS else 'disposition_approved'
         ncr.save(update_fields=['status', 'updated_at'])
         NCRUtils._notify_requester(
-            ncr, ncr.created_by, 'Non Conformance Report',
+            ncr, ncr.created_by, 'Non-Conformance Report',
             title=f'Non Conformance Report Approved: {ncr.ncr_ref}',
             description=f'Non Conformance Report: "{ncr.ncr_ref}" has been approved.',
         )
@@ -1427,7 +1422,7 @@ class NCRUtils(_BaseQualityUtils):
         ncr.status = 'open'
         ncr.save(update_fields=['status', 'updated_at'])
         NCRUtils._notify_requester(
-            ncr, ncr.created_by, 'Non Conformance Report',
+            ncr, ncr.created_by, 'Non-Conformance Report',
             title=f'Non Conformance Report Rejected: {ncr.ncr_ref}',
             description=f'Non Conformance Report: "{ncr.ncr_ref}" has been rejected.',
         )
@@ -1609,7 +1604,8 @@ class AuditFindingUtils(_BaseQualityUtils):
             raise ValidationError(f"Audit finding is {finding.status}.")
         content_type = SystemManager._get_content_type("AuditFinding")
         try:
-            engine = ERPSignatoryEngine.objects.get(company=finding.company, task_content_type=content_type)
+            engine = ERPSignatoryEngine.objects.get(company=finding.company, task_content_type=content_type,
+                is_active=True, location__isnull=True)
         except ERPSignatoryEngine.DoesNotExist:
             raise ValidationError("No signatory engine is configured for Audit Finding for this company.")
         finding.status = 'in_progress'

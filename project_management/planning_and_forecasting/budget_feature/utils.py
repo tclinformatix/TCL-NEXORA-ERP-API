@@ -23,7 +23,7 @@ from system_manager.utils.pagination_utils import Pagination
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from system_manager.utils.metadata_builder import MetadataBuilder
 from system_manager.utils.system_manager_utils import SystemManager
-from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval, NOTIFICATION_APPROVAL_LINK_DICT
+from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval, approval_link
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 from project_management.budgeting_and_estimation.models import BOQBudgetingLine,BOQBudgetingHeader,BOQBudgetVersion
 from project_management.models import Project
@@ -390,7 +390,8 @@ class BudgetVersionUtils(_BaseBudgetUtils):
         company = version.budget.company
         content_type = SystemManager._get_content_type("BudgetVersion")
         try:
-            engine = ERPSignatoryEngine.objects.get(company=company, task_content_type=content_type)
+            engine = ERPSignatoryEngine.objects.get(company=company, task_content_type=content_type,
+                is_active=True, location__isnull=True)
         except ERPSignatoryEngine.DoesNotExist:
             raise ValidationError("No signatory engine is configured for Budget Version approvals for this company.")
 
@@ -443,15 +444,12 @@ class BudgetVersionUtils(_BaseBudgetUtils):
         """Best-effort HRM notification to the employee who should hear about a decision."""
         if not notified_by:
             return
-        path_template = NOTIFICATION_APPROVAL_LINK_DICT.get(model_name)
-        if not path_template:
-            return
         company_snapshot = CompanyModelSnapShot.objects.filter(
             reference_id=notified_by.company_reference_id
         ).first()
         if not company_snapshot:
             return
-        link = path_template.format(project_code=instance.budget.project.project_code, id=instance.pk)
+        link = approval_link(instance, model_name, company_snapshot.id)
         HRMServiceClient().post('sync_provider/send-notification/', {
             'employee_id': notified_by.employee_id,
             'company_id': notified_by.company_reference_id,

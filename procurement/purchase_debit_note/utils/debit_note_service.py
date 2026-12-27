@@ -206,7 +206,8 @@ class DebitNoteService:
             ERPSignatoryApproval.notify_current_layer(debit_note, title, description, model_name)
         else:
             # The note's own company: a multi-company submitter must not route it through their home chain.
-            engine = ERPSignatoryEngine.objects.get(task_content_type=content_type, company=debit_note.company)
+            engine = ERPSignatoryEngine.objects.get(task_content_type=content_type, company=debit_note.company,
+                is_active=True, location__isnull=True)
             ERPSignatoryApproval.create_approvals_for_task(debit_note, engine, {})
 
     # ── Signatory callbacks ───────────────────────────────────────────────────

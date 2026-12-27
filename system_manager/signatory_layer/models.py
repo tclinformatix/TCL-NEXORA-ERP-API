@@ -29,22 +29,74 @@ NOTIFICATION_APPROVAL_LINK_DICT = {
     'Decision Log':         'planning-forecasting/projects/{project_code}/decisions/{id}',
     'Procurement Debit Note': 'inventory-management/debit-note/{id}?company_id={company_id}',
     'Non-Conformance Report': 'planning-forecasting/projects/{project_code}/ncrs/{id}',
-    'Audit Finding':        'project-management/quality-planning/audit-findings/{id}?company_id={company_id}',
     'Material Issue':       'inventory-management/material-issue/{id}?company_id={company_id}',
     'Stock Transfer':       'inventory-management/stock-transfer/{id}?company_id={company_id}',
     'Stock Adjustment':     'inventory-management/stock-adjustment/{id}?company_id={company_id}',
     'Inventory GL Reconciliation': 'inventory-management/gl-reconciliation/{id}?company_id={company_id}',
     'Opening Stock':        'inventory-management/opening-stock/{id}?company_id={company_id}',
     # Phase 11 — construction execution + WIP
-    'Contract':             'project-management/construction/contracts/{id}?company_id={company_id}',
-    'Variation Order':      'project-management/construction/variation-orders/{id}?company_id={company_id}',
-    'Interim Payment Certificate': 'project-management/construction/ipc/{id}?company_id={company_id}',
-    'Subcontractor RA Bill':       'project-management/construction/ra-bills/{id}?company_id={company_id}',
-    'WIP Relief Document':         'project-management/construction/wip/{id}?company_id={company_id}',
+    'Contract':             'planning-forecasting/construction/contracts/{id}?company_id={company_id}',
+    'Variation Order':      'planning-forecasting/construction/vo/{id}?company_id={company_id}',
+    'Interim Payment Certificate': 'planning-forecasting/construction/ipc/{id}?company_id={company_id}',
+    'Subcontractor RA Bill':       'planning-forecasting/construction/ra/{id}?company_id={company_id}',
+    'WIP Relief Document':         'planning-forecasting/construction/wip-relief/{id}?company_id={company_id}',
     'Payment':                     'accounting/payment-management/{id}',
     'Receipt':                     'accounting/receipt-management/{id}',
     'Vendor Adjustment':           'procurement-management/vendor-adjustment/{id}?company={company_id}',
 }
+
+#: Approvable documents the frontend has no page for yet. Their notifications go out
+#: without a link. Give one a template above, and take it off here, when its page exists.
+DOCUMENTS_WITHOUT_A_PAGE = frozenset({'Audit Finding'})
+
+
+def project_code_of(document, _depth=3):
+    """
+    Project code behind a planning document, or None.
+
+    Most hold ``project``; the rest reach it through what they belong to (a budget version
+    through its budget, a response through its risk, an NCR through the defect or record it
+    was raised on). A programme-level document has none.
+    """
+    code = getattr(document, 'project_code', None)
+    if code or document is None or not _depth:
+        return code or None
+    for relation in ('project', 'budget', 'risk', 'schedule', 'linked_defect', 'content_object'):
+        code = project_code_of(getattr(document, relation, None), _depth - 1)
+        if code:
+            return code
+    return None
+
+
+def approval_link(task, model_name, company_id):
+    """
+    Frontend path for a notification about ``task``, or '' when there is no page to open.
+
+    Never raises: a link is a convenience, and failing to build one used to abort the
+    submission that asked for it.
+    """
+    template = NOTIFICATION_APPROVAL_LINK_DICT.get(model_name)
+    if not template:
+        if model_name not in DOCUMENTS_WITHOUT_A_PAGE:
+            _signatory_logger.warning("No notification link is configured for %s", model_name)
+        return ''
+    values = {
+        'id': task.get_notification_id() if hasattr(task, 'get_notification_id') else task.pk,
+        'company_id': company_id,
+    }
+    if '{project_code}' in template:
+        project_code = project_code_of(task)
+        if project_code:
+            values['project_code'] = project_code
+    if '{risk_id}' in template and getattr(task, 'risk', None) is not None:
+        values['risk_id'] = task.risk.pk
+    try:
+        return template.format(**values)
+    except KeyError as missing:
+        _signatory_logger.warning(
+            "Notification for %s %s has no link: %s is unknown", model_name, task.pk, missing)
+        return ''
+
 
 class ERPSignatoryEngine(models.Model):
 
@@ -351,12 +403,24 @@ class ERPSignatoryApproval(models.Model):
     def _get_engine(self):
         if self.layer:
             return self.layer.engine
-        try:
-            return ERPSignatoryEngine.objects.filter(
-                task_content_type=self.task_content_type
-            ).first()
-        except:
-            return None
+        # A row without a layer (line manager, department head, project signatory) runs on
+        # the engine of the task's other rows. Paused engines count throughout: pausing one
+        # stops new documents, not the approvals already running on it.
+        sibling = ERPSignatoryApproval.objects.filter(
+            task_content_type=self.task_content_type,
+            task_object_id=self.task_object_id,
+            layer__isnull=False,
+        ).select_related('layer__engine').first()
+        if sibling:
+            return sibling.layer.engine
+        engines = ERPSignatoryEngine.objects.filter(task_content_type=self.task_content_type)
+        company_id = getattr(self.task, 'company_id', None)
+        if company_id:
+            engines = engines.filter(
+                company_id=company_id, task_type_id=getattr(self.task, 'task_type_id', None))
+        # A few documents reach their company only through a parent; for those, any engine of
+        # the type, as before, since None here would leave the row impossible to action.
+        return engines.order_by('-is_active', models.F('location').asc(nulls_first=True), 'pk').first()
         
     def _allows_time_limit(self):
         """
@@ -915,30 +979,13 @@ class ERPSignatoryApproval(models.Model):
             return
 
         current_approval_layer = ERPSignatoryApproval.get_current_layer_approval(task)
-        path_template = NOTIFICATION_APPROVAL_LINK_DICT.get(model_name)
 
         api_endpoint = 'sync_provider/send-notification/'
-        notification_id = (
-            task.get_notification_id()
-            if hasattr(task, 'get_notification_id')
-            else task.pk
-        )
         notifications = []
         for current_layer in current_approval_layer:
             people = current_layer.role_approvers.first()
             company_id = CompanyModelSnapShot.objects.get(reference_id=people.company_reference_id).id
-            if not path_template:
-                raise ValidationError("Notification link not created")
-            format_data = {
-                "id": notification_id,
-                "company_id": company_id
-            }
-            try:
-                path = path_template.format(**format_data)
-            except KeyError as e:
-                raise ValidationError(f"Missing key in URL template: {e}")
-            
-            link = f"{path}"
+            link = approval_link(task, model_name, company_id)
             payload = {
                 'employee_id':people.employee_id,
                 'company_id':people.company_reference_id,

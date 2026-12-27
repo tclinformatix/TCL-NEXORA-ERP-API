@@ -692,6 +692,25 @@ class TestJournalEntryViewset(TestBaseDatabase):
         balanced_entry.refresh_from_db()
         self.assertEqual(balanced_entry.status, 'SUBMITTED')
 
+    def test_submit_with_a_paused_approval_chain_fails(self):
+        """A paused signatory engine takes no new vouchers"""
+        from system_manager.signatory_layer.models import ERPSignatoryEngine
+        ERPSignatoryEngine.objects.create(
+            company=self.company_01,
+            task_content_type=ContentType.objects.get_for_model(JournalEntry),
+            is_active=False,
+        )
+        with patch('system_manager.signatory_layer.erp_signatory_approval.utils.'
+                   'ERPSignatoryApprovalUtils.create_approvals_for_task') as mock_approvals:
+            response = self.client.post(
+                f'{self.url}/{self.draft_entry_balanced.id}/submit-journal-entry/'
+            )
+
+        mock_approvals.assert_not_called()
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.draft_entry_balanced.refresh_from_db()
+        self.assertEqual(self.draft_entry_balanced.status, 'DRAFT')
+
     def test_submit_without_approval_chain_fails(self):
         """No signatory engine for vouchers: refused with a 400 and left in DRAFT"""
         response = self.client.post(

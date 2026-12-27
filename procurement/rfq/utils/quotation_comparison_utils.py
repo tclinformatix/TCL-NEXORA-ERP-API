@@ -582,6 +582,7 @@ class QuotationComparisonUtils:
             engine = ERPSignatoryEngine.objects.get(
                 task_content_type=content_type,
                 company=self._rfq_company(instance.rfq),
+                is_active=True, location__isnull=True,
             )
             ERPSignatoryApproval.create_approvals_for_task(instance, engine, {})
 

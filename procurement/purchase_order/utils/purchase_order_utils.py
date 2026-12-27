@@ -1271,6 +1271,7 @@ class PurchaseOrderUtils:
                 engine = ERPSignatoryEngine.objects.get(
                     task_content_type=content_type,
                     company=instance.company,
+                    is_active=True, location__isnull=True,
                 )
                 ERPSignatoryApproval.create_approvals_for_task(instance, engine, {})
 
@@ -1301,6 +1302,9 @@ class PurchaseOrderUtils:
             }, status=STATUS.HTTP_200_OK)
 
         except Exception as e:
+            # Answered rather than raised, so the status saved above has to be undone by hand:
+            # it would leave the PO pending approval with nobody to approve it.
+            transaction.set_rollback(True)
             logger.error('submit_po failed: %s', e, exc_info=True)
             return Response({'error': flatten_error(e)}, status=STATUS.HTTP_400_BAD_REQUEST)
 

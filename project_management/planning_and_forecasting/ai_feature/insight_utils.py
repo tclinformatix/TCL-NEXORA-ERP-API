@@ -126,15 +126,13 @@ class InsightUtils(_BaseAIUtils):
         """Best-effort HRM notification to each recipient (never raises)."""
         from snapshot.models import EmployeeModelSnapshot
         from ..stakeholder_feature.notify import dispatch_notification
-        link = (f"project-management/ai/insights/{insight.id}"
-                f"?company_id={insight.company_id}")
         for ref in (rule.recipients or []):
             employee = EmployeeModelSnapshot.objects.filter(employee_id=ref).first()
             if not employee:
                 continue
             dispatch_notification(
                 recipient_employee=employee, title=insight.title,
-                body=insight.narrative[:480], category='system', link=link,
+                body=insight.narrative[:480], category='system',
                 content_object=insight)
 
     # ---------------- reads ----------------

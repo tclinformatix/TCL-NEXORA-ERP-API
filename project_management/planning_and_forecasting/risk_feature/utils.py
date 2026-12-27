@@ -17,7 +17,7 @@ from system_manager.utils.pagination_utils import Pagination
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from system_manager.utils.metadata_builder import MetadataBuilder
 from system_manager.utils.system_manager_utils import SystemManager
-from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval, NOTIFICATION_APPROVAL_LINK_DICT
+from system_manager.signatory_layer.models import ERPSignatoryEngine, ERPSignatoryApproval, approval_link
 from system_manager.signatory_layer.erp_signatory_approval.utils import ERPSignatoryApprovalUtils
 from django.utils.text import capfirst
 from snapshot.models import CompanyModelSnapShot, EmployeeModelSnapshot
@@ -48,6 +48,7 @@ from ..serializers.risk_serializer import (
 from snapshot.serializers import CompanyModelSnapshotListSerializer
 
 import logging
+from ..stakeholder_feature.notify import project_page_link
 from ..common import scope_project_queryset
 from ..common import assert_project_in_scope, user_locations_for
 logger = logging.getLogger(__name__)
@@ -456,7 +457,8 @@ class RiskUtils(_BaseRiskUtils):
         company = risk.company 
         content_type = SystemManager._get_content_type("Risk")
         try:
-            engine = ERPSignatoryEngine.objects.get(company=company, task_content_type=content_type)
+            engine = ERPSignatoryEngine.objects.get(company=company, task_content_type=content_type,
+                is_active=True, location__isnull=True)
         except ERPSignatoryEngine.DoesNotExist:
             raise ValidationError("No signatory engine is configured for Risk for this company.")
 
@@ -487,18 +489,12 @@ class RiskUtils(_BaseRiskUtils):
         """Best-effort HRM notification to the employee who should hear about a decision."""
         if not notified_by:
             return
-        path_template = NOTIFICATION_APPROVAL_LINK_DICT.get(model_name)
-        if not path_template:
-            return
         company_snapshot = CompanyModelSnapShot.objects.filter(
             reference_id=notified_by.company_reference_id
         ).first()
         if not company_snapshot:
             return
-        if model_name == 'Risk':
-            link = path_template.format(project_code=instance.project.project_code, id=instance.pk)
-        else:
-            link = path_template.format(project_code=instance.risk.project.project_code, risk_id=instance.risk.pk,id=instance.pk)
+        link = approval_link(instance, model_name, company_snapshot.id)
         HRMServiceClient().post('sync_provider/send-notification/', {
             'employee_id': notified_by.employee_id,
             'company_id': notified_by.company_reference_id,
@@ -541,7 +537,7 @@ class RiskUtils(_BaseRiskUtils):
             HRMServiceClient().post('sync_provider/send-notification/', {
                 'employee_id': target.employee_id,
                 'company_id': target.company_reference_id,
-                'link': f"planning-forecasting/projects/{risk.project.project_code}/risks/{risk.id}",
+                'link': project_page_link(risk, f"risks/{risk.id}"),
                 'title': f"Risk escalated: {risk.risk_ref}",
                 'description': escalation.reason or f"Risk {risk.risk_ref} ({risk.priority}) has been escalated to you.",
             })
@@ -719,7 +715,8 @@ class RiskResponseUtils(_BaseRiskUtils):
         company = response.risk.company
         content_type = SystemManager._get_content_type("RiskResponse")
         try:
-            engine = ERPSignatoryEngine.objects.get(company=company, task_content_type=content_type)
+            engine = ERPSignatoryEngine.objects.get(company=company, task_content_type=content_type,
+                is_active=True, location__isnull=True)
         except ERPSignatoryEngine.DoesNotExist:
             raise ValidationError("No signatory engine is configured for Risk Response sign-off for this company.")
 

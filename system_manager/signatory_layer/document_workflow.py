@@ -34,6 +34,7 @@ def submit_for_signatory(document, employee, title, description, context=None):
     company = document.company
     engine = ERPSignatoryEngine.objects.filter(
         task_content_type=content_type, company__reference_id=company.reference_id,
+        is_active=True, location__isnull=True,
     ).first()
     if engine is None:
         raise ValidationError(
