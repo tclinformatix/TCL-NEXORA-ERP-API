@@ -33,7 +33,8 @@ from django.utils.text import capfirst
 from accounting.models import JournalEntry, JournalLine, JournalSequence
 from accounting.payroll_accounting.utils.posting_support import (
     SOURCE_EMP_ADV_DISB, SOURCE_EMP_ADV_OPENING, SOURCE_EMP_LOAN_DISB,
-    SOURCE_EMP_LOAN_OPENING, SOURCE_PAYROLL_ACCRUAL, SOURCE_PAYROLL_DISB,
+    SOURCE_EMP_LOAN_OPENING, SOURCE_EMP_LOAN_SETTLE, SOURCE_PAYROLL_ACCRUAL,
+    SOURCE_PAYROLL_DISB,
 )
 from audit.mixins import AuditLogMixin
 from snapshot.models import EmployeeModelSnapshot
@@ -50,7 +51,7 @@ REVISABLE_STATUSES = ('SUBMITTED', 'RESUBMITTED')
 #: Vouchers HRM raises. Their amounts are HRM's payroll, loan and advance figures.
 HRM_SOURCES = (
     SOURCE_PAYROLL_ACCRUAL, SOURCE_PAYROLL_DISB, SOURCE_EMP_LOAN_DISB, SOURCE_EMP_ADV_DISB,
-    SOURCE_EMP_LOAN_OPENING, SOURCE_EMP_ADV_OPENING,
+    SOURCE_EMP_LOAN_OPENING, SOURCE_EMP_ADV_OPENING, SOURCE_EMP_LOAN_SETTLE,
 )
 
 #: Header fields a revision may change, as the payload names them → serializer field.

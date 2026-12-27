@@ -38,6 +38,7 @@ from accounting.payroll_accounting.utils.posting_support import (
     SOURCE_EMP_ADV_OPENING,
     SOURCE_EMP_LOAN_DISB,
     SOURCE_EMP_LOAN_OPENING,
+    SOURCE_EMP_LOAN_SETTLE,
     SOURCE_PAYROLL_ACCRUAL,
     SOURCE_PAYROLL_DISB,
     build_external_id,
@@ -54,6 +55,8 @@ SOURCE_TYPES = {
     SOURCE_PAYROLL_DISB,
     SOURCE_EMP_LOAN_DISB,
     SOURCE_EMP_ADV_DISB,
+    # A payment that bounced or was entered against the wrong loan.
+    SOURCE_EMP_LOAN_SETTLE,
     # A backfill posted against the wrong contra account, or for a balance that turned out
     # to be wrong, has to be undoable like anything else. Reversing one simply takes the
     # brought-forward receivable back off, which is what it should do.

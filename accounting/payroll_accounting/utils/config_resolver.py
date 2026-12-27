@@ -55,6 +55,7 @@ _ACCOUNT_SELECT_RELATED = (
     'company',
     'payroll_journal', 'disbursement_journal',
     'bank_payment_journal', 'cash_payment_journal', 'cheque_payment_journal',
+    'employee_receipt_journal',
     'basic_salary_expense', 'allowance_expense_default', 'overtime_expense', 'bonus_expense',
     'salary_payable', 'tax_payable', 'other_deductions_payable_default', 'mess_fooding_payable',
     'employee_loan_receivable', 'employee_advance', 'loan_interest_income',
@@ -288,6 +289,27 @@ def resolve_payment_journal(config, method):
     if field is None:
         raise ValidationError(f"Unsupported payment method: {method}.")
     return getattr(config, field) or resolve_disbursement_journal(config)
+
+
+def resolve_employee_receipt_journal(config):
+    """
+    The voucher type for money coming *in* from an employee, such as a loan settlement.
+
+    Not one of the payment journals above: those are numbered as payments, and a receipt
+    booked there sits in the wrong series. A company that has never set one up still gets a
+    voucher, on its treasury receipt journal if there is one and otherwise on the
+    disbursement journal, because refusing the receipt would refuse the employee's money.
+    """
+    if config.employee_receipt_journal_id:
+        return config.employee_receipt_journal
+
+    from accounting.bank_management.models import TreasuryAccountingConfig
+
+    treasury = (
+        TreasuryAccountingConfig.objects.select_related('receipt_journal')
+        .filter(company=config.company, receipt_journal__isnull=False).first()
+    )
+    return treasury.receipt_journal if treasury else resolve_disbursement_journal(config)
 
 
 #: The name this carried while only salary used it. Kept so nothing importing it breaks.

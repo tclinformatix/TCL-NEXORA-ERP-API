@@ -64,6 +64,8 @@ LINKS = {
         'salary/salary-advance-management/{id}?company_id={company_id}',
     'employee_loan':
         'loan/loan-management/{id}?company_id={company_id}',
+    'loan_settlement':
+        'loan/loan-repayments/settlements/{id}?company={company_id}',
     'payroll_run':
         'payroll/payroll-run-management/{id}?company={company_id}',
     'payroll_payment_collection':
@@ -98,6 +100,8 @@ MODULE = 'HR'
 SUBTITLE_FIELDS = {
     'salary_advance': ('advance_amount', 'reason'),
     'employee_loan': ('loan_amount',),
+    # HR may be the submitter here too, so the employee comes from the payload.
+    'loan_settlement': ('employee_name', 'settlement_amount', 'reason'),
     'payroll_payment_collection': ('amount', 'payroll_run', 'reason'),
     'payroll_run': ('run_name', 'pay_period'),
     'attendance_regularization_request': ('attendance_date', 'reason'),
@@ -120,6 +124,7 @@ SUBTITLE_FIELDS = {
 FIELD_LABELS = {
     'advance_amount': 'Amount',
     'loan_amount': 'Amount',
+    'settlement_amount': 'Amount',
     'amount': 'Amount',
     'payroll_run': 'Run',
     'run_name': 'Run',

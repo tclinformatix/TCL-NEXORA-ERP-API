@@ -144,9 +144,13 @@ def resolve_funding_for_methods(company, config, methods, *, erp_bank_account_id
 
 def create_bank_transaction(*, company, funding, entry, amount, txn_date, currency,
                             narration, reference, cost_center=None,
-                            counterparty_account=None, subsidiary_entity=None):
+                            counterparty_account=None, subsidiary_entity=None,
+                            incoming=False):
     """
     The bank book's record of this payment, sharing the voucher's journal entry.
+
+    ``incoming=True`` records a deposit instead of a withdrawal, for money an employee
+    pays back to the company.
 
     Created SUBMITTED, not POSTED. ``BankTransactionPostingService.post`` is what moves it,
     and it requires SUBMITTED — so this is both the honest state and the one that lets the
@@ -168,10 +172,12 @@ def create_bank_transaction(*, company, funding, entry, amount, txn_date, curren
     return BankTransaction.objects.create(
         company=company,
         bank_account=funding.bank_account,
-        txn_type=BankTransactionType.WITHDRAWAL,
+        txn_type=(BankTransactionType.DEPOSIT if incoming
+                  else BankTransactionType.WITHDRAWAL),
         # CREDIT is money leaving the bank — see BankTransactionDirection, where DEBIT means
         # money coming in. The naming is the bank's, not ours.
-        direction=BankTransactionDirection.CREDIT,
+        direction=(BankTransactionDirection.DEBIT if incoming
+                   else BankTransactionDirection.CREDIT),
         txn_date=txn_date,
         value_date=txn_date,
         amount=amount,

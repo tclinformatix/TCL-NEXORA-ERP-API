@@ -65,6 +65,7 @@ from accounting.payroll_accounting.utils.employee_loan_posting_service import (
     post_employee_loan_disbursement_batch,
     post_employee_loan_opening_balance,
     post_employee_loan_opening_balance_batch,
+    post_employee_loan_settlement,
 )
 from accounting.payroll_accounting.utils.payroll_accrual_posting_service import (
     post_payroll_accrual,
@@ -457,6 +458,31 @@ class HRMPayrollPostLoanDisbursementView(HRMPayrollBaseView):
         )
 
 
+class HRMPayrollPostLoanSettlementView(HRMPayrollBaseView):
+    """
+    POST — record money an employee paid back against a loan outside payroll.
+
+    Body: ``company_reference_id``, ``loan_settlement_receipt_id``, ``employee_id``,
+    ``principal_amount``, ``interest_amount``, ``receipt_date``, ``payment_method`` and the
+    optional account, cheque and reference fields.
+
+    Debits bank or cash, credits the loan receivable tagged to the employee, and credits
+    interest income for any interest. HRM calls this synchronously and blocks on it: if it
+    fails, the loan balance does not move.
+    """
+
+    log_label = 'hrm-payroll post-loan-settlement'
+
+    def post(self, request):
+        try:
+            company = _get_company(request.data)
+        except DjangoValidationError as e:
+            return self._error(e)
+        return self._post_voucher(
+            post_employee_loan_settlement, company=company, payload=request.data,
+        )
+
+
 class HRMPayrollPostAdvanceDisbursementView(HRMPayrollBaseView):
     """
     POST — pay out an approved salary advance. Same shape as the loan endpoint, with
@@ -635,7 +661,8 @@ class HRMPayrollReverseVoucherView(HRMPayrollBaseView):
     POST ``{company_reference_id, source_type, hrm_object_id, batch_seq?, reversal_date?,
     reason?, release_key?}`` — undo a posted voucher.
 
-    ``source_type`` is one of PAYROLL_ACCRUAL, PAYROLL_DISB, EMP_LOAN_DISB, EMP_ADV_DISB;
+    ``source_type`` is one of PAYROLL_ACCRUAL, PAYROLL_DISB, EMP_LOAN_DISB, EMP_ADV_DISB,
+    EMP_LOAN_SETTLE;
     ERP rebuilds the idempotency key from it and HRM's own object id, so the key format
     stays owned by one side. ``batch_seq`` is required for PAYROLL_DISB, whose vouchers are
     per payment batch.

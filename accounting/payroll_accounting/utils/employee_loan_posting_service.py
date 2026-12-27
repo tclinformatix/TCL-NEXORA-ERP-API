@@ -5,9 +5,9 @@ Post an EMPLOYEE LOAN DISBURSEMENT voucher.
         Cr  Bank / Cash ledger
 
 Recognises the loan as an asset — the company is owed this money — tagged to the employee
-so ``Σ subsidiary balances == the control account balance`` at all times. Repayment is a
-credit to the same account inside the monthly payroll accrual, which is why there is no
-separate recovery voucher.
+so ``Σ subsidiary balances == the control account balance`` at all times. Repayment through
+payroll is a credit to the same account inside the monthly accrual, so it has no voucher of
+its own; money the employee pays in directly does (``post_employee_loan_settlement``).
 
 Called from ``sync_consumer/hrm_payroll_views.py`` when HRM disburses an approved loan.
 The call is synchronous and blocking on the HRM side: if this fails, HRM does not record
@@ -20,10 +20,12 @@ No ``@transaction.atomic`` — the caller owns the transaction.
 from accounting.payroll_accounting.utils.posting_support import (
     SOURCE_EMP_LOAN_DISB,
     SOURCE_EMP_LOAN_OPENING,
+    SOURCE_EMP_LOAN_SETTLE,
     post_employee_control_disbursement,
     post_employee_control_disbursement_batch,
     post_employee_control_opening,
     post_employee_control_opening_batch,
+    post_employee_control_receipt,
 )
 
 
@@ -53,6 +55,31 @@ def post_employee_loan_disbursement(*, company, payload):
         control_purpose='employee loan receivable',
         document_label='Employee loan disbursement',
         id_field='loan_disbursement_id',
+    )
+
+
+def post_employee_loan_settlement(*, company, payload):
+    """
+    Post (or return the already-posted) voucher for one payment an employee made against a
+    loan outside payroll.
+
+    ``payload``: ``loan_settlement_receipt_id`` (the idempotency key), ``employee_id``,
+    ``principal_amount``, ``interest_amount``, ``receipt_date``, ``payment_method`` and the
+    optional account, cheque and reference fields described on
+    ``posting_support.post_employee_control_receipt``.
+
+    Returns ``(JournalEntry, amount)``.
+    """
+    return post_employee_control_receipt(
+        company=company,
+        payload=payload,
+        source=SOURCE_EMP_LOAN_SETTLE,
+        control_account_field='employee_loan_receivable',
+        control_purpose='employee loan receivable',
+        interest_account_field='loan_interest_income',
+        interest_purpose='employee loan interest',
+        document_label='Employee loan settlement',
+        id_field='loan_settlement_receipt_id',
     )
 
 

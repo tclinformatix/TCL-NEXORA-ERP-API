@@ -34,6 +34,10 @@ SOURCE_PAYROLL_DISB = 'PAYROLL_DISB'
 SOURCE_EMP_LOAN_DISB = 'EMP_LOAN_DISB'
 SOURCE_EMP_ADV_DISB = 'EMP_ADV_DISB'
 
+# Money coming back: an employee paying a loan down outside payroll. Keyed on the receipt,
+# not the settlement, because one settlement may be paid in several parts.
+SOURCE_EMP_LOAN_SETTLE = 'EMP_LOAN_SETTLE'
+
 # Legacy debt brought onto the ledger. Keyed on the loan or advance itself rather than on a
 # disbursement: a legacy row's outstanding balance is a property of the parent, and several
 # legacy disbursements against one loan are one opening balance, not several.
@@ -420,6 +424,145 @@ def post_employee_control_disbursement(
     # Handed back so HRM can store the ids and link to the instrument from its own screens.
     entry._payroll_cheque = cheque
     entry._payroll_bank_transaction = bank_txn
+    entry._payroll_approval = route_for_approval(
+        entry, company,
+        submitted_by_employee_id=payload.get('submitted_by_employee_id'),
+        submitted_by_name=payload.get('submitted_by_name') or '',
+    )
+    return entry, total
+
+
+def post_employee_control_receipt(
+    *, company, payload, source, control_account_field, control_purpose,
+    interest_account_field, interest_purpose, document_label, id_field,
+):
+    """
+    Post "money in from one employee against an employee control account".
+
+        Dr  Bank / Cash ledger               principal + interest
+            Cr  <control account>  [EMP]     principal
+            Cr  Interest income              interest (only when there is any)
+
+    The mirror of :func:`post_employee_control_disbursement`. A cheque here is one the
+    *employee* wrote, so no leaf comes off the company's books: it is banked, and its number
+    is kept in the reference and narration.
+
+    ``payload`` (beyond the identifiers): ``principal_amount``, ``interest_amount``,
+    ``receipt_date``, ``payment_method``, ``erp_bank_account_id``, ``erp_cash_account_id``,
+    ``erp_cost_center_id``, ``cheque_number``, ``reference``, ``hrm_parent_id``.
+
+    Returns ``(JournalEntry, amount)``. The entry is left SUBMITTED — see ``posting_common``.
+    """
+    from accounting.bank_management.utils.posting_common import post_entry_lines, to_date
+
+    from accounting.payroll_accounting.utils.config_resolver import (
+        build_cost_center_map, get_base_currency, get_payroll_config, payroll_location_ref,
+        require_account, resolve_cost_center_for_employee, resolve_employee_receipt_journal,
+    )
+    from accounting.payroll_accounting.utils.employee_subsidiary_resolver import (
+        get_employee_subsidiary, get_employees_by_id,
+    )
+    from accounting.payroll_accounting.utils.narration_builder import (
+        control_receipt_funding_line, control_receipt_narration, control_settled_line, who_is,
+    )
+    from accounting.payroll_accounting.utils.payment_mechanism import (
+        create_bank_transaction, record_document_links, record_source_link, resolve_funding,
+    )
+    from accounting.payroll_accounting.utils.voucher_approval import route_for_approval
+
+    receipt_id = payload.get(id_field)
+    if not receipt_id:
+        raise ValidationError(f"{id_field} is required to post an {document_label.lower()}.")
+    employee_id = str(payload.get('employee_id') or '')
+    if not employee_id:
+        raise ValidationError(f"employee_id is required to post an {document_label.lower()}.")
+
+    external_id = build_external_id(source, receipt_id)
+    existing = find_existing_entry(external_id)
+    if existing:
+        return existing, entry_debit_total(existing)
+
+    principal = quantize_amount(payload.get('principal_amount') or 0)
+    interest = quantize_amount(payload.get('interest_amount') or 0)
+    if principal < ZERO or interest < ZERO or principal + interest <= ZERO:
+        raise ValidationError(
+            f"An {document_label.lower()} must be for a positive amount "
+            f"(got principal {principal}, interest {interest})."
+        )
+    amount = principal + interest
+
+    receipt_date = to_date(payload.get('receipt_date'))
+    if not receipt_date:
+        raise ValidationError(f"receipt_date is required to post an {document_label.lower()}.")
+
+    config = get_payroll_config(company)
+    currency = get_base_currency(company)
+    control_account = require_account(config, control_account_field, control_purpose)
+
+    employee = get_employees_by_id(company, [employee_id])[employee_id]
+    subsidiary = get_employee_subsidiary(company, employee)
+    cost_center = _resolve_cost_center(
+        payload.get('erp_cost_center_id'), employee,
+        build_cost_center_map(
+            company, config, {payroll_location_ref(employee)}, employees=[employee]),
+        config, resolve_cost_center_for_employee,
+    )
+    who = who_is(employee, employee_id)
+    funding = resolve_funding(
+        company, config, payload.get('payment_method'),
+        erp_bank_account_id=payload.get('erp_bank_account_id'),
+        erp_cash_account_id=payload.get('erp_cash_account_id'),
+    )
+    how = {
+        'method': funding.method, 'bank_account': funding.bank_account,
+        'cash_account': funding.cash_account, 'cheque_number': payload.get('cheque_number'),
+    }
+    reference = payload.get('reference') or payload.get('cheque_number') or str(receipt_id)
+    funding_line = control_receipt_funding_line(who=who, **how)
+
+    lines = LineAccumulator()
+    lines.debit(account=funding.ledger_account, cost_center=cost_center, amount=amount,
+                description=funding_line)
+    lines.credit(account=control_account, cost_center=cost_center, amount=principal,
+                 subsidiary_entity=subsidiary,
+                 description=control_settled_line(who=who, amount=principal))
+    if interest:
+        lines.credit(account=require_account(config, interest_account_field, interest_purpose),
+                     cost_center=cost_center, amount=interest,
+                     description=f"Loan interest received — {who}")
+    total = assert_balanced(lines, f"{document_label} for {who}")
+
+    entry = post_entry_lines(
+        company=company, journal=resolve_employee_receipt_journal(config),
+        date=receipt_date, currency=currency,
+        narration=control_receipt_narration(
+            document_label=document_label, who=who, reference=payload.get('reference'), **how),
+        reference=reference,
+        lines=lines.as_lines(),
+        external_id=external_id,
+        external_object_display=f"HRM {document_label} {receipt_id} — {who}",
+        is_system_generated=True,
+        system_source=source,
+        finalize=False,
+    )
+
+    label = f"{document_label} — {who}"
+    parent_id = payload.get('hrm_parent_id') or ''
+    record_source_link(entry=entry, company=company, source_type=source,
+                       hrm_object_id=receipt_id, hrm_parent_id=parent_id, label=label)
+    record_document_links(entry=entry, company=company, source_type=source, documents=[{
+        'hrm_object_id': receipt_id, 'hrm_parent_id': parent_id,
+        'employee_id': employee_id, 'amount': amount, 'label': label,
+    }])
+
+    # Cash has no bank leg, for which this returns None.
+    entry._payroll_cheque = None
+    entry._payroll_bank_transaction = create_bank_transaction(
+        company=company, funding=funding, entry=entry, amount=amount,
+        txn_date=receipt_date, currency=currency, narration=funding_line,
+        reference=reference, cost_center=cost_center, counterparty_account=control_account,
+        subsidiary_entity=subsidiary, incoming=True,
+    )
     entry._payroll_approval = route_for_approval(
         entry, company,
         submitted_by_employee_id=payload.get('submitted_by_employee_id'),

@@ -53,6 +53,8 @@ class PayrollAccountingConfigDetailSerializer(serializers.ModelSerializer):
     cash_payment_journal_name = serializers.CharField(source='cash_payment_journal.name', read_only=True, default=None)
     cheque_payment_journal_name = serializers.CharField(source='cheque_payment_journal.name', read_only=True, default=None)
 
+    employee_receipt_journal_name = serializers.CharField(source='employee_receipt_journal.name', read_only=True, default=None)
+
     # Expense
     basic_salary_expense_name = serializers.CharField(source='basic_salary_expense.name', read_only=True, default=None)
     basic_salary_expense_code = serializers.CharField(source='basic_salary_expense.code', read_only=True, default=None)
@@ -105,6 +107,7 @@ class PayrollAccountingConfigDetailSerializer(serializers.ModelSerializer):
             'bank_payment_journal', 'bank_payment_journal_name',
             'cash_payment_journal', 'cash_payment_journal_name',
             'cheque_payment_journal', 'cheque_payment_journal_name',
+            'employee_receipt_journal', 'employee_receipt_journal_name',
             # Expense
             'basic_salary_expense', 'basic_salary_expense_name', 'basic_salary_expense_code',
             'allowance_expense_default', 'allowance_expense_default_name', 'allowance_expense_default_code',
@@ -223,6 +226,7 @@ class _PayrollConfigValidationMixin:
             for field in list(self.ACCOUNT_TYPE_RULES) + [
                 'payroll_journal', 'disbursement_journal',
                 'bank_payment_journal', 'cash_payment_journal', 'cheque_payment_journal',
+                'employee_receipt_journal',
             ]:
                 obj = attrs.get(field)
                 if obj is not None and getattr(obj, 'company_id', None) not in (None, company.id):
@@ -242,6 +246,7 @@ class _PayrollConfigValidationMixin:
 _ALL_WRITABLE_FIELDS = [
     'payroll_journal', 'disbursement_journal',
     'bank_payment_journal', 'cash_payment_journal', 'cheque_payment_journal',
+    'employee_receipt_journal',
     'basic_salary_expense', 'allowance_expense_default', 'overtime_expense', 'bonus_expense',
     'salary_payable', 'tax_payable', 'other_deductions_payable_default', 'mess_fooding_payable',
     'employee_loan_receivable', 'employee_advance', 'loan_interest_income',

@@ -37,6 +37,7 @@ class PayrollAccountingConfigAdmin(admin.ModelAdmin):
         ('Journals', {'fields': (
             'payroll_journal', 'disbursement_journal',
             'bank_payment_journal', 'cash_payment_journal', 'cheque_payment_journal',
+            'employee_receipt_journal',
         )}),
         ('Expense accounts', {
             'fields': (

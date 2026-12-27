@@ -103,6 +103,11 @@ HRM_SOURCE_ROUTE_MAP = {
         'label': 'Employee Loan',
         'route': 'loan/loan-management/{id}?company={company_id}',
     },
+    # The receipt's parent is its settlement, which is the page that lists the payments.
+    'EMP_LOAN_SETTLE': {
+        'label': 'Loan Settlement',
+        'route': 'loan/loan-repayments/settlements/{id}?company={company_id}',
+    },
     'EMP_ADV_DISB': {
         'label': 'Salary Advance',
         'route': 'salary/salary-advance-management/{id}?company={company_id}',

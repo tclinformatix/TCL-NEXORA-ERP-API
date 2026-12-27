@@ -300,6 +300,42 @@ def control_funding_line(*, method, bank_account=None, cash_account=None,
     return _clauses(head, who)
 
 
+def control_receipt_narration(*, document_label, who, method, bank_account=None,
+                              cash_account=None, cheque_number=None, reference=None):
+    """
+    ``Employee loan settlement — Md. Imran Islam (TCL-0042) · received by bank transfer into
+    Trust Bank Ltd 0210014001 · ref LS-31``
+    """
+    return _clauses(
+        f"{document_label} — {who}",
+        _receipt_phrase(method, bank_account, cash_account, cheque_number),
+        f"ref {reference}" if reference else None,
+    )
+
+
+def control_receipt_funding_line(*, method, bank_account=None, cash_account=None,
+                                 cheque_number=None, who=None):
+    """``Received in cash — Cash in Hand · Md. Imran Islam (TCL-0042)``"""
+    phrase = _receipt_phrase(method, bank_account, cash_account, cheque_number)
+    return _clauses(phrase[:1].upper() + phrase[1:], who)
+
+
+def control_settled_line(*, who, amount=None):
+    """``Loan principal repaid — Md. Imran Islam (TCL-0042) · 40,000.00``"""
+    return _clauses(f"Loan principal repaid — {who}", money(amount) if amount else None)
+
+
+def _receipt_phrase(method, bank_account, cash_account, cheque_number):
+    method = (method or '').upper()
+    if method == 'CASH':
+        # ``name`` is the ledger account's own field; ``cash_account`` is a GL Account.
+        return f"received in cash into {getattr(cash_account, 'name', None) or 'cash in hand'}"
+    into = _bank_label(bank_account) or 'bank'
+    if method == 'CHEQUE':
+        return f"received by cheque{f' {cheque_number}' if cheque_number else ''} deposited to {into}"
+    return f"received by bank transfer into {into}"
+
+
 # =============================================================================
 # OPENING BALANCES
 # =============================================================================

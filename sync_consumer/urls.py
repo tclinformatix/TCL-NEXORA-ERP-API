@@ -24,6 +24,7 @@ from .hrm_payroll_views import (
     HRMPayrollPostDisbursementView,
     HRMPayrollPostLoanDisbursementBatchView,
     HRMPayrollPostLoanDisbursementView,
+    HRMPayrollPostLoanSettlementView,
     HRMPayrollPostAdvanceDisbursementBatchView,
     HRMPayrollPostAdvanceDisbursementView,
     HRMPayrollPostLoanOpeningBalanceBatchView,
@@ -71,6 +72,7 @@ urlpatterns = [
     # posted: one balanced voucher moves that employee's lines between cost centres.
     path('hrm-payroll/post-cost-center-reclass/', HRMPayrollPostCostCenterReclassView.as_view(), name='hrm-payroll-post-cost-center-reclass'),
     path('hrm-payroll/post-loan-disbursement/', HRMPayrollPostLoanDisbursementView.as_view(), name='hrm-payroll-post-loan-disbursement'),
+    path('hrm-payroll/post-loan-settlement/', HRMPayrollPostLoanSettlementView.as_view(), name='hrm-payroll-post-loan-settlement'),
     path('hrm-payroll/post-advance-disbursement/', HRMPayrollPostAdvanceDisbursementView.as_view(), name='hrm-payroll-post-advance-disbursement'),
     # Paying out an approved batch of loans or advances: one voucher for the batch,
     # not one per employee. The single-disbursement routes above are unchanged.

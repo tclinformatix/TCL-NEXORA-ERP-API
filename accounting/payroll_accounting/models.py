@@ -120,6 +120,14 @@ class PayrollAccountingConfig(models.Model):
         related_name='payroll_cheque_payment_journal_config',
         help_text='Voucher type for salary paid by cheque. Falls back to disbursement_journal.',
     )
+    employee_receipt_journal = models.ForeignKey(
+        'accounting.Journal', null=True, blank=True, on_delete=models.PROTECT,
+        related_name='payroll_employee_receipt_journal_config',
+        help_text=(
+            'Voucher type for money received from an employee, such as a loan settlement. '
+            'Falls back to the treasury receipt journal, then to disbursement_journal.'
+        ),
+    )
 
     # ── Expense (debit side of the accrual) ──────────────────────────────────
     basic_salary_expense = models.ForeignKey(
@@ -473,6 +481,8 @@ class HRMVoucherSourceLink(models.Model):
     # One payroll record moved to its corrected salary location after the run accrued:
     # the voucher that moves that employee's lines between cost centres.
     SOURCE_PAYROLL_CC_RECLASS = 'PAYROLL_CC_RECLASS'
+    # An employee paid a loan back outside payroll: money in, one voucher per payment.
+    SOURCE_EMP_LOAN_SETTLE = 'EMP_LOAN_SETTLE'
 
     SOURCE_TYPE_CHOICES = [
         (SOURCE_PAYROLL_ACCRUAL, 'Payroll Accrual'),
@@ -483,6 +493,7 @@ class HRMVoucherSourceLink(models.Model):
         (SOURCE_EMP_ADV_OPENING, 'Employee Advance Opening Balance'),
         (SOURCE_BANK_ADVICE, 'Bank Advice'),
         (SOURCE_PAYROLL_CC_RECLASS, 'Payroll Cost Centre Reclass'),
+        (SOURCE_EMP_LOAN_SETTLE, 'Employee Loan Settlement'),
     ]
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
