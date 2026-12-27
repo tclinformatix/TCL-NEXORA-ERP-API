@@ -14,19 +14,16 @@ CATEGORY
   PUT    /asset-management/category/{pk}/update/
   DELETE /asset-management/category/{pk}/delete/
 
-SUB-CATEGORY  (nested under category)
-  GET    /asset-management/category/{category_pk}/sub-category/list/
-  POST   /asset-management/category/{category_pk}/sub-category/create/
-  GET    /asset-management/category/{category_pk}/sub-category/{pk}/detail/
-  PUT    /asset-management/category/{category_pk}/sub-category/{pk}/update/
-  DELETE /asset-management/category/{category_pk}/sub-category/{pk}/delete/
+SUB-CATEGORY
+  GET    /asset-management/sub-category/list/
+  POST   /asset-management/sub-category/create/
+  GET    /asset-management/sub-category/{pk}/detail/
+  PUT    /asset-management/sub-category/{pk}/update/
+  DELETE /asset-management/sub-category/{pk}/delete/
 
 FIELD REQUIREMENT  (nested under category)
-  GET    /asset-management/category/{category_pk}/field-requirement/list/          ?sub_category=<id>
   POST   /asset-management/category/{category_pk}/field-requirement/set/
-  POST   /asset-management/category/{category_pk}/field-requirement/bulk-set/
   DELETE /asset-management/category/{category_pk}/field-requirement/{pk}/delete/
-  GET    /asset-management/category/{category_pk}/field-requirement/schema/        ?sub_category=<id>
 
 ASSET
   GET    /asset-management/asset/list/                                             ?status=&category=&sub_category=
@@ -113,14 +110,7 @@ root_router.register(r"sub-category", AssetSubCategoryViewset,basename='sub-cate
 category_router = nested_routers.NestedDefaultRouter(root_router, r"category", lookup="category")
 subcategory_router = nested_routers.NestedDefaultRouter(root_router, r"sub-category", lookup="sub_category")
 
-# Sub-categories
-category_router.register(
-    r"sub-category",
-    AssetSubCategoryViewset,
-    basename="asset-sub-category",
-)
-
-# Field requirements + schema
+# Field requirements
 category_router.register(
     r"field-requirement",
     AssetFieldRequirementViewSet,
