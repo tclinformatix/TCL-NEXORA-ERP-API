@@ -5,7 +5,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from django.core.exceptions import ValidationError
 from authentication.permissions import (IsAuthenticated)
-from permission_manager.decorators import require_any_permission
+from permission_manager.decorators import require_any_permission, require_hrm_permission
 from project_management.models import ProjectWorks
 from project_management.boq_management.models import BOQHeader,BOQHeaderLineItem
 from ..utils.requisition_utils import RequisitionUtils
@@ -21,8 +21,13 @@ logger=logging.getLogger(__name__)
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
 
-# Lookup data shared by every requisition page: open to anyone who can view one of them.
-REQUISITION_PAGES = [('requisition-list', 'view'), ('approved-requisitions', 'view'), ('daily-site-requisitions', 'view'), ('requisition-summarizer', 'view'), ('top-sheet', 'view'), ('requisition-reports', 'view'), ('raised-requisitions-for-purchase', 'view')]
+# Each lookup is open only to the pages that load it.
+
+# Filters and the create form of the requisition list, and filters of the approved list.
+REQUISITION_FILTER_PAGES = [('requisition-list', 'view'), ('approved-requisitions', 'view')]
+
+# Requisition summarizer, with its daily site requisitions and top sheet views.
+SUMMARY_PAGES = [('requisition-summarizer', 'view'), ('daily-site-requisitions', 'view'), ('top-sheet', 'view')]
 
 
 def _item_to_dict(item):
@@ -67,7 +72,7 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
     def summary_header_utils(self):
         return DailyRequisitionSummaryHeaderUtils(self.request)
         
-    @require_any_permission(REQUISITION_PAGES)
+    @require_any_permission(REQUISITION_FILTER_PAGES)
     @action(detail=False,methods=['GET'],url_path='informations/utils',permission_classes=[IsAuthenticated])
     def get_requisition_informations(self,request):
         try:
@@ -79,7 +84,7 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
             logger.error(f"Error fetching requisition management utility informations: {flatten_error(e)}",exc_info=True)
             return Response({'error':f"Error while requisition management utility informations: {flatten_error(e)}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
-    @require_any_permission(REQUISITION_PAGES)
+    @require_hrm_permission('requisition-list', 'view')
     @action(detail=False,methods=['GET'],url_path='lines/informations/utils',permission_classes=[IsAuthenticated])
     def get_requisition_lines_informations(self,request):
         try:
@@ -91,7 +96,7 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
             logger.error(f"Error fetching requisition management line item utility informations: {flatten_error(e)}",exc_info=True)
             return Response({'error':f"Error while requisition management line item utility informations: {flatten_error(e)}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
-    @require_any_permission(REQUISITION_PAGES)
+    @require_any_permission(SUMMARY_PAGES)
     @action(detail=False,methods=['GET'],url_path='summary-lines/informations/utils',permission_classes=[IsAuthenticated])
     def get_summary_lines_informations(self,request):
         try:
@@ -103,7 +108,7 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
             logger.error(f"Error fetching summary line item utility informations: {flatten_error(e)}",exc_info=True)
             return Response({'error':f"Error while summary line item utility informations: {flatten_error(e)}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
-    @require_any_permission(REQUISITION_PAGES)
+    @require_any_permission(SUMMARY_PAGES)
     @action(detail=False,methods=['GET'],url_path='summary-header/informations/utils',permission_classes=[IsAuthenticated])
     def get_summary_header_informations(self,request):
         try:
@@ -115,7 +120,7 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
             logger.error(f"Error fetching summary header item utility informations: {flatten_error(e)}",exc_info=True)
             return Response({'error':f"Error while summary header item utility informations: {flatten_error(e)}"},status=status.HTTP_500_INTERNAL_SERVER_ERROR)
     
-    @require_any_permission(REQUISITION_PAGES)
+    @require_hrm_permission('requisition-list', 'view')
     @action(detail=False,methods=['GET'],url_path='requisition-item-types',permission_classes=[IsAuthenticated])
     def fetch_requisition_item_type(self,request):
         try:
@@ -129,7 +134,7 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
-    @require_any_permission(REQUISITION_PAGES)
+    @require_hrm_permission('requisition-list', 'view')
     @action(detail=False, methods=['GET'], url_path='cost-centers', permission_classes=[IsAuthenticated])
     def fetch_cost_centers(self, request):
         """
@@ -163,7 +168,7 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
-    @require_any_permission(REQUISITION_PAGES)
+    @require_hrm_permission('requisition-list', 'view')
     @action(detail=False, methods=['GET'], url_path='project-works', permission_classes=[IsAuthenticated])
     def fetch_project_works(self, request):
         """
@@ -200,7 +205,7 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
     
-    @require_any_permission(REQUISITION_PAGES)
+    @require_hrm_permission('requisition-list', 'view')
     @action(detail=False,methods=['GET'],url_path='boq-headers',permission_classes=[IsAuthenticated])
     def fetch_boq_headers_by_project_works(self,request):
         """Fetch BOQ Headers by selected Project works."""
@@ -225,7 +230,7 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
                     status=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 )
     
-    @require_any_permission(REQUISITION_PAGES)
+    @require_hrm_permission('requisition-list', 'view')
     @action(detail=False,methods=['GET'],url_path='boq-header-line-items',permission_classes=[IsAuthenticated])
     def fetch_boq_header_line_item_by_boq_headers(self,request):
         """Fetch BOQ Header Line items by selected BOQ headers."""
@@ -250,7 +255,7 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
                     status=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 )
 
-    @require_any_permission(REQUISITION_PAGES)
+    @require_hrm_permission('requisition-list', 'view')
     @action(detail=False, methods=['GET'], url_path='projects', permission_classes=[IsAuthenticated])
     def fetch_projects(self, request):
         """Fetch projects for the current user's company."""
@@ -272,7 +277,7 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
-    @require_any_permission(REQUISITION_PAGES)
+    @require_hrm_permission('requisition-list', 'view')
     @action(detail=False, methods=['GET'], url_path='employees', permission_classes=[IsAuthenticated])
     def fetch_employees(self, request):
         """
@@ -341,7 +346,7 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
         
-    @require_any_permission(REQUISITION_PAGES)
+    @require_hrm_permission('requisition-list', 'view')
     @action(detail=False, methods=['GET'], url_path='budgeting-headers', permission_classes=[IsAuthenticated])
     def fetch_budgeting_headers(self, request):
         try:
@@ -360,7 +365,7 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
         
-    @require_any_permission(REQUISITION_PAGES)
+    @require_hrm_permission('requisition-list', 'view')
     @action(detail=False, methods=['GET'], url_path='budgeting-header-items', permission_classes=[IsAuthenticated])
     def fetch_budgeting_header_items(self, request):
         try:
@@ -377,7 +382,7 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
-    @require_any_permission(REQUISITION_PAGES)
+    @require_hrm_permission('requisition-list', 'view')
     @action(detail=False, methods=['GET'], url_path='items-by-type', permission_classes=[IsAuthenticated])
     def fetch_items_by_type_and_boq_line(self, request):
         """
@@ -481,7 +486,7 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
     
-    @require_any_permission(REQUISITION_PAGES)
+    @require_hrm_permission('requisition-list', 'view')
     @action(detail=False, methods=['GET'], url_path='budget-commitment-breakdown', permission_classes=[IsAuthenticated])
     def get_budget_commitment_breakdown(self, request):
         """
@@ -525,7 +530,7 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
-    @require_any_permission(REQUISITION_PAGES)
+    @require_hrm_permission('requisition-list', 'view')
     @action(detail=False, methods=['GET'], url_path='fetch-by-params', permission_classes=[IsAuthenticated])
     def fetch_requisitions_by_params(self, request):
         """
@@ -568,7 +573,7 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
-    @require_any_permission(REQUISITION_PAGES)
+    @require_hrm_permission('requisition-list', 'view')
     @action(detail=False, methods=['GET'], url_path='item-history-summary', permission_classes=[IsAuthenticated])
     def item_history_summary(self, request):
         """
@@ -592,7 +597,7 @@ class RequisitionManagementUtilityViewset(viewsets.ViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
-    @require_any_permission(REQUISITION_PAGES)
+    @require_hrm_permission('requisition-list', 'view')
     @action(detail=False, methods=['GET'], url_path='budget-stats-for-item', permission_classes=[IsAuthenticated])
     def get_budget_stats_for_item(self, request):
         """

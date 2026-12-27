@@ -18,7 +18,7 @@ import logging
 logger=logging.getLogger(__name__)
 
 # Dropdown/lookup data, gated by the pages that load it.
-RAISE_PAGES = [('raised-requisitions-for-purchase', 'view'), ('raised-requisitions-for-purchase', 'create'), ('requisition-list', 'view'), ('approved-requisitions', 'view')]
+RAISE_PAGES = [('raised-requisitions-for-purchase', 'view'), ('raised-requisitions-for-purchase', 'create')]
 
 # Purchase order list, create and edit.
 PO_PAGES = [('purchase-order', 'view'), ('purchase-order', 'create'), ('purchase-order', 'update')]
