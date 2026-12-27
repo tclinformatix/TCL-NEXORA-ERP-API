@@ -18,9 +18,6 @@ router = DefaultRouter()
 #   GET    /accounting/payroll-accounting-config/get-config/?company_id=         - Get config
 #   GET    /accounting/payroll-accounting-config/config-status/?company_id=      - Postable? what's missing?
 #   POST   /accounting/payroll-accounting-config/set-config/                     - Create/update all
-#   POST   /accounting/payroll-accounting-config/set-expense-config/             - Create/update expense group
-#   POST   /accounting/payroll-accounting-config/set-liability-config/           - Create/update liability group
-#   POST   /accounting/payroll-accounting-config/set-payment-config/             - Create/update payment group
 #   GET    /accounting/payroll-accounting-config/{id}/get-payroll-accounting-config-history/
 #   GET    /accounting/payroll-accounting-config/get-payroll-accounting-config-model-history/
 router.register(

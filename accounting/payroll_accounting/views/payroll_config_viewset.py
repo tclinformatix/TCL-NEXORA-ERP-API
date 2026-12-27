@@ -151,47 +151,6 @@ class PayrollAccountingConfigViewSet(viewsets.ViewSet):
         except Exception as e:
             return self._write_error_response(e, 'set payroll accounting config')
 
-    @require_hrm_permission(FEATURE, 'create')
-    @action(detail=False, methods=['POST'], url_path='set-expense-config', permission_classes=[IsAuthenticated])
-    def set_expense_config(self, request):
-        """Create or update the expense group: payroll journal, basic salary, allowance
-        default, overtime and bonus expense accounts."""
-        try:
-            data, created = self.config_utils.set_expense_config()
-            return Response(
-                data, status=STATUS.HTTP_201_CREATED if created else STATUS.HTTP_200_OK
-            )
-        except Exception as e:
-            return self._write_error_response(e, 'set payroll expense config')
-
-    @require_hrm_permission(FEATURE, 'create')
-    @action(detail=False, methods=['POST'], url_path='set-liability-config', permission_classes=[IsAuthenticated])
-    def set_liability_config(self, request):
-        """Create or update the liability / control group: salary payable, tax payable,
-        deductions default, employee loan receivable, employee advance, loan interest income."""
-        try:
-            data, created = self.config_utils.set_liability_config()
-            return Response(
-                data, status=STATUS.HTTP_201_CREATED if created else STATUS.HTTP_200_OK
-            )
-        except Exception as e:
-            return self._write_error_response(e, 'set payroll liability config')
-
-    @require_hrm_permission(FEATURE, 'create')
-    @action(detail=False, methods=['POST'], url_path='set-payment-config', permission_classes=[IsAuthenticated])
-    def set_payment_config(self, request):
-        """Create or update the payment group: the disbursement journal, the bank / cash /
-        cheque payment journals (the voucher types for salary, loan and advance payments by
-        each method), default payroll bank account, default cash account, default cost
-        center."""
-        try:
-            data, created = self.config_utils.set_payment_config()
-            return Response(
-                data, status=STATUS.HTTP_201_CREATED if created else STATUS.HTTP_200_OK
-            )
-        except Exception as e:
-            return self._write_error_response(e, 'set payroll payment config')
-
     # ------------------------------------------------------------------ audit
 
     @require_hrm_permission(FEATURE, 'audit-view')

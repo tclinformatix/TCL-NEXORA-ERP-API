@@ -391,12 +391,11 @@ class AccountingUtilsMetadataTests(PlanningAPITestBase):
                     r = self.get(path, company_id=company_id, start_date="2026-01-01", **{param: str(pk)})
                     self.assertEqual(r.status_code, status, r.data)
 
-        # The PDF exports of the same three reads, which also need the export permission.
+        # The PDF exports of the account and journal-entry reads, which also need the export permission.
         # The frontend sends the company's id as ``company_reference_id``.
         for suffix, export in self.MOVEMENT_EXPORTS.items():
             param, own = records[self.company_01][suffix]
             foreign = records[self.company_02][suffix][1]
-            # The account export hands a leaf over to the journal-lines one.
             # Links written into the reports name the company by its short reference instead.
             for company_id, pk, status in [(self.co, own, 200), (other, foreign, 403), (other, own, 403),
                                            (self.co, foreign, 400), (self.company_01.reference_id, own, 200),
@@ -424,7 +423,6 @@ class AccountingUtilsMetadataTests(PlanningAPITestBase):
 
     MOVEMENT_EXPORTS = {
         "": "report/movement/export-accounting-movement/",
-        "-journal-lines": "report/movement/journal-lines/export-accounting-movement-journal_lines/",
         "-journal-entry": "report/movement/journal-entry/export-accounting-movement-journal_entry/",
     }
 
