@@ -654,9 +654,13 @@ class MetadataBuilder:
     def add_contract(self,key='contract'):
         from project_management.planning_and_forecasting.models.construction_contract import Contract
         self.require_company()
+        qs = Contract.objects.filter(company__id=self.company_id)
+        project_code = (self.request.query_params.get("project_code") or "").strip()
+        if project_code:
+            qs = qs.filter(project__project_code=project_code)
         self.add_queryset(
             key=key,
-            queryset=Contract.objects.filter(company__id=self.company_id),
+            queryset=qs,
             values=["id","contract_no","title"],
             search=self.request.query_params.get("contract_search"),
             search_fields=["contract_no","title"],
