@@ -7,6 +7,7 @@ task from ``(task_type, hrm_object_id)`` instead of an ERP-native pk.
 """
 
 import logging
+import uuid
 
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -156,6 +157,42 @@ def _get_or_create_snapshot(data):
     return snapshot
 
 
+def _archive_stale_chain(data):
+    """
+    Move a chain left under this (task_type, hrm_object_id) out of the way of a new one.
+
+    HRM asks for this when it submits a record it holds locked as a draft, so the chain
+    found belongs to an earlier record that had the same id, or to a submit HRM rolled
+    back. It is kept, not deleted: decisions on it are approval history. Its rows leave
+    the current round, which is what keeps the renamed id out of the lists HRM reads.
+    """
+    snapshot = HRMTaskSnapshot.objects.select_for_update().filter(
+        task_type__key=data.get('task_type'), hrm_object_id=str(data.get('hrm_object_id')),
+    ).first()
+    if snapshot is None:
+        return
+    approvals = ERPSignatoryApproval.all_objects.filter(
+        task_content_type=ContentType.objects.get_for_model(HRMTaskSnapshot),
+        task_object_id=str(snapshot.pk),
+    )
+    if not approvals.exists():
+        return
+
+    original_id = snapshot.hrm_object_id
+    approvals.update(is_current_round=False)
+    snapshot.hrm_object_id = f'stale-{uuid.uuid4().hex}'
+    snapshot.payload = {
+        **(snapshot.payload or {}),
+        'archived_hrm_object_id': original_id, 'archived_status': snapshot.status,
+    }
+    snapshot.status = 'cancelled'
+    snapshot.save(update_fields=['hrm_object_id', 'payload', 'status', 'last_synced_at'])
+    logger.warning(
+        "Archived stale approval chain for %s:%s (company %s) as snapshot %s.",
+        data.get('task_type'), original_id, snapshot.company_id, snapshot.pk,
+    )
+
+
 @method_decorator(csrf_exempt, name='dispatch')
 class HRMSignatoryBaseView(APIView):
     authentication_classes = [ServiceAuthentication]
@@ -212,8 +249,12 @@ class HRMSignatoryCreateApprovalsView(_RegistersTaskType, HRMSignatoryBaseView):
         submitter_employee_id?, auto_approve_by_submitter?,
         line_manager_employee_ids?: [str, ...],
         department_head_employee_ids?: [str, ...],
-        project_manager_employee_ids?: [str, ...]
+        project_manager_employee_ids?: [str, ...],
+        replace_stale?: bool
     }
+
+    replace_stale archives a chain already held under this id instead of refusing — see
+    _archive_stale_chain.
 
     line_manager_employee_ids / department_head_employee_ids /
     project_manager_employee_ids let HRM supply who it resolved as the
@@ -239,6 +280,8 @@ class HRMSignatoryCreateApprovalsView(_RegistersTaskType, HRMSignatoryBaseView):
     def post(self, request):
         try:
             data = request.data
+            if data.get('replace_stale') is True:
+                _archive_stale_chain(data)
             snapshot = _get_or_create_snapshot(data)
             content_type = ContentType.objects.get_for_model(HRMTaskSnapshot)
 

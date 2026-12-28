@@ -743,6 +743,13 @@ class BridgedHRMWorkflowTest(TestCase):
             self.assertEqual(row['deep_link'], f'/salary-appraisal/{page}/31?company=77')
         self.assertEqual(row['subtitle'], 'Employee: Ana · Promotion')
 
+    def test_onboarding_requests_link_and_say_what_they_change(self):
+        self._task('employee_onboarding', 'Employee Onboarding', '31', {
+            'employee_name': 'Ana', 'request_type': 'Update', 'sections': 'Bank Information'})
+        row = self.service().queue(task_type='employee_onboarding')['rows'][0]
+        self.assertEqual(row['deep_link'], '/employee-onboarding/onboarding-requests/31?company=77')
+        self.assertEqual(row['subtitle'], 'Employee: Ana · Update · Bank Information')
+
     def test_record_id_is_the_hrm_record_not_the_snapshot(self):
         rows = self.service().queue(task_type='employee_loan')['rows']
 

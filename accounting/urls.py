@@ -124,6 +124,9 @@ router.register(r'configuration',viewset=CompanyAccountingConfigViewSet,basename
 # Endpoints:
 #   GET     /accounting/account/<id>/get-account-history/        - Account History with PK
 #   GET     /accounting/account/get-account-model-history/               - Account Model History
+#   GET     /accounting/account/export/pdf/               - Chart of accounts as a PDF tree (export)
+#   GET     /accounting/account/export/excel/             - Chart of accounts as Excel (export)
+#   GET     /accounting/account/export/json/              - Chart of accounts as JSON (export + export-json)
 router.register(r'account',viewset=AccountViewSet,basename='account')
 
 # =====================================================
