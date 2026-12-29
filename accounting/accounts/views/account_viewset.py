@@ -7,6 +7,7 @@ from django.db import DatabaseError, IntegrityError
 
 from authentication.permissions import IsAuthenticated
 
+from ..reports.coa_export import ChartOfAccountsReport
 from ..utility_funcs.account_funcs import AccountUtils
 from ..utility_funcs.coa_sync_funcs import COASyncUtils
 from ...models import Account
@@ -14,13 +15,16 @@ from system_manager.error_flattener import flatten_error
 from audit.utils import get_model_class_history
 from system_manager.utils.user_access_service_utils import UserAccessServiceUtils
 from permission_manager.decorators import require_hrm_permission
+from report_engine.views import SectionReportViewSetMixin
 import logging
 from system_manager.utils.company_scope import scoped_get
 
 logger = logging.getLogger(__name__)
 
-class AccountViewSet(viewsets.ViewSet):
+class AccountViewSet(SectionReportViewSetMixin, viewsets.ViewSet):
     """ViewSet for Chart of Accounts management"""
+
+    report_class = ChartOfAccountsReport
     
     @property
     def account_utils(self):
@@ -162,6 +166,28 @@ class AccountViewSet(viewsets.ViewSet):
                 {"error": f"An unexpected error occurred {message}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
+
+    # Query params for all three exports: company_id (required), account_type,
+    # show_inactive, search. See ChartOfAccountsReport.
+    @require_hrm_permission('chart-of-accounts', 'export')
+    @action(detail=False, methods=['GET'], url_path='export/pdf', permission_classes=[IsAuthenticated])
+    def export_pdf(self, request):
+        """The filtered chart as a landscape PDF tree, served inline."""
+        return self.do_export_pdf(request)
+
+    @require_hrm_permission('chart-of-accounts', 'export')
+    @action(detail=False, methods=['GET'], url_path='export/excel', permission_classes=[IsAuthenticated])
+    def export_excel(self, request):
+        """The filtered chart as an .xlsx download."""
+        return self.do_export_excel(request)
+
+    # JSON is the raw data, so it needs a grant of its own on top of `export`.
+    @require_hrm_permission('chart-of-accounts', 'export')
+    @require_hrm_permission('chart-of-accounts', 'export-json')
+    @action(detail=False, methods=['GET'], url_path='export/json', permission_classes=[IsAuthenticated])
+    def export_json(self, request):
+        """The filtered chart as a nested .json download."""
+        return self._run(self.report.generate_json, request, 'chart of accounts json')
 
     @require_hrm_permission('chart-of-accounts', 'view')
     @action(detail=True, methods=['GET'], url_path='get-account', permission_classes=[IsAuthenticated])
